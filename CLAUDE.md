@@ -29,6 +29,7 @@ en su papel, no conoce nada posterior a su época y recuerda su conversación.
   corregir lo que más desentone.
 
 ## Estado
-Fase 1 en curso. Hecho: movimiento, cámara orbital y controles táctiles (src/).
-Falta: palacio provisional con colisiones, diálogo y backend.
+Fase 1 en curso. Hecho: movimiento, cámara orbital, controles táctiles y palacio
+provisional con colisiones (las medidas están en src/plano.ts).
+Falta: maniquíes de los personajes con el diálogo, y el backend.
 Cada push a main publica la web en https://dgalreina.github.io/palacio-zhou/.

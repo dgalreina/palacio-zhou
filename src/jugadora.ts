@@ -1,16 +1,22 @@
 import * as THREE from 'three/webgpu';
+import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
 
 const ANDAR = 2.2;
 const DEPRISA = 4.5;
+const RADIO = 0.3;
+const GRAVEDAD = 12;
 
 /** La protagonista. El origen del grupo está en los pies y mira hacia +Z. */
 export class Jugadora {
   readonly grupo = new THREE.Group();
+  /** Lo que se ve; se separa del grupo para suavizar los escalones. */
+  private readonly modelo = new THREE.Group();
+  private caida = 0;
   private readonly velocidad = new THREE.Vector3();
   private readonly pedida = new THREE.Vector3();
 
-  constructor() {
+  constructor(private readonly bloques: readonly Bloque[]) {
     // Maniquí provisional hasta la fase 3.
     const tela = new THREE.MeshStandardMaterial({ color: 0x8b1e1e });
     const piel = new THREE.MeshStandardMaterial({ color: 0xd8a983 });
@@ -22,8 +28,9 @@ export class Jugadora {
     const nariz = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.12, 12), piel);
     nariz.position.set(0, 1.5, 0.18);
     nariz.rotation.x = Math.PI / 2;
-    this.grupo.add(cuerpo, cabeza, nariz);
-    this.grupo.traverse((o) => (o.castShadow = true));
+    this.modelo.add(cuerpo, cabeza, nariz);
+    this.grupo.add(this.modelo);
+    this.grupo.traverse((o) => (o.castShadow = o.receiveShadow = true));
   }
 
   actualizar(giroCamara: number, dt: number) {
@@ -36,7 +43,10 @@ export class Jugadora {
       .multiplyScalar(deprisa ? DEPRISA : ANDAR);
 
     this.velocidad.lerp(this.pedida, 1 - Math.exp(-12 * dt));
-    this.grupo.position.addScaledVector(this.velocidad, dt);
+    const posicion = this.grupo.position;
+    const alturaPrevia = posicion.y;
+    desplazar(this.bloques, posicion, this.velocidad.x * dt, this.velocidad.z * dt, RADIO);
+    this.apoyar(alturaPrevia, dt);
 
     if (this.pedida.lengthSq() > 0) {
       const rumbo = Math.atan2(this.pedida.x, this.pedida.z);
@@ -45,5 +55,25 @@ export class Jugadora {
       const diferencia = Math.atan2(Math.sin(rumbo - actual), Math.cos(rumbo - actual));
       this.grupo.rotation.y = actual + diferencia * (1 - Math.exp(-10 * dt));
     }
+  }
+
+  /** La protagonista está a la vista (se oculta si la cámara se le echa encima). */
+  mostrar(visible: boolean) {
+    this.modelo.visible = visible;
+  }
+
+  /** Baja escalones andando y cae si el desnivel es mayor. */
+  private apoyar(alturaPrevia: number, dt: number) {
+    const posicion = this.grupo.position;
+    const suelo = alturaSuelo(this.bloques, posicion);
+    if (posicion.y - suelo <= ESCALON && this.caida === 0) {
+      posicion.y = suelo;
+      this.modelo.position.y -= posicion.y - alturaPrevia;
+    } else {
+      this.caida += GRAVEDAD * dt;
+      posicion.y = Math.max(suelo, posicion.y - this.caida * dt);
+      if (posicion.y === suelo) this.caida = 0;
+    }
+    this.modelo.position.y = THREE.MathUtils.damp(this.modelo.position.y, 0, 14, dt);
   }
 }

@@ -1,9 +1,12 @@
 import * as THREE from 'three/webgpu';
+import { distanciaLibre, type Bloque } from './colisiones';
 import { leerCamara } from './entrada';
 
 const SENSIBILIDAD = 0.005;
 const ALTURA_MIRADA = 1.4;
-const INCLINACION = { min: 0.05, max: 1.3 };
+const INCLINACION = { min: -0.25, max: 1.3 };
+/** Hueco que se deja entre la cámara y los muros. */
+const MARGEN = 0.2;
 const DISTANCIA = { min: 2.5, max: 10 };
 
 /** Cámara en tercera persona que orbita alrededor de un objetivo. */
@@ -11,12 +14,20 @@ export class CamaraOrbital {
   readonly camara = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
   /** Giro horizontal; el movimiento de la protagonista es relativo a él. */
   giro = 0;
-  private inclinacion = 0.35;
+  private inclinacion = 0.12;
   private distanciaPedida = 6;
   private distancia = 6;
+  private readonly direccion = new THREE.Vector3();
   private readonly mirada = new THREE.Vector3();
   private readonly destino = new THREE.Vector3();
   private iniciada = false;
+
+  constructor(private readonly bloques: readonly Bloque[]) {}
+
+  /** Distancia real a la protagonista, ya recortada por los muros. */
+  get cercania() {
+    return this.distancia;
+  }
 
   ajustarTamano(ancho: number, alto: number) {
     this.camara.aspect = ancho / alto;
@@ -37,7 +48,6 @@ export class CamaraOrbital {
       DISTANCIA.min,
       DISTANCIA.max,
     );
-    this.distancia = damp(this.distancia, this.distanciaPedida, 10, dt);
 
     this.destino.copy(objetivo);
     this.destino.y += ALTURA_MIRADA;
@@ -45,12 +55,22 @@ export class CamaraOrbital {
     else this.mirada.copy(this.destino);
     this.iniciada = true;
 
-    const plano = Math.cos(this.inclinacion) * this.distancia;
-    this.camara.position.set(
-      this.mirada.x + Math.sin(this.giro) * plano,
-      this.mirada.y + Math.sin(this.inclinacion) * this.distancia,
-      this.mirada.z + Math.cos(this.giro) * plano,
+    const plano = Math.cos(this.inclinacion);
+    this.direccion.set(
+      Math.sin(this.giro) * plano,
+      Math.sin(this.inclinacion),
+      Math.cos(this.giro) * plano,
     );
+    const libre = distanciaLibre(
+      this.bloques,
+      this.mirada,
+      this.direccion,
+      this.distanciaPedida,
+      MARGEN,
+    );
+    // Se acerca de golpe para no atravesar el muro y se aleja con suavidad.
+    this.distancia = Math.min(libre, damp(this.distancia, libre, 6, dt));
+    this.camara.position.copy(this.mirada).addScaledVector(this.direccion, this.distancia);
     this.camara.lookAt(this.mirada);
   }
 }
