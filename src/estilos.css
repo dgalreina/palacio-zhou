@@ -1,0 +1,50 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #000;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+}
+
+/* Solo en pantallas táctiles. En reposo indica dónde poner el pulgar. */
+.joystick {
+  display: none;
+  position: fixed;
+  left: calc(90px + env(safe-area-inset-left));
+  top: calc(100% - 100px - env(safe-area-inset-bottom));
+  width: 110px;
+  height: 110px;
+  margin: -55px 0 0 -55px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.15);
+  border: 2px solid rgb(255 255 255 / 0.35);
+  box-sizing: border-box;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.joystick.activo {
+  opacity: 1;
+}
+
+.joystick > div {
+  position: absolute;
+  inset: 27px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.55);
+}
+
+@media (any-pointer: coarse) {
+  .joystick {
+    display: block;
+  }
+}

@@ -23,8 +23,12 @@ en su papel, no conoce nada posterior a su época y recuerda su conversación.
 
 ## Forma de trabajar
 - Proponer el plan antes de programar y no pasar de fase sin visto bueno.
+- No hacer commit ni push sin permiso claro del usuario. Cada permiso vale solo
+  para esa subida, no para las siguientes.
 - Tras cada cambio visual, hacer una captura, compararla con /referencias y
   corregir lo que más desentone.
 
 ## Estado
-Solo existe la base: suelo, luces y un maniquí que se mueve (src/main.ts).
+Fase 1 en curso. Hecho: movimiento, cámara orbital y controles táctiles (src/).
+Falta: palacio provisional con colisiones, diálogo y backend.
+Cada push a main publica la web en https://dgalreina.github.io/palacio-zhou/.
