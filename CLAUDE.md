@@ -32,4 +32,8 @@ en su papel, no conoce nada posterior a su época y recuerda su conversación.
 Fase 1 en curso. Hecho: movimiento, cámara orbital, controles táctiles y palacio
 provisional con colisiones (las medidas están en src/plano.ts).
 Falta: maniquíes de los personajes con el diálogo, y el backend.
+El usuario ha adelantado parte de la fase 3: la protagonista, con ropa, pelo y
+animaciones (reposo, andar, correr), ya está en el juego. Se genera con Blender y
+MPFB; tras cambiar algo en blender/*.py hay que volver a exportar:
+  blender -b --python blender/protagonista.py -- --glb public/modelos/protagonista.glb
 Cada push a main publica la web en https://dgalreina.github.io/palacio-zhou/.

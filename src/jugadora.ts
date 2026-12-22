@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
 
@@ -6,18 +7,45 @@ const ANDAR = 2.2;
 const DEPRISA = 4.5;
 const RADIO = 0.3;
 const GRAVEDAD = 12;
+const MODELO = `${import.meta.env.BASE_URL}modelos/protagonista.glb`;
 
 /** La protagonista. El origen del grupo está en los pies y mira hacia +Z. */
 export class Jugadora {
   readonly grupo = new THREE.Group();
   /** Lo que se ve; se separa del grupo para suavizar los escalones. */
   private readonly modelo = new THREE.Group();
+  private mezclador?: THREE.AnimationMixer;
+  private readonly acciones = new Map<string, THREE.AnimationAction>();
   private caida = 0;
   private readonly velocidad = new THREE.Vector3();
   private readonly pedida = new THREE.Vector3();
 
   constructor(private readonly bloques: readonly Bloque[]) {
-    // Maniquí provisional hasta la fase 3.
+    this.grupo.add(this.modelo);
+    this.cargar().catch((error) => {
+      console.error('No se pudo cargar la protagonista', error);
+      this.ponerManiqui();
+    });
+  }
+
+  private async cargar() {
+    const { scene, animations } = await new GLTFLoader().loadAsync(MODELO);
+    scene.traverse((o) => {
+      o.castShadow = o.receiveShadow = true;
+      // El volumen de una malla animada no se actualiza y desaparecería a ratos.
+      o.frustumCulled = false;
+    });
+    this.mezclador = new THREE.AnimationMixer(scene);
+    for (const clip of animations) {
+      const accion = this.mezclador.clipAction(clip);
+      accion.play().setEffectiveWeight(clip.name === 'Reposo' ? 1 : 0);
+      this.acciones.set(clip.name, accion);
+    }
+    this.modelo.add(scene);
+  }
+
+  /** Figura de emergencia, por si el modelo no carga. */
+  private ponerManiqui() {
     const tela = new THREE.MeshStandardMaterial({ color: 0x8b1e1e });
     const piel = new THREE.MeshStandardMaterial({ color: 0xd8a983 });
     const cuerpo = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.8, 12, 32), tela);
@@ -29,8 +57,7 @@ export class Jugadora {
     nariz.position.set(0, 1.5, 0.18);
     nariz.rotation.x = Math.PI / 2;
     this.modelo.add(cuerpo, cabeza, nariz);
-    this.grupo.add(this.modelo);
-    this.grupo.traverse((o) => (o.castShadow = o.receiveShadow = true));
+    this.modelo.traverse((o) => (o.castShadow = o.receiveShadow = true));
   }
 
   actualizar(giroCamara: number, dt: number) {
@@ -47,6 +74,7 @@ export class Jugadora {
     const alturaPrevia = posicion.y;
     desplazar(this.bloques, posicion, this.velocidad.x * dt, this.velocidad.z * dt, RADIO);
     this.apoyar(alturaPrevia, dt);
+    this.animar(dt);
 
     if (this.pedida.lengthSq() > 0) {
       const rumbo = Math.atan2(this.pedida.x, this.pedida.z);
@@ -55,6 +83,22 @@ export class Jugadora {
       const diferencia = Math.atan2(Math.sin(rumbo - actual), Math.cos(rumbo - actual));
       this.grupo.rotation.y = actual + diferencia * (1 - Math.exp(-10 * dt));
     }
+  }
+
+  /** Mezcla reposo, andar y correr según la velocidad. */
+  private animar(dt: number) {
+    if (!this.mezclador) return;
+    const { clamp, smoothstep } = THREE.MathUtils;
+    const rapidez = this.velocidad.length();
+    const andar = smoothstep(rapidez, 0, ANDAR * 0.7);
+    const correr = smoothstep(rapidez, ANDAR, DEPRISA);
+    this.acciones.get('Reposo')?.setEffectiveWeight(1 - andar);
+    this.acciones
+      .get('Andar')
+      ?.setEffectiveWeight(andar * (1 - correr))
+      .setEffectiveTimeScale(clamp(rapidez / ANDAR, 0.5, 1.3));
+    this.acciones.get('Correr')?.setEffectiveWeight(andar * correr);
+    this.mezclador.update(dt);
   }
 
   /** La protagonista está a la vista (se oculta si la cámara se le echa encima). */
