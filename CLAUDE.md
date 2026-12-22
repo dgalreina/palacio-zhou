@@ -1,0 +1,30 @@
+# Palacio Zhou
+
+Minijuego 3D de navegador con acabado realista, ambientado en un palacio real
+de la dinastía Zhou (hay rey, no emperador). La protagonista es una mujer de la
+corte, en tercera persona, que camina por un patio y dos salones, se acerca a un
+personaje, pulsa E y conversa libremente escribiendo.
+
+## Stack
+- TypeScript, Vite, Three.js (WebGPURenderer).
+- Backend Node que llama a la API de Claude (modelo claude-haiku-5-5), con la
+  clave ANTHROPIC_API_KEY en .env y respuestas en streaming. La clave nunca
+  llega al navegador.
+
+## Personajes
+Un JSON por personaje en /personajes; los edita el usuario. Cada uno se mantiene
+en su papel, no conoce nada posterior a su época y recuerda su conversación.
+
+## Fases
+1. Movimiento, colisiones y diálogo con maniquíes y cajas.
+2. Arquitectura (salones de madera sobre plataformas de tierra apisonada,
+   tejados de teja) y luz. Modelar con scripts de Blender.
+3. Modelos y animaciones definitivos.
+
+## Forma de trabajar
+- Proponer el plan antes de programar y no pasar de fase sin visto bueno.
+- Tras cada cambio visual, hacer una captura, compararla con /referencias y
+  corregir lo que más desentone.
+
+## Estado
+Solo existe la base: suelo, luces y un maniquí que se mueve (src/main.ts).
