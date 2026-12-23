@@ -26,6 +26,17 @@ interface Hueco {
 
 export const INICIO = { x: 0, y: 0, z: 11 };
 
+/** Dónde está cada personaje. `giro` en radianes: 0 mira al sur (+Z). */
+export interface Puesto {
+  modelo: string;
+  x: number;
+  y: number;
+  z: number;
+  giro: number;
+}
+
+export const personajes: Puesto[] = [{ modelo: 'cortesano', x: 1.9, y: 1.2, z: -27.2, giro: -0.3 }];
+
 export const piezas: Pieza[] = [];
 export const tejados: Tejado[] = [];
 

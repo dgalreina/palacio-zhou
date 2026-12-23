@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MOVIL } from './equipo';
 import { piezas, tejados, type Material, type Tejado } from './plano';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
@@ -61,7 +62,7 @@ function crearSol() {
   sol.target.position.set(6, 0, -9);
   sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 55);
   sol.castShadow = true;
-  sol.shadow.mapSize.set(4096, 4096);
+  sol.shadow.mapSize.setScalar(MOVIL ? 2048 : 4096);
   sol.shadow.normalBias = 0.05;
   sol.shadow.bias = -0.0004;
   sol.shadow.radius = 2;

@@ -75,16 +75,16 @@ def argumentos():
     return p.parse_args(propios)
 
 
-def crear_humana(piel, cejas):
-    objetivos = [{"target": k, "value": v} for k, v in RASGOS.items()]
-    for nombre, valor in LADOS.items():
-        objetivos += [{"target": f"{lado}-{nombre}", "value": valor} for lado in "lr"]
+def crear_humana(piel, cejas, nombre="protagonista", fenotipo=FENOTIPO, rasgos=RASGOS, lados=LADOS):
+    objetivos = [{"target": k, "value": v} for k, v in rasgos.items()]
+    for rasgo, valor in lados.items():
+        objetivos += [{"target": f"{lado}-{rasgo}", "value": valor} for lado in "lr"]
     ajustes = HumanService.get_default_deserialization_settings()
     ajustes["subdiv_levels"] = 0
     info = HumanService._create_default_human_info_dict()
     info.update(
-        name="protagonista",
-        phenotype=FENOTIPO,
+        name=nombre,
+        phenotype=fenotipo,
         targets=objetivos,
         rig=RIG,
         eyes="low-poly.mhclo",
@@ -191,6 +191,8 @@ def capturar(carpeta, prefijo, altura, solo_cara, rig, acciones):
         ]
     for nombre, giro, z, distancia, focal, (ancho, alto) in planos:
         nombre_accion, fotograma = {"andar": ("Andar", 8), "correr": ("Correr", 6)}.get(nombre, ("Reposo", 0))
+        if nombre_accion not in acciones:
+            continue
         rig.animation_data.action = acciones[nombre_accion]
         escena.frame_set(fotograma)
         a = math.radians(giro)
@@ -203,8 +205,8 @@ def capturar(carpeta, prefijo, altura, solo_cara, rig, acciones):
         bpy.ops.render.render(write_still=True)
 
 
-def exportar(ruta, lado_textura=2048):
-    """GLB para la web: con texturas WebP."""
+def exportar(ruta, lado_textura=2048, comprimir=False):
+    """GLB para la web: con texturas WebP y, si se pide, la malla comprimida (Draco)."""
     for imagen in bpy.data.images:
         if max(imagen.size) > lado_textura:
             factor = lado_textura / max(imagen.size)
@@ -221,6 +223,10 @@ def exportar(ruta, lado_textura=2048):
         export_animations=True,
         export_animation_mode="ACTIONS",
         export_optimize_animation_size=True,
+        export_draco_mesh_compression_enable=comprimir,
+        export_draco_mesh_compression_level=6,
+        export_draco_position_quantization=15,
+        export_draco_texcoord_quantization=14,
     )
 
 
@@ -254,4 +260,5 @@ def main():
         exportar(args.glb)
 
 
-main()
+if __name__ == "__main__":
+    main()

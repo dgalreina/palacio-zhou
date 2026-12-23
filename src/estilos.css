@@ -14,10 +14,17 @@ body {
   position: fixed;
   inset: 0;
   display: grid;
-  place-items: center;
-  margin: 0;
+  place-content: center;
+  justify-items: center;
+  background: #000;
   color: #d8c3a0;
   font: 1.1rem Georgia, serif;
+}
+
+#carga progress {
+  width: 220px;
+  height: 4px;
+  accent-color: #d8c3a0;
 }
 
 canvas {

@@ -18,13 +18,19 @@ def girar(rig, hueso, *giros):
     return reposo.inverted() @ total @ reposo
 
 
-def recoger_manos(rig):
-    """Manos juntas delante de la faja; devuelve los giros de los brazos."""
+MANOS_JUNTAS = {"Left": ((0.078, -0.255, 1.105), -Z), "Right": ((-0.078, -0.277, 1.105), -Z)}
+
+
+def recoger_manos(rig, manos=MANOS_JUNTAS, cierre=1.0):
+    """Coloca los brazos y devuelve sus giros. Por mano: posición, hacia dónde cae el meñique
+    y, si se quiere fijar, hacia dónde apuntan los dedos.
+
+    Por defecto, juntas delante de la faja, la derecha delante de la izquierda.
+    """
     ayudas = []
     for s, lado in ((1, "Left"), (-1, "Right")):
-        # La mano derecha queda delante de la izquierda.
         meta = bpy.data.objects.new("meta", None)
-        meta.location = (0.078 * s, -0.255 - (0.022 if s < 0 else 0), 1.105)
+        meta.location = manos[lado][0]
         codo = bpy.data.objects.new("codo", None)
         codo.location = (0.75 * s, 0.35, 0.95)
         for o in (meta, codo):
@@ -55,7 +61,7 @@ def recoger_manos(rig):
         menique = (d[f"{H}{lado}HandPinky1"].head_local - d[f"{H}{lado}HandIndex1"].head_local).normalized()
         actual = m_ante.to_quaternion() @ d[f"{H}{lado}ForeArm"].matrix_local.to_quaternion().inverted() @ menique
         plano = lambda v: (v - eje * v.dot(eje)).normalized()
-        a, b = plano(actual), plano(-Z)
+        a, b = plano(actual), plano(manos[lado][1])
         angulo = math.atan2(a.cross(b).dot(eje), a.dot(b))
         # Parte de la torsión la hace el brazo y el resto la mano.
         q_ante = Quaternion(eje, angulo) @ m_ante.to_quaternion()
@@ -70,7 +76,10 @@ def recoger_manos(rig):
         meta_mano = Vector((-0.93 * s, -0.10, -0.30)).normalized()
         q_mano = dedos.rotation_difference(meta_mano).slerp(Quaternion(), 0.9) @ q_ante
         base = ante.bone.matrix_local.to_quaternion().inverted() @ mano.bone.matrix_local.to_quaternion()
-        postura[f"{lado}Hand"] = rel(mano, q_mano @ base, ante, q_ante)
+        q_mano = q_mano @ base
+        if len(manos[lado]) > 2:
+            q_mano = (q_mano @ Y).rotation_difference(manos[lado][2]) @ q_mano
+        postura[f"{lado}Hand"] = rel(mano, q_mano, ante, q_ante)
     for lado in ("Left", "Right"):
         hueso = rig.pose.bones[f"{H}{lado}ForeArm"]
         hueso.constraints.remove(hueso.constraints[0])
@@ -84,7 +93,7 @@ def recoger_manos(rig):
                 if H + nombre in rig.pose.bones:
                     b = rig.data.bones
                     palma = (b[f"{H}{lado}HandPinky1"].head_local - b[f"{H}{lado}HandIndex1"].head_local).normalized()
-                    postura[nombre] = girar(rig, nombre, (palma * s, -grados))
+                    postura[nombre] = girar(rig, nombre, (palma * s, -grados * cierre))
     return postura
 
 

@@ -228,12 +228,12 @@ def torso(cuerpo, rig, tela_roja):
     return objeto
 
 
-def manga(rig, lado, tela_roja, borde):
+def manga(rig, lado, tela_roja, borde, grosor=1.0, vuelo=0.17, alcance=0.125):
     s = 1 if lado == "Left" else -1
     hombro, codo, muneca = (hueso(rig, lado + n) for n in ("Arm", "ForeArm", "Hand"))
     menique, indice = hueso(rig, lado + "HandPinky1"), hueso(rig, lado + "HandIndex1")
     # Cubre las manos, como pedía el decoro en la corte.
-    fin = muneca + (muneca - codo).normalized() * 0.125
+    fin = muneca + (muneca - codo).normalized() * alcance
     inicio = hombro.lerp(codo, 0.12)
     filas, columnas = 44, 40
     centros, largo = curva([inicio, hombro.lerp(codo, 0.6), codo, codo.lerp(muneca, 0.6), fin], filas)
@@ -246,10 +246,10 @@ def manga(rig, lado, tela_roja, borde):
         abajo = (abajo - tangente * abajo.dot(tangente)).normalized()
         lateral = tangente.cross(abajo) * s
         arriba = 0.064 - 0.014 * suave(0, 0.6, t)
-        caida = 0.07 + 0.04 * suave(0.1, 0.55, t) + 0.17 * suave(0.35, 1, t)
+        caida = 0.07 + 0.04 * suave(0.1, 0.55, t) + vuelo * suave(0.35, 1, t)
         medio = 0.068 - 0.012 * suave(0, 0.5, t)
         # Nace dentro del hombro y sale poco a poco, como una costura.
-        ajuste = 0.55 + 0.45 * suave(0, 0.2, t)
+        ajuste = grosor * (0.55 + 0.45 * suave(0, 0.2, t))
         arriba, caida, medio = arriba * ajuste, caida * ajuste, medio * ajuste
         fila = []
         for j in range(columnas):
@@ -275,7 +275,7 @@ def manga(rig, lado, tela_roja, borde):
 CINTURA, BAJO = 1.085, 0.018
 
 
-def falda(cuerpo_bvh, rig, tela_roja, borde):
+def falda(cuerpo_bvh, rig, tela_roja, borde, fondo=BAJO, vuelo=1.0):
     """Paño envolvente: cruza por delante y termina en su costado derecho."""
     filas, columnas = 40, 150
     vuelta = 2 * math.pi + 0.75
@@ -305,7 +305,7 @@ def falda(cuerpo_bvh, rig, tela_roja, borde):
     puntos, pesos = [], []
     for i in range(filas):
         t = i / (filas - 1)
-        z = CINTURA + (BAJO - CINTURA) * t
+        z = CINTURA + (fondo - CINTURA) * t
         fila = []
         for j in range(columnas):
             th = columnas_r[j][0]
@@ -313,7 +313,7 @@ def falda(cuerpo_bvh, rig, tela_roja, borde):
             a = int(min(k, 8))
             cadera = lisos[j][a] + (lisos[j][a + 1] - lisos[j][a]) * (k - a)
             detras = suave(0.2, 1, -math.cos(th))
-            hx, hy = 0.335, 0.285 + 0.075 * detras
+            hx, hy = 0.335 * vuelo, (0.285 + 0.075 * detras) * vuelo
             bajo = hx * hy / math.hypot(hy * math.sin(th), hx * math.cos(th))
             abre = suave(0.18, 1.15, t) ** 1.0
             r = cadera + 0.014 + (bajo - cadera) * abre
@@ -332,7 +332,7 @@ def falda(cuerpo_bvh, rig, tela_roja, borde):
                 "RightLeg": pierna * (1 - izquierda) * rodilla,
             })
         puntos.append(fila)
-    largo = CINTURA - BAJO
+    largo = CINTURA - fondo
     v, c, uv, ind = rejilla(
         puntos, lambda i, j: (j / columnas * 16, i / filas * largo / 0.12), False,
         lambda i, j: 1 if i >= filas - 4 or j >= columnas - 5 else 0)
@@ -402,7 +402,7 @@ def cuello(rig, superficie, borde, lino):
     return piezas
 
 
-def faja(rig, falda_bvh, tela_faja, jade):
+def faja(rig, falda_bvh, tela_faja, jade=None):
     filas, columnas = 7, 72
     puntos, pesos = [], []
     base = []
@@ -428,6 +428,8 @@ def faja(rig, falda_bvh, tela_faja, jade):
         pesos += [{"Hips": 0.5 + 0.5 * t, "Spine": 0.5 - 0.5 * t}] * columnas
     v, c, uv, ind = rejilla(puntos, lambda i, j: (j / columnas * 9, i / (filas - 1)), True, lambda i, j: 0)
     piezas = [crear("faja", rig, v, c, uv, [tela_faja], ind, pesos)]
+    if not jade:
+        return piezas
 
     # Colgantes de la faja y disco de jade, a su derecha.
     def colgante(nombre, th, largo, ancho):
@@ -549,7 +551,7 @@ NACIMIENTO = [
 ]
 
 
-def textura_pelo(azar):
+def textura_pelo(azar, borde=0.035, color=(0.020, 0.0145, 0.012)):
     ancho, alto = 1024, 512
     def ruido(n):
         base = azar.random(n)
@@ -561,27 +563,28 @@ def textura_pelo(azar):
     largo = np.linspace(0, 1, alto)[:, None]
     onda = 0.9 + 0.1 * np.sin(largo * 9 + ruido(60)[None] * 12)
     brillo = (0.35 + 1.5 * (mechones[None] - 0.25)) * onda
-    rgb = np.clip(brillo, 0.12, 2)[..., None] * np.array([0.020, 0.0145, 0.012])
+    rgb = np.clip(brillo, 0.12, 2)[..., None] * np.array(color)
     # v = 0 en el nacimiento: ahí cada mechón empieza a distinta altura.
     inicio = 0.012 + 0.075 * (0.5 * ruido(300) + 0.5 * ruido(512))
-    alfa = np.clip((largo - inicio[None]) / 0.035, 0, 1)
+    alfa = np.clip((largo - inicio[None]) / borde, 0, 1)
     return rgb.astype(np.float32), alfa.astype(np.float32)
 
 
-def peinar(cuerpo, rig):
+def peinar(cuerpo, rig, CRANEO=CRANEO, hitos=NACIMIENTO, eje_mono=MONO, repite=3, rugosidad=0.42, borde=0.035, nuca=1.0, volumen_maximo=0.015,
+           color=(0.020, 0.0145, 0.012)):
+    """Pelo tirante hasta el moño. `eje_mono` apunta al moño; `hitos` siempre es relativo a MONO.
+    Con `nuca` < 1 el borde de atrás se difumina, para fundirse con pelo suelto."""
     azar = np.random.default_rng(8)
-    rgb, alfa = textura_pelo(azar)
-    pelo = material("pelo", imagen("pelo", rgb), 0.42)
-    raiz = material("pelo-raiz", imagen("pelo-raiz", rgb, alfa), 0.42, alfa=True)
+    rgb, alfa = textura_pelo(azar, borde, color)
+    pelo = material("pelo", imagen("pelo", rgb), rugosidad)
+    raiz = material("pelo-raiz", imagen("pelo-raiz", rgb, alfa), rugosidad, alfa=True)
     bronce = material("bronce", None, 0.35, (0.50, 0.30, 0.12), 0.9)
-    jade = bpy.data.materials["jade"]
+    jade = bpy.data.materials.get("jade")
     cabeza = arbol(cuerpo)
     lado_x = Vector((1, 0, 0))
-    frente = lado_x.cross(MONO).normalized()
+    frente = lado_x.cross(eje_mono).normalized()
     if frente.y > 0:
         frente = -frente
-
-    hitos = NACIMIENTO
 
     def limite(phi):
         phi = abs((phi + math.pi) % (2 * math.pi) - math.pi)
@@ -591,9 +594,27 @@ def peinar(cuerpo, rig):
         return hitos[-1][1]
 
     filas, columnas = 34, 128
+
+    def estira(j):
+        phi = abs((2 * math.pi * j / columnas + math.pi) % (2 * math.pi) - math.pi)
+        return 1 - (1 - nuca) * suave(1.25, 1.7, phi)
+
     grano = [azar.normal(0, 1) for _ in range(columnas)]
     grano = [(grano[j - 1] + 2 * grano[j] + grano[(j + 1) % columnas]) / 4 for j in range(columnas)]
-    lim = [limite(2 * math.pi * j / columnas) for j in range(columnas)]
+    frente_ref = lado_x.cross(MONO).normalized()
+    if frente_ref.y > 0:
+        frente_ref = -frente_ref
+
+    def hasta(phi):
+        """Ángulo desde el moño al que se llega al nacimiento del pelo."""
+        for k in range(20, 280):
+            a = k / 100
+            d = eje_mono * math.cos(a) + (frente * math.cos(phi) + lado_x * math.sin(phi)) * math.sin(a)
+            if math.acos(max(-1, min(1, d.dot(MONO)))) >= limite(math.atan2(d.dot(lado_x), d.dot(frente_ref))):
+                return a
+        return 2.8
+
+    lim = [hasta(2 * math.pi * j / columnas) for j in range(columnas)]
     for _ in range(2):
         lim = [(lim[j - 1] + 2 * lim[j] + lim[(j + 1) % columnas]) / 4 for j in range(columnas)]
     radios = []
@@ -603,7 +624,7 @@ def peinar(cuerpo, rig):
         for j in range(columnas):
             phi = 2 * math.pi * j / columnas
             alfa_p = lim[j] * (1 - v) + 0.10 * v
-            d = MONO * math.cos(alfa_p) + (frente * math.cos(phi) + lado_x * math.sin(phi)) * math.sin(alfa_p)
+            d = eje_mono * math.cos(alfa_p) + (frente * math.cos(phi) + lado_x * math.sin(phi)) * math.sin(alfa_p)
             choque = cabeza.ray_cast(CRANEO + d * 0.3, -d, 0.3)[0]
             fila.append([d, (choque - CRANEO).length if choque else 0.1, v])
         radios.append(fila)
@@ -611,18 +632,20 @@ def peinar(cuerpo, rig):
     for i, fila in enumerate(radios):
         nueva = []
         for j, (d, r, v) in enumerate(fila):
-            volumen = 0.0015 + 0.015 * suave(0, 0.35, v)
+            volumen = 0.0015 + volumen_maximo * suave(0, 0.35, v) + 0.012 * (1 - estira(j)) * suave(0.35, 0, v)
             nueva.append(CRANEO + d * (r + volumen + 0.0011 * grano[j] * suave(0.05, 0.3, v)))
         puntos.append(nueva)
     for _ in range(3):
         for i in range(2, filas - 1):
             puntos[i] = [(puntos[i - 1][j] + 2 * puntos[i][j] + puntos[i + 1][j]) / 4 for j in range(columnas)]
     v, c, uv, ind = rejilla(
-        puntos, lambda i, j: (j / columnas * 3, (i / (filas - 1)) ** 1.25), True, lambda i, j: 1 if i < 9 else 0)
+        puntos, lambda i, j: (j / columnas * repite, 0.006 + 0.988 * (i / (filas - 1)) ** 1.25 * estira(j)), True,
+        lambda i, j: 1 if i < (9 if nuca == 1 else 20) else 0)
+    casco = [list(fila) for fila in puntos]
     crear("pelo-casco", rig, v, c, uv, [pelo, raiz], ind, [{"Head": 1}] * len(v))
 
     # Moño: un mechón grueso enrollado en espiral sobre la coronilla.
-    base = cabeza.ray_cast(CRANEO + MONO * 0.3, -MONO, 0.3)[0] + MONO * 0.016
+    base = cabeza.ray_cast(CRANEO + eje_mono * 0.3, -eje_mono, 0.3)[0] + eje_mono * 0.016
     pasos, lados = 110, 18
     tubo = []
     camino = []
@@ -630,11 +653,11 @@ def peinar(cuerpo, rig):
         t = i / (pasos - 1)
         a = 2 * math.pi * 2.3 * t
         r = 0.031 * (1 - t) ** 0.6 + 0.002
-        camino.append(base + (frente * math.cos(a) + lado_x * math.sin(a)) * r + MONO * (0.004 + 0.040 * t))
+        camino.append(base + (frente * math.cos(a) + lado_x * math.sin(a)) * r + eje_mono * (0.004 + 0.040 * t))
     for i, p in enumerate(camino):
         t = i / (pasos - 1)
         tangente = (camino[min(i + 1, pasos - 1)] - camino[max(i - 1, 0)]).normalized()
-        n1 = (MONO - tangente * MONO.dot(tangente)).normalized()
+        n1 = (eje_mono - tangente * eje_mono.dot(tangente)).normalized()
         n2 = tangente.cross(n1)
         grueso = 0.0185 * (1 - 0.35 * t) * (0.25 + 0.75 * suave(0, 0.08, t)) * (0.1 + 0.9 * suave(1, 0.93, t))
         tubo.append([p + (n1 * math.cos(b) + n2 * math.sin(b)) * grueso * (1 + 0.05 * math.sin(5 * b + 14 * t))
@@ -643,17 +666,19 @@ def peinar(cuerpo, rig):
     crear("pelo-mono", rig, v, c, uv, [pelo], ind, [{"Head": 1}] * len(v))
 
     # Horquilla que atraviesa el moño, con remate de jade.
-    centro = base + MONO * 0.026
-    eje = (lado_x + Vector((0, 0, 0.16))).normalized()
-    p1 = eje.cross(MONO).normalized()
-    p2 = eje.cross(p1)
+    centro = base + eje_mono * 0.026
+    pasador = (lado_x + Vector((0, 0, 0.16))).normalized()
+    p1 = pasador.cross(eje_mono).normalized()
+    p2 = pasador.cross(p1)
 
     def torneado(nombre, perfil, mat):
-        anillos = [[centro + eje * x + (p1 * math.cos(b) + p2 * math.sin(b)) * r
+        anillos = [[centro + pasador * x + (p1 * math.cos(b) + p2 * math.sin(b)) * r
                     for b in (2 * math.pi * k / 12 for k in range(12))] for x, r in perfil]
         v, c, uv, ind = rejilla(anillos, lambda i, j: (0, 0), True, lambda i, j: 0)
         crear(nombre, rig, v, c, uv, [mat], ind, [{"Head": 1}] * len(v))
 
     torneado("horquilla", [(-0.085, 0.0003), (-0.078, 0.0016), (0.0, 0.0026), (0.074, 0.0030), (0.075, 0.0003)], bronce)
-    torneado("horquilla-remate", [(0.072, 0.0005), (0.073, 0.0045), (0.078, 0.0070), (0.084, 0.0074),
-                                  (0.090, 0.0055), (0.096, 0.0030), (0.101, 0.0003)], jade)
+    if jade:
+        torneado("horquilla-remate", [(0.072, 0.0005), (0.073, 0.0045), (0.078, 0.0070), (0.084, 0.0074),
+                                      (0.090, 0.0055), (0.096, 0.0030), (0.101, 0.0003)], jade)
+    return base, casco

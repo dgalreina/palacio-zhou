@@ -8,7 +8,10 @@
     <link rel="stylesheet" href="/src/estilos.css" />
   </head>
   <body>
-    <p id="carga">Abriendo las puertas del palacio…</p>
+    <div id="carga">
+      <p>Abriendo las puertas del palacio…</p>
+      <progress id="barra" max="1" value="0" aria-label="Carga"></progress>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
