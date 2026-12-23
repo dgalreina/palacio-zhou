@@ -10,6 +10,16 @@ body {
   -webkit-touch-callout: none;
 }
 
+#carga {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #d8c3a0;
+  font: 1.1rem Georgia, serif;
+}
+
 canvas {
   display: block;
   touch-action: none;

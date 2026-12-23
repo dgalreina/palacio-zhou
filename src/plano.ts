@@ -1,13 +1,13 @@
 import type { Bloque } from './colisiones';
 
 // Plano del palacio, en metros. Norte es -Z y este es +X.
-// La fase 2 pondrá la arquitectura definitiva sobre estas mismas medidas.
+// Aquí están las colisiones; blender/palacio.py viste estas mismas medidas.
 
-export type Material = 'tierra' | 'muro' | 'madera' | 'laca' | 'teja';
+export type Material = 'tierra' | 'muro' | 'madera' | 'laca' | 'teja' | 'bronce';
 
 export interface Pieza extends Bloque {
   material: Material;
-  forma?: 'columna';
+  forma?: 'columna' | 'ding' | 'lampara';
 }
 
 export interface Tejado {
@@ -51,6 +51,22 @@ function columna(x: number, z: number, y: number) {
     x1: x + r,
     y0: y,
     y1: y + ALTO_MURO,
+    z0: z - r,
+    z1: z + r,
+  });
+}
+
+/** Objeto de bronce de planta redonda: caldero ritual o lámpara de pie. */
+function bronce(forma: 'ding' | 'lampara', x: number, z: number, y: number) {
+  const [r, alto] = forma === 'ding' ? [0.45, 1] : [0.16, 1.4];
+  piezas.push({
+    material: 'bronce',
+    forma,
+    dejaVer: true,
+    x0: x - r,
+    x1: x + r,
+    y0: y,
+    y1: y + alto,
     z0: z - r,
     z1: z + r,
   });
@@ -101,6 +117,10 @@ function salonPrincipal() {
   // Estrado del rey, con biombo.
   bloque('madera', [-2.6, 2.6], [y, y + 0.3], [-31.75, -28.6]);
   bloque('laca', [-1.8, 1.8], [y + 0.3, y + 2.3], [-31.4, -31.2]);
+  // Asiento del rey, lámparas y calderos rituales ante la plataforma.
+  bloque('laca', [-0.85, 0.85], [y + 0.3, y + 0.72], [-30.95, -30.15]);
+  for (const x of [-3.1, 3.1]) bronce('lampara', x, -30, y);
+  for (const x of [-2.4, 2.4]) bronce('ding', x, -15.4, 0);
   cubierta([-15, 15], [-35, -17], y + ALTO_MURO, 4.2);
 }
 
@@ -124,15 +144,16 @@ function salonEste() {
   for (const z of [-1, 7]) columna(25, z, y);
   // Mesa baja, para el escriba o quien toque.
   bloque('madera', [26, 27], [y, y + 0.4], [2, 4]);
+  for (const z of [0.9, 5.1]) bronce('lampara', 26.5, z, y);
   cubierta([17, 31], [-7, 13], y + ALTO_MURO, 3.4);
 }
 
 function recinto() {
   const alto: Rango = [0, 3.6];
-  bloque('muro', [-20.8, -20], alto, [-38, 20]);
-  bloque('muro', [32, 32.8], alto, [-38, 20]);
-  bloque('muro', [-20.8, 32.8], alto, [-38.8, -38]);
-  bloque('muro', [-20.8, 32.8], alto, [20, 20.8]);
+  bloque('tierra', [-20.8, -20], alto, [-38, 20]);
+  bloque('tierra', [32, 32.8], alto, [-38, 20]);
+  bloque('tierra', [-20.8, 32.8], alto, [-38.8, -38]);
+  bloque('tierra', [-20.8, 32.8], alto, [20, 20.8]);
   // Portón del sur, cerrado.
   bloque('laca', [-2, 2], [0, 3.2], [19.85, 20]);
   for (const x of [-2.2, 2.2]) bloque('madera', [x - 0.2, x + 0.2], alto, [19.7, 20]);

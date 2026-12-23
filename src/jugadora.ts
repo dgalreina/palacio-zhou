@@ -7,6 +7,7 @@ const ANDAR = 2.2;
 const DEPRISA = 4.5;
 const RADIO = 0.3;
 const GRAVEDAD = 12;
+const LUZ_CIELO = 1.5;
 const MODELO = `${import.meta.env.BASE_URL}modelos/protagonista.glb`;
 
 /** La protagonista. El origen del grupo está en los pies y mira hacia +Z. */
@@ -14,13 +15,18 @@ export class Jugadora {
   readonly grupo = new THREE.Group();
   /** Lo que se ve; se separa del grupo para suavizar los escalones. */
   private readonly modelo = new THREE.Group();
+  private readonly materiales = new Set<THREE.MeshStandardMaterial>();
+  private claridad = 1;
   private mezclador?: THREE.AnimationMixer;
   private readonly acciones = new Map<string, THREE.AnimationAction>();
   private caida = 0;
   private readonly velocidad = new THREE.Vector3();
   private readonly pedida = new THREE.Vector3();
 
-  constructor(private readonly bloques: readonly Bloque[]) {
+  constructor(
+    private readonly bloques: readonly Bloque[],
+    private readonly cielo: THREE.Texture,
+  ) {
     this.grupo.add(this.modelo);
     this.cargar().catch((error) => {
       console.error('No se pudo cargar la protagonista', error);
@@ -34,6 +40,10 @@ export class Jugadora {
       o.castShadow = o.receiveShadow = true;
       // El volumen de una malla animada no se actualiza y desaparecería a ratos.
       o.frustumCulled = false;
+      if (o instanceof THREE.Mesh) {
+        o.material.envMap = this.cielo;
+        this.materiales.add(o.material);
+      }
     });
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) {
@@ -99,6 +109,12 @@ export class Jugadora {
       .setEffectiveTimeScale(clamp(rapidez / ANDAR, 0.5, 1.3));
     this.acciones.get('Correr')?.setEffectiveWeight(andar * correr);
     this.mezclador.update(dt);
+  }
+
+  /** Luz ambiente que recibe: plena en el patio y tenue bajo techo. */
+  iluminar(claridad: number, dt: number) {
+    this.claridad = THREE.MathUtils.damp(this.claridad, claridad, 5, dt);
+    for (const m of this.materiales) m.envMapIntensity = LUZ_CIELO * this.claridad;
   }
 
   /** La protagonista está a la vista (se oculta si la cámara se le echa encima). */

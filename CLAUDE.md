@@ -36,4 +36,10 @@ El usuario ha adelantado parte de la fase 3: la protagonista, con ropa, pelo y
 animaciones (reposo, andar, correr), ya está en el juego. Se genera con Blender y
 MPFB; tras cambiar algo en blender/*.py hay que volver a exportar:
   blender -b --python blender/protagonista.py -- --glb public/modelos/protagonista.glb
+También están hechos el palacio con materiales y la luz (parte de la fase 2). La luz
+indirecta va calculada en public/modelos/palacio-luz.webp, así que tras cambiar
+src/plano.ts o blender/palacio.py hay que volver a generarlo todo:
+  node blender/plano.mjs
+  blender -b --python blender/palacio.py -- --salida public/modelos --muestras 160
+El sol y MAPA_ESCALA deben valer lo mismo en blender/palacio.py y src/escena.ts.
 Cada push a main publica la web en https://dgalreina.github.io/palacio-zhou/.

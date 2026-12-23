@@ -5,3 +5,4 @@ dist/
 *.blend
 *.blend1
 __pycache__/
+blender/plano.json
