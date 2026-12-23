@@ -17,6 +17,7 @@ from mathutils import Matrix, Vector, kdtree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import animacion
+import barba
 import bordado
 import protagonista as base
 import rostro
@@ -1363,7 +1364,9 @@ def main():
                                 volumen_maximo=0.013, color=tuple(0.55 * c for c in CENIZA))
     recogido(rig, base_mono)
     # Antes que la melena, que tiene muchas más caras.
-    rostro.hornear(cuerpo, rostro.Medidas(cuerpo), TONO, casco[0], (centro, MONO), np.array(CENIZA) * 0.5)
+    medidas = rostro.Medidas(cuerpo)
+    barba.crecer(cuerpo, rig, medidas)
+    rostro.hornear(cuerpo, medidas, TONO, casco[0], (centro, MONO), np.array(CENIZA) * 0.5)
     cabellera(cuerpo, rig, ropa, centro, casco)
     rig.data.pose_position = "POSE"
     bpy.context.view_layer.update()

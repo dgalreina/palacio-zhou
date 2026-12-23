@@ -36,7 +36,7 @@ El usuario ha adelantado parte de la fase 3: la protagonista, con ropa, pelo y
 animaciones (reposo, andar, correr), ya está en el juego. Se genera con Blender y
 MPFB; tras cambiar algo en blender/*.py hay que volver a exportar:
   blender -b --python blender/protagonista.py -- --glb public/modelos/protagonista.glb
-En el salón principal hay un joven de la corte de unos 25 años, de melena castaña, con túnica gris cruzada sobre otra blanca, fajín y manto azul grisáceo abierto; la cara se esculpe y se pinta en blender/rostro.py, con las cejas sacadas de la foto en blender/cejas.png, la ropa se simula, se pliega y se pinta en blender/telas.py y sus bordados de oro y nubes salen de blender/bordado.py (src/personaje.ts lo anima y hace que
+En el salón principal hay un joven de la corte de unos 25 años, de melena castaña, con túnica gris cruzada sobre otra blanca, fajín y manto azul grisáceo abierto; la cara se esculpe y se pinta en blender/rostro.py, con las cejas sacadas de la foto en blender/cejas.png, el bigote fino y la perilla (pelo de verdad sobre sombra pintada) salen de blender/barba.py, la ropa se simula, se pliega y se pinta en blender/telas.py y sus bordados de oro y nubes salen de blender/bordado.py (src/personaje.ts lo anima y hace que
 siga a la protagonista con la mirada; su sitio está en `personajes`, en src/plano.ts):
   blender -b --python blender/cortesano.py -- --glb public/modelos/cortesano.glb
 También están hechos el palacio con materiales y la luz (parte de la fase 2). La luz

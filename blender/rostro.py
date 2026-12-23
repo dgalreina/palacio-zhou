@@ -10,6 +10,7 @@ import bpy
 import numpy as np
 from mathutils import Vector, kdtree
 
+import barba
 import vestuario as v
 
 LADO = int(os.environ.get("PIEL_LADO", 2048))  # Píxeles del lienzo y de las texturas finales.
@@ -403,6 +404,14 @@ def pintar(medidas, base):
     lienzo *= (1 - 0.05 * en_labio * grietas)[..., None]
     capa(0.40 * en_labio * campana(D + 0.0044, 0.0010) * campana(A - 0.0035, 0.0045) * (0.6 + 0.4 * grietas), 255, 214, 214)
     capa(0.97 * campana(D, 0.00062) * suave(W * 1.05, W * 0.90, A), 64, 12, 18)
+
+    # Sombra de la barba: tiñe la piel entre los pelos y es lo que se ve de lejos.
+    bigote, perilla = barba.densidad(X.astype(np.float32), Z, medidas)
+    sombra = np.maximum(bigote, 0.6 * perilla) * (1 - en_labio)
+    capa(0.55 * sombra * (1 + 0.25 * nube(300)), 112, 80, 72)
+    # Y un velo muy leve donde se afeita: labio, barbilla y quijada.
+    afeitado = suave(nariz - 0.010, nariz - 0.016, Z) * suave(0.062, 0.040, A) * (1 - en_labio)
+    capa(0.13 * afeitado * (1 + 0.3 * nube(260)), 150, 118, 112)
 
     brillo -= 0.20 * en_labio + 0.07 * campana(A, 0.012) * suave(boca, nariz, Z) + 0.10 * campana(lejos, 0.004)
     brillo += 0.05 * nube(200) + 0.10 * ceja
