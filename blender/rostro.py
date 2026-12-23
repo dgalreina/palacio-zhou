@@ -25,6 +25,26 @@ def suave(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+# Lado, contorno de arriba (x, y) y de abajo (x, y), de la nariz a la sien.
+CEJAS = (
+    (-1, (-31, -19, 0, 13, 18.5, 24, 29.5), (17.0, 20.8, 26.0, 29.6, 30.4, 29.6, 27.2),
+     (-31, -23, -8, 8, 20, 29.5), (11.5, 12.8, 15.4, 18.8, 22.3, 26.9), (44, 26, 28)),
+    (1, (-30, -13, 6, 17, 28), (18.8, 23.8, 29.0, 32.2, 31.4), (-30, -9, 11, 20, 28), (12.6, 15.6, 21.8, 26.2, 31.0), (60, 40, 44)),
+)
+
+
+def curva_suave(x, xs, ys):
+    """Interpolación sin quiebros por los puntos dados."""
+    xs, ys = np.array(xs, float), np.array(ys, float)
+    m = np.gradient(ys, xs)
+    q = np.clip(x, xs[0], xs[-1])
+    k = np.clip(np.searchsorted(xs, q) - 1, 0, len(xs) - 2)
+    d = xs[k + 1] - xs[k]
+    t = (q - xs[k]) / d
+    return (ys[k] * (1 + 2 * t) * (1 - t) ** 2 + d * m[k] * t * (1 - t) ** 2
+            + ys[k + 1] * t * t * (3 - 2 * t) + d * m[k + 1] * t * t * (t - 1)).astype(np.float32)
+
+
 def campana(d, ancho):
     return np.exp(-((d / ancho) ** 2))
 
@@ -54,6 +74,12 @@ class Medidas:
         self.globo = v.arbol(globos)
         punta = [(self.fondo(0, z), z) for z in np.arange(self.boca + 0.012, self.ojo.z - 0.008, 0.0005)]
         self.nariz = min(punta)[1]
+        # Orificios: donde, bajando desde la punta, la superficie se hunde de golpe.
+        self.narina = self.nariz - 0.010
+        for z in np.arange(self.nariz, self.nariz - 0.018, -0.0003):
+            if self.fondo(0.0068, z - 0.0009) - self.fondo(0.0068, z) > 0.0022:
+                self.narina = float(z)
+                break
         self.barbilla = min(w.co.z for w in cuerpo.data.vertices if abs(w.co.x) < 0.01 and w.co.y < self.fondo(0, self.boca) + 0.02
                             and w.co.z > self.boca - 0.07)
 
@@ -110,13 +136,12 @@ def textura_ojo():
     q = r / IRIS
     fibras = sum(np.sin(ang * k + azar.uniform(0, 6)) for k in (23, 37, 58, 91)) / 4
     capa(suave(1.05, 0.95, q), 34, 20, 17)
-    capa(suave(0.98, 0.72, q) * suave(0.30, 0.52, q) * (0.60 + 0.30 * fibras), 66, 38, 29)
+    capa(suave(0.98, 0.72, q) * suave(0.30, 0.52, q) * (0.60 + 0.30 * fibras), 40, 25, 25)
     # Por abajo el iris se aclara: es lo que le da profundidad.
-    capa(0.55 * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), 108, 66, 48)
+    capa(0.55 * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), 64, 42, 40)
     capa(suave(0.46, 0.38, q), 5, 4, 5)
     capa(0.62 * suave(-0.0005, 0.0060, Z), 40, 22, 22)  # Sombra del párpado de arriba.
     capa(suave(0.00115, 0.00085, np.hypot(X + 0.0020, Z - 0.0021)), 255, 255, 255)
-    capa(0.55 * suave(0.0007, 0.0004, np.hypot(X - 0.0020, Z + 0.0022)), 255, 240, 232)
     return img
 
 
@@ -131,7 +156,7 @@ def ojos(rig):
     mat = v.material("ojo", v.imagen("ojo", textura_ojo()), 0.12)
     a, b, h = RADIO_OJO
     for lado, s in (("L", 1), ("R", -1)):
-        c = Vector((centro.x * s, frente + b, centro.z))
+        c = Vector(((centro.x + SEPARA) * s, frente + b, centro.z))
         puntos = [[c + Vector((a * math.sin(t) * math.cos(f), -b * math.cos(t), h * math.sin(t) * math.sin(f)))
                    for f in (2 * math.pi * j / 32 for j in range(32))]
                   for t in (0.002 + (math.pi / 2 - 0.002) * i / 14 for i in range(15))]
@@ -149,7 +174,8 @@ def ojos(rig):
 
 
 # Ojo abierto: medio ancho, altura por encima y por debajo del eje, y cuánto sube el rabillo.
-APERTURA = (0.0148, 0.0049, 0.0033, 0.0032)
+APERTURA = (0.0143, 0.0050, 0.0033, 0.0046)
+SEPARA = 0.0050  # Cuánto se abren los ojos hacia fuera.
 
 
 def rasgar_ojos(mallas, medidas, parpados):
@@ -183,8 +209,9 @@ def rasgar_ojos(mallas, medidas, parpados):
                 dz = (meta_b - borde_b) * (1 - t) + (meta_a - borde_a) * t
             lejos = max(borde_b - z, z - borde_a, 0)
             estira = (2 * semi / ancho - 1) * v.suave(0.018, 0, lejos) * v.suave(0.016, 0.002, fuera_x)
-            nuevo = medio + (x - medio) * (1 + estira) if not fuera_x else x + math.copysign(semi - ancho / 2, x - medio) * v.suave(
-                0.016, 0, fuera_x) * v.suave(0.018, 0, lejos)
+            suelto = v.suave(0.018, 0, fuera_x) * v.suave(0.020, 0, lejos)
+            nuevo = medio + (x - medio) * (1 + estira) if not fuera_x else x + math.copysign(semi - ancho / 2, x - medio) * suelto
+            nuevo += SEPARA * suelto
             w.co.x, w.co.z = nuevo * s, z + dz * lado
             # El párpado se apoya en el globo.
             dx, dzz = (nuevo - medidas.ojo.x) / a, (w.co.z - medidas.ojo.z) / h
@@ -213,7 +240,8 @@ def perfilar(cuerpo, medidas):
         k = 0.05 + 0.08 * v.suave(ojo.z, boca, z)
         x = x - max(x - 0.028, 0) * k * cara
         g = lambda cx, cz, ax, az: float(campana(x - cx, ax) * campana(z - cz, az)) * v.suave(delante + 0.105, delante + 0.06, y)
-        hundido = 0.0014 * g(0.047, boca + 0.014, 0.014, 0.017)
+        hundido = 0.0003 * g(0.047, boca + 0.014, 0.014, 0.017)
+        x += 0.0016 * g(0.0125, nariz - 0.004, 0.006, 0.008)  # Aletas de la nariz.
         saliente = 0.0020 * g(0.050, nariz + 0.020, 0.013, 0.009) + 0.0016 * g(0.046, boca - 0.012, 0.012, 0.010)
         z += float(np.interp(z, alturas, corre)) * v.suave(delante + 0.085, delante + 0.045, y)
         w.co = Vector((x * s, y, z)) + w.normal * (saliente - hundido)
@@ -256,8 +284,8 @@ def esculpir(cuerpo, medidas):
         if w.co.y > delante + 0.045 or abs(z - medidas.boca) > 0.035 or abs(x) > 0.045:
             continue
         d = z - float(np.interp(x, xs, linea))
-        w.co.z -= d * (0.06 if d > 0 else 0.12) * float(campana(x, 0.027) * campana(d, 0.016))
-        w.co.x *= 1 + 0.03 * float(campana(d, 0.016)) * v.suave(0.045, 0.025, abs(x))
+        w.co.z -= d * (0.04 if d > 0 else -0.14) * float(campana(x, 0.027) * campana(d, 0.016))
+        w.co.x *= 1 + 0.13 * float(campana(d, 0.016)) * v.suave(0.045, 0.025, abs(x))
 
 
 def pintar(medidas, base):
@@ -294,7 +322,7 @@ def pintar(medidas, base):
 
     SOMBRA, ROSA, LUZ = (188, 128, 114), (222, 142, 134), (252, 230, 221)
     capa(0.40 * campana(A - 0.041, 0.017) * campana(Z - nariz - 0.012, 0.015), *ROSA)
-    capa(0.42 * suave(0.052, 0.074, A) * suave(ojo.z + 0.03, ojo.z - 0.03, Z), *SOMBRA)  # Afina las mejillas.
+    capa(0.08 * suave(0.052, 0.074, A) * suave(ojo.z + 0.03, ojo.z - 0.03, Z), *SOMBRA)  # Afina las mejillas.
     capa(0.35 * suave(0.045, 0.068, A) * suave(ojo.z + 0.02, ojo.z + 0.05, Z), *SOMBRA)  # Sienes.
     capa(0.30 * campana(A, 0.028) * campana(Z - ojo.z - 0.045, 0.020), *LUZ)
     capa(0.22 * campana(A, 0.012) * campana(Z - medidas.barbilla - 0.014, 0.008), *LUZ)
@@ -307,6 +335,7 @@ def pintar(medidas, base):
     capa(0.50 * campana(A, 0.0036) * campana(Z - nariz - 0.001, 0.0034), *LUZ)
     capa(0.28 * campana(A - 0.011, 0.006) * campana(Z - nariz + 0.004, 0.006), *ROSA)
     capa(0.45 * campana(A, 0.013) * campana(Z - nariz + 0.0125, 0.0032), *SOMBRA)
+    capa(0.80 * campana(A - 0.0068, 0.0032) * campana(Z - medidas.narina - 0.10 * (A - 0.0068), 0.0011), 74, 28, 30)
     # Hueco entre la ceja y el arranque de la nariz.
     capa(0.42 * campana(A - 0.0135, 0.0055) * campana(Z - ojo.z - 0.007, 0.009), *SOMBRA)
 
@@ -319,7 +348,7 @@ def pintar(medidas, base):
     # Más allá del rabillo la línea sigue, un poco hacia arriba.
     arriba += 0.25 * np.clip(A - fuera, 0, 0.01)
     lejos = np.hypot(np.clip(np.maximum(dentro - A, A - fuera), 0, 1), np.clip(np.maximum(Z - arriba, abajo - Z), 0, 1))
-    capa(0.48 * campana(lejos, 0.0062) * (0.65 + 0.35 * suave(0.2, 1, U)), 206, 122, 116)
+    capa(0.66 * campana(lejos, 0.0064) * (0.65 + 0.35 * suave(0.2, 1, U)), 186, 96, 112)
     capa(0.40 * campana(Z - abajo + 0.0032, 0.0014) * suave(0.0, 0.25, U) * suave(1.0, 0.75, U), *LUZ)
     capa(0.30 * campana(Z - abajo + 0.0066, 0.0017) * suave(0.0, 0.3, U) * suave(1.1, 0.7, U), *SOMBRA)
     pliegue = arriba + 0.0014 + 0.0024 * suave(0.0, 0.55, U)
@@ -330,20 +359,21 @@ def pintar(medidas, base):
     capa(0.95 * suave(raya + 0.0006, raya * 0.5, np.abs(Z - arriba - raya * 0.4)) * suave(-0.04, 0.06, U) * suave(1.20, 1.0, U), 34, 18, 18)
     capa(0.55 * campana(Z - abajo + 0.0002, 0.0006) * suave(0.0, 0.5, U) * suave(1.08, 0.95, U), 128, 66, 62)
 
-    # Cejas pintadas: arranque difuminado, borde de abajo limpio y cola afilada.
-    ini, fin = ojo.x - 0.0195, ojo.x + 0.0305
-    U = (A - ini) / (fin - ini)
-    guia = np.interp(U, [0, 0.35, 0.68, 0.85, 1.0], [0.0092, 0.0106, 0.0136, 0.0148, 0.0146]) + ojo.z
-    grueso = np.interp(U, [0, 0.15, 0.5, 0.72, 0.9, 1.0], [0.0066, 0.0080, 0.0080, 0.0064, 0.0030, 0.0004])
-    for _ in range(3):  # Sin quiebros entre tramos.
-        k = np.ones(61) / 61
-        guia[:] = np.convolve(np.pad(guia[0], 30, "edge"), k, "valid")
-        grueso[:] = np.convolve(np.pad(grueso[0], 30, "edge"), k, "valid")
-    pelillo = 0.93 + 0.07 * np.sin((A * 0.75 + Z * 0.65) * 9000 + 4 * nube(60))
-    ceja = suave(-0.0004, 0.0008, Z - guia) * suave(0.0012, -0.0006, Z - guia - grueso)
-    ceja *= suave(-0.06, 0.38, U) * suave(1.01, 0.96, U)
-    capa(0.16 * campana(Z - guia - grueso / 2, 0.006) * suave(-0.1, 0.2, U) * suave(1.1, 0.9, U), *SOMBRA)
-    capa(0.92 * ceja * pelillo, 50, 31, 29)
+    # Cejas calcadas de la referencia, cada una con su forma: contorno de arriba y de
+    # abajo, en píxeles de la foto ya enderezada y con origen en el centro del ojo.
+    paso = (ojo.z - medidas.barbilla) / 134
+    ceja = np.zeros_like(Z)
+    pelillo = 0.92 + 0.08 * np.sin((A * 0.75 + Z * 0.65) * 9000 + 4 * nube(60))
+    for s, xs_alto, ys_alto, xs_bajo, ys_bajo, tono_ceja in CEJAS:
+        u, w = (X * s - ojo.x) / paso, (Z - ojo.z) / paso
+        alto_c, bajo_c = curva_suave(u, xs_alto, ys_alto), curva_suave(u, xs_bajo, ys_bajo)
+        esta = suave(-0.9, 0.7, w - bajo_c) * suave(0.9, -1.1, w - alto_c) * (X * s > 0)
+        # Arranque difuminado, más por arriba que por abajo.
+        esta *= suave(xs_alto[0] - 1, xs_alto[0] + 13 + 5 * np.clip((w - bajo_c) / 9, 0, 1), u) * suave(xs_alto[-1] + 0.6, xs_alto[-1] - 1, u)
+        ceja = np.maximum(ceja, esta)
+        ultima = esta * pelillo
+        capa(0.14 * campana(w - (alto_c + bajo_c) / 2, 9) * suave(xs_alto[0] - 6, xs_alto[0] + 8, u) * suave(xs_alto[-1] + 4, xs_alto[-1] - 6, u) * (X * s > 0), *SOMBRA)
+        capa(0.95 * ultima, *tono_ceja)
 
     # Boca.
     xb, linea = medidas.linea_boca()
@@ -352,23 +382,23 @@ def pintar(medidas, base):
     U = np.clip(A / W, 0, 1)
     D = Z - L
     sube = 0.0068 * (1 - U**1.5) ** 0.85 * (1 - 0.24 * campana(A, 0.0030)) * (1 + 0.16 * campana(A - 0.0048, 0.003))
-    baja = 0.0088 * (1 - U**2.2) ** 0.80
+    baja = 0.0108 * (1 - U**2.2) ** 0.80
     # Surco sobre el labio, con sus dos crestas, y sombra bajo la boca.
     surco = suave(sube + 0.0002, sube + 0.0025, D) * suave(nariz - 0.0095, nariz - 0.014, Z)
     capa(0.52 * campana(A, 0.0024) * surco, *SOMBRA)
     capa(0.42 * campana(A - 0.0056, 0.0018) * surco, *LUZ)
     capa(0.50 * campana(A, 0.0130) * campana(D + 0.0124, 0.0030), *SOMBRA)
     capa(0.30 * campana(A - W - 0.002, 0.0035) * campana(D, 0.004), *SOMBRA)
-    en_labio = np.where(D > 0, suave(0.0007, -0.0007, D - sube), suave(0.0011, -0.0011, -D - baja)) * suave(W + 0.0006, W - 0.003, A)
+    en_labio = np.where(D > 0, suave(0.0007, -0.0007, D - sube), suave(0.0024, -0.0020, -D - baja)) * suave(W + 0.0006, W - 0.003, A)
     q = np.clip(np.where(D > 0, D / np.maximum(sube, 1e-4), -D / np.maximum(baja, 1e-4)), 0, 1)
-    capa(0.92 * en_labio, 216, 124, 124)
+    capa(0.92 * en_labio, 223, 139, 153)
     centro = 1 - 0.45 * U**2
-    capa(en_labio * centro * np.where(D > 0, suave(0.95, 0.1, q), suave(1.0, 0.25, q)) * 0.85, 206, 68, 96)
+    capa(en_labio * centro * np.where(D > 0, suave(0.95, 0.1, q), suave(1.0, 0.25, q)) * 0.85, 211, 80, 116)
     capa(en_labio * centro * np.where(D > 0, suave(0.28, 0, q), suave(0.36, 0, q)) * 0.70, 148, 22, 48)
     grietas = np.sin(X * 5200 + 5 * nube(50))
     lienzo *= (1 - 0.05 * en_labio * grietas)[..., None]
     capa(0.40 * en_labio * campana(D + 0.0044, 0.0010) * campana(A - 0.0035, 0.0045) * (0.6 + 0.4 * grietas), 255, 214, 214)
-    capa(0.95 * campana(D, 0.00050) * suave(W * 1.05, W * 0.90, A), 64, 12, 18)
+    capa(0.97 * campana(D, 0.00062) * suave(W * 1.05, W * 0.90, A), 64, 12, 18)
 
     brillo -= 0.20 * en_labio + 0.07 * campana(A, 0.012) * suave(boca, nariz, Z) + 0.10 * campana(lejos, 0.004)
     brillo += 0.05 * nube(200) + 0.10 * ceja
@@ -502,9 +532,9 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo):
     detalle = mezcla(1.0, vieja.outputs[0], (*[float(1 / c) for c in media], 1), "MULTIPLY")
     detalle = mezcla(0.5, (1, 1, 1, 1), detalle)
     resto = mezcla(1.0, (*[float(c) for c in base], 1), detalle, "MULTIPLY")
-    resto = mezcla(cuenta("MULTIPLY", zonas.outputs[2], 0.6), resto, mezcla(1.0, resto, (0.93, 0.80, 0.74, 1), "MULTIPLY"))
+    resto = mezcla(cuenta("MULTIPLY", zonas.outputs[2], 0.6), resto, mezcla(1.0, resto, (0.95, 0.86, 0.84, 1), "MULTIPLY"))
     color = mezcla(en_cara, resto, pintura.outputs[0])
-    color = mezcla(cuenta("MULTIPLY", zonas.outputs[1], 0.55), color, (*[float(c) for c in color_pelo], 1))
+    color = mezcla(cuenta("MULTIPLY", zonas.outputs[1], 0.32), color, (*[float(c) for c in color_pelo], 1))
     oclusion = nodo("ShaderNodeAmbientOcclusion", [("Distance", 0.022)], only_local=True, samples=16)
     canales = nodo("ShaderNodeSeparateColor", [(0, datos_cara.outputs[0])])
     fuerza = nodo("ShaderNodeMix", [(0, en_cara), (2, 1.0), (3, canales.outputs[2])], data_type="FLOAT").outputs[0]

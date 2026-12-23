@@ -3,7 +3,7 @@ import { MOVIL } from './equipo';
 
 const LUZ_CIELO = 1.5;
 /** Bajo techo la luz viene de lámparas y paredes ocres, no del cielo azul. */
-const LUZ_SALON = new THREE.Color(1.25, 0.98, 0.72);
+const LUZ_SALON = new THREE.Color(1.14, 1, 0.88);
 const DISTANCIA_PUNTAS = MOVIL ? 2.5 : 5;
 /** Más lejos basta el pelo liso que hay debajo de los mechones. */
 const DISTANCIA_MECHONES = MOVIL ? 9 : 14;
@@ -44,7 +44,7 @@ export class Figura {
   private suavizar(malla: THREE.Mesh) {
     const nucleo = malla.material as THREE.MeshStandardMaterial;
     const puntas = nucleo.clone();
-    Object.assign(nucleo, { transparent: false, depthWrite: true, alphaTest: 0.6 });
+    Object.assign(nucleo, { transparent: false, depthWrite: true, alphaTest: 0.38, alphaToCoverage: true });
     Object.assign(puntas, { transparent: true, depthWrite: false, alphaTest: 0.02 });
     const copia = malla.clone();
     copia.material = puntas;

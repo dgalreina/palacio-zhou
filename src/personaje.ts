@@ -21,7 +21,7 @@ export class Personaje {
   /** Se cumple cuando ya se puede ver (o si no se ha podido cargar). */
   readonly lista: Promise<void>;
   /** Luz lateral que da relieve; no hace sombra para no costar fluidez. */
-  readonly luz = new THREE.SpotLight(0xffc890, 8, 6, 0.42, 0.9);
+  readonly luz = new THREE.SpotLight(0xffe0cc, 6, 6, 0.42, 0.9);
   private figura?: Figura;
   private readonly mirada: THREE.Object3D[] = [];
   private mezclador?: THREE.AnimationMixer;
