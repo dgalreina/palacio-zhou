@@ -1,16 +1,23 @@
 import * as THREE from 'three/webgpu';
-import { faceDirection, normalMap, normalWorldGeometry, positionWorld, texture, uv, vec2, vec3 } from 'three/tsl';
+import { faceDirection, normalMap, normalWorldGeometry, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { con } from './acabado';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
 
 const DISTANCIA_PUNTAS = 5;
+/** El pelo de ella es casi negro: ver `hebras` y `lustre` en vivo.ts. */
+const HEBRAS_NEGRO = 24;
+const LUSTRE_NEGRO = 0.55;
 /** Más lejos basta el pelo liso que hay debajo de los mechones. */
 const DISTANCIA_MECHONES = 14;
 /** Repeticiones de la trama en la textura de la ropa: hilos de medio milímetro. */
 const TRAMA_REPITE = 170;
 const TRAMA_FUERZA = 0.55;
 let trama: THREE.DataTexture | undefined;
+/** Repeticiones de los poros en la textura de la piel: uno cada medio milímetro. */
+const POROS_REPITE = 34;
+const POROS_FUERZA = 0.13;
+let poros: THREE.DataTexture | undefined;
 
 /** Relieve de un tejido liso: hilos que pasan por encima y por debajo, uno sí y otro no. */
 function crearTrama() {
@@ -30,6 +37,10 @@ function crearTrama() {
       datos.set([n.x, n.y, n.z, 1].map((c) => Math.round((c * 0.5 + 0.5) * 255)), (y * lado + x) * 4);
     }
   }
+  return repetida(datos, lado);
+}
+
+function repetida(datos: Uint8Array, lado: number) {
   const textura = new THREE.DataTexture(datos, lado, lado);
   textura.wrapS = textura.wrapT = THREE.RepeatWrapping;
   textura.magFilter = THREE.LinearFilter;
@@ -38,6 +49,56 @@ function crearTrama() {
   textura.anisotropy = 4;
   textura.needsUpdate = true;
   return textura;
+}
+
+/** Relieve de la piel: poros repartidos sin orden. En rojo y verde, la inclinación; en azul, lo hondo. */
+function crearPoros() {
+  const lado = 256;
+  const celdas = 16;
+  const azar = (a: number, b: number, c: number) => {
+    const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const hondo = new Float32Array(lado * lado);
+  for (let y = 0; y < lado; y++) {
+    for (let x = 0; x < lado; x++) {
+      const u = (x / lado) * celdas;
+      const v = (y / lado) * celdas;
+      let suma = 0;
+      for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
+        for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
+          const a = (i + celdas) % celdas;
+          const b = (j + celdas) % celdas;
+          const d = Math.hypot(u - i - azar(a, b, 1), v - j - azar(a, b, 2));
+          const ancho = 0.16 + 0.12 * azar(a, b, 3);
+          suma = Math.max(suma, (0.35 + 0.65 * azar(a, b, 4)) * Math.exp(-((d / ancho) ** 2)));
+        }
+      }
+      hondo[y * lado + x] = suma;
+    }
+  }
+  const en = (x: number, y: number) => hondo[((y + lado) % lado) * lado + ((x + lado) % lado)];
+  const datos = new Uint8Array(lado * lado * 4);
+  for (let y = 0; y < lado; y++) {
+    for (let x = 0; x < lado; x++) {
+      const inclina = [en(x + 1, y) - en(x - 1, y), en(x, y + 1) - en(x, y - 1)].map((d) => Math.round((d + 0.5) * 255));
+      datos.set([...inclina, Math.round(en(x, y) * 255), 255], (y * lado + x) * 4);
+    }
+  }
+  return repetida(datos, lado);
+}
+
+/** Poros finos sobre la piel, que solo se ven de cerca: en los labios no hay. */
+function darPoros(piel: MaterialPiel) {
+  poros ??= crearPoros();
+  const color = texture(piel.map!);
+  const poro = texture(poros, uv().mul(POROS_REPITE));
+  const enPiel = smoothstep(0.18, 0.42, color.g.div(color.r.add(0.001)));
+  const relieve = texture(piel.normalMap!).xyz.mul(2).sub(1);
+  const suma = vec3(relieve.xy.add(poro.xy.sub(0.5).mul(2 * POROS_FUERZA).mul(enPiel)), relieve.z).normalize();
+  piel.normalNode = normalMap(suma.mul(0.5).add(0.5), vec2(piel.normalScale.x, piel.normalScale.y));
+  piel.colorNode = color.mul(poro.b.mul(enPiel).mul(0.07).oneMinus());
+  piel.roughnessNode = texture(piel.roughnessMap!).g.mul(piel.roughness).add(poro.b.mul(enPiel).mul(0.12));
 }
 
 /** Suma la trama del tejido, que solo se ve de cerca, al relieve de los pliegues. */
@@ -53,14 +114,20 @@ function tejer(material: THREE.MeshStandardMaterial) {
   return tejido;
 }
 
+function ennegrecer(pelo: MaterialPelo) {
+  pelo.hebras = HEBRAS_NEGRO;
+  pelo.lustre = LUSTRE_NEGRO;
+}
+
 /**
  * Las tiras de pelo vistas por detrás cogerían la luz del lado contrario y saldrían
  * manchas de otro tono: su luz es la de la melena, vuelta hacia la cámara.
  */
-function peinar(material: THREE.MeshStandardMaterial) {
+function peinar(material: THREE.MeshStandardMaterial, negro: boolean) {
   const pelo = con('pelo') ? new MaterialPelo() : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(pelo, material);
   pelo.name = material.name;
+  if (negro && pelo instanceof MaterialPelo) ennegrecer(pelo);
   const normal = normalMap(texture(material.normalMap!), vec2(material.normalScale.x, material.normalScale.y)).mul(faceDirection);
   pelo.normalNode = vec3(normal.xy, normal.z.abs());
   return pelo;
@@ -77,7 +144,11 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean) 
         : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(nuevo, material);
   nuevo.name = material.name;
-  if (nuevo instanceof MaterialPiel) nuevo.empolvada = maquillada;
+  if (maquillada && nuevo instanceof MaterialPelo) ennegrecer(nuevo);
+  if (nuevo instanceof MaterialPiel) {
+    nuevo.empolvada = maquillada;
+    if (maquillada && nuevo.map && nuevo.normalMap && nuevo.roughnessMap) darPoros(nuevo);
+  }
   if (maquillada && material.name === 'ojo') {
     // La sombra se mira un poco por delante del ojo: si no, el párpado lo corta a franjas.
     nuevo.receivedShadowPositionNode = positionWorld.add(normalWorldGeometry.mul(0.03));
@@ -103,7 +174,7 @@ export class Figura {
         let material = hechos.get(original);
         if (!material) {
           if (original.name === 'ropa' && original.normalMap) material = tejer(original);
-          else if (original.name === 'melena' && original.normalMap) material = peinar(original);
+          else if (original.name === 'melena' && original.normalMap) material = peinar(original, maquillada);
           else material = programable(original, maquillada);
           material.envNode = ambiente.nodo;
           hechos.set(original, material);

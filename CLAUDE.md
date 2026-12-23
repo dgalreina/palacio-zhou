@@ -36,8 +36,8 @@ El usuario ha adelantado parte de la fase 3: la protagonista, con ropa, pelo y
 animaciones (reposo, andar, correr), ya está en el juego. Se genera con Blender y
 MPFB; tras cambiar algo en blender/*.py hay que volver a exportar:
   blender -b --python blender/protagonista.py -- --glb public/modelos/protagonista.glb
-Su cara (mujer de unos 25 años) se modela por proporciones en blender/facciones.py y se maquilla en blender/maquillaje.py;
-la toma «foto» de protagonista.py la pone en la postura de la imagen de referencia para compararlas. Pelo y ropa están por rehacer.
+Su cara (mujer de unos 25 años) se modela por proporciones en blender/facciones.py (nariz y labios, por su perfil en milímetros) y se maquilla en blender/maquillaje.py;
+la toma «foto» de protagonista.py la pone en la postura de la imagen de referencia para compararlas. Su pelo (raya al medio, dos alas que tapan las orejas, lazo alto con cadenita de oro y melena suelta) sale por mechones de blender/peinado.py; la textura de los mechones, compartida con el joven, de blender/mechones.py. La melena de atrás cuelga de 13 cadenas de huesos («Melena0_0»…) que src/melena.ts mueve con inercia. La ropa está por rehacer.
 En el salón principal hay un joven de la corte de unos 25 años, de melena castaña, con túnica gris cruzada sobre otra blanca, fajín y manto azul grisáceo abierto; la cara se esculpe y se pinta en blender/rostro.py, con las cejas sacadas de la foto en blender/cejas.png, el bigote fino y la perilla (pelo de verdad sobre sombra pintada) salen de blender/barba.py, la ropa se simula, se pliega y se pinta en blender/telas.py y sus bordados de oro y nubes salen de blender/bordado.py (src/personaje.ts lo anima y hace que
 siga a la protagonista con la mirada; su sitio está en `personajes`, en src/plano.ts):
   blender -b --python blender/cortesano.py -- --glb public/modelos/cortesano.glb

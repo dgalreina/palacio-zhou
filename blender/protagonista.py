@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import animacion
 import facciones
 import maquillaje
+import peinado
 import rostro
 import vestuario
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
@@ -50,8 +51,8 @@ LADOS = {
 }
 TONO = (230, 184, 162)  # Piel clara, empolvada.
 
-# Nacimiento del pelo: frente alta y redondeada (ver vestuario.py).
-NACIMIENTO = [(0.0, 1.87), (0.30, 1.85), (0.60, 1.86), (0.85, 1.90), (1.05, 1.95), (1.20, 1.96), (1.34, 1.86),
+# Nacimiento del pelo: frente alta y redondeada, algo por encima de donde cae el pelo (ver peinado.py).
+NACIMIENTO = [(0.0, 1.86), (0.30, 1.80), (0.60, 1.77), (0.85, 1.79), (1.05, 1.84), (1.20, 1.86), (1.34, 1.82),
               (1.46, 1.73), (1.62, 1.60), (1.85, 1.56), (2.2, 1.61), (2.8, 1.70), (math.pi, 1.73)]
 
 PIEL = "young_asian_female"
@@ -178,7 +179,9 @@ def capturar(carpeta, prefijo, altura, solo_cara, rig, acciones):
     planos = [("cara", 0, cara, 1.05, 105, (720, 860)), ("tres-cuartos", 40, cara, 1.05, 105, (720, 860)),
               ("perfil", 90, cara, 1.05, 85, (720, 860)),
               # El mismo giro que la foto de referencia, y desde lejos, como ella.
-              ("foto", -32, cara, 2.6, 260, (720, 860))]
+              ("foto", -32, cara, 2.6, 260, (720, 860)),
+              ("melena", 180, cara - 0.18, 1.5, 70, (720, 860)), ("melena-lado", 125, cara - 0.18, 1.5, 70, (720, 860)),
+              ("busto", 20, cara - 0.12, 1.5, 80, (720, 860))]
     if not solo_cara:
         planos += [
             ("frente", 0, altura / 2, 4.6, 75, (900, 1000)),
@@ -234,35 +237,53 @@ def quitar(nombre):
     bpy.data.objects.remove(next(o for o in bpy.data.objects if nombre in o.name), do_unlink=True)
 
 
-def oscurecer_pestañas():
-    pestañas = next(o for o in bpy.data.objects if "eyelash" in o.name)
-    for material in pestañas.data.materials:
+def pestañas_nuevas(medidas):
+    """Pestañas pelo a pelo, sobre el objeto de las de serie: largas y en abanico arriba, cortas y finas abajo."""
+    objeto = next(o for o in bpy.data.objects if "eyelash" in o.name)
+    for material in objeto.data.materials:
         for nodo in material.node_tree.nodes:
-            if nodo.type == "TEX_IMAGE":
-                p = np.empty(len(nodo.image.pixels), np.float32)
-                nodo.image.pixels.foreach_get(p)
-                p = p.reshape(-1, 4)
-                p[:, :3] *= 0.10
-                p[:, 3] = np.clip(p[:, 3], 0, 1) * 0.8
-                nodo.image.pixels.foreach_set(p.ravel())
+            if nodo.type == "TEX_IMAGE":  # Son geometría: la textura queda en un punto negro.
+                nodo.image.scale(8, 8)
+                nodo.image.pixels.foreach_set(np.tile(np.float32((0.012, 0.009, 0.009, 1)), 64))
                 nodo.image.pack()
-    return pestañas
-
-
-def podar_pestañas(pestañas, rabillo):
-    """Fuera las que pasan del rabillo: ahí manda la raya."""
-    bm = bmesh.new()
-    bm.from_mesh(pestañas.data)
-    sobran = [f for f in bm.faces if max(abs(w.co.x) for w in f.verts) > rabillo - 0.0030]
-    bmesh.ops.delete(bm, geom=sobran, context="FACES")
-    bm.to_mesh(pestañas.data)
-    bm.free()
+    azar = np.random.default_rng(5)
+    xs, alto, bajo = medidas.parpados()
+    puntos, caras = [], []
+    pasos = 5
+    for arriba, cuantas in ((True, 40), (False, 20)):
+        for k in range(cuantas):
+            u = (k + azar.uniform(0.2, 0.8)) / cuantas
+            u = 0.10 + 0.88 * u if arriba else 0.35 + 0.58 * u
+            x = xs[0] + u * (xs[-1] - xs[0])
+            z = float(np.interp(x, xs, alto if arriba else bajo)) + (0.0004 if arriba else -0.0004)
+            largo = (0.0046 + 0.0042 * u) * azar.uniform(0.82, 1.1) if arriba else 0.0024 * azar.uniform(0.7, 1.15)
+            grueso = 0.00026 if arriba else 0.00011
+            abre = -0.25 + 1.15 * u + azar.normal(0, 0.10)  # Las de fuera miran hacia la sien.
+            raiz = np.array((x, medidas.fondo(x, z) + 0.0002, z))
+            for lado in (-1, 1):
+                base = len(puntos)
+                for i in range(pasos):
+                    t = i / (pasos - 1)
+                    sube = 0.10 * t + 0.62 * t * t if arriba else -0.75 * t + 0.15 * t * t
+                    p = raiz + largo * np.array((abre * t, -(0.85 * t - 0.25 * t * t) * (1 if arriba else 0.6), sube))
+                    ancho = grueso * (1 - 0.92 * t**1.5)
+                    for q in (-1, 1):
+                        puntos.append(((p[0] + q * ancho) * lado, p[1], p[2] - q * ancho * 0.25))
+                caras += [(base + 2 * i, base + 2 * i + 1, base + 2 * i + 3, base + 2 * i + 2) for i in range(pasos - 1)]
+    material = objeto.data.materials[0]
+    malla = bpy.data.meshes.new("pestañas")
+    malla.from_pydata(puntos, [], caras)
+    malla.materials.append(material)
+    malla.uv_layers.new(name="UVMap").data.foreach_set("uv", np.full(len(malla.loops) * 2, 0.5, np.float32))
+    objeto.data = malla
+    objeto.vertex_groups.clear()
+    objeto.vertex_groups.new(name=vestuario.H + "Head").add(range(len(puntos)), 1.0, "REPLACE")
 
 
 def poner_cara(cuerpo, rig):
     """Afina la malla, esculpe los rasgos y peina. Devuelve las medidas y el borde del pelo."""
     quitar("eyebrow")  # Van pintadas en la piel (maquillaje.py).
-    pestañas = oscurecer_pestañas()
+    pestañas = next(o for o in bpy.data.objects if "eyelash" in o.name)
     rostro.afinar_malla(cuerpo)
     facciones.afinar_rasgos(cuerpo)
     facciones.modelar(cuerpo)
@@ -270,16 +291,18 @@ def poner_cara(cuerpo, rig):
     rostro.ojos(rig, maquillaje.SEPARA, maquillaje.TINTE_OJO, maquillaje.RADIO_OJO, maquillaje.HUNDE_OJO)
     rostro.rasgar_ojos([cuerpo, pestañas], facciones.Medidas(cuerpo), parpados, maquillaje.APERTURA, maquillaje.SEPARA, maquillaje.RADIO_OJO)
     facciones.alisar_ojeras(cuerpo)
+    facciones.nariz(cuerpo)
     rostro.esculpir(cuerpo, facciones.Medidas(cuerpo), grosor=(0.08, 0.08), ancho=0.0)
     for _ in range(3):
         rostro.cerrar_boca(cuerpo, facciones.Medidas(cuerpo))
+    facciones.llenar_labios(cuerpo)
     facciones.cerrar_labios(cuerpo)
     quitar("teeth")  # La boca está cerrada: solo asomarían por las comisuras.
-    casco = vestuario.peinar(cuerpo, rig, hitos=NACIMIENTO, repite=5, rugosidad=0.55, borde=0.07)[1]
     medidas = facciones.Medidas(cuerpo)
     rabillo = float(medidas.parpados()[0][-1])
-    podar_pestañas(pestañas, rabillo)
-    rostro.hornear(cuerpo, medidas, TONO, casco[0], (vestuario.CRANEO, vestuario.MONO),
+    pestañas_nuevas(medidas)
+    casco = peinado.peinar(cuerpo, rig, NACIMIENTO)
+    rostro.hornear(cuerpo, medidas, TONO, casco[0], (vestuario.CRANEO, peinado.MONO),
                    np.array((0.010, 0.008, 0.007)), maquillaje.pintar,
                    doblez=(rabillo, medidas.fondo(rabillo, medidas.ojo.z + 0.007)), fuerza_relieve=0.36)
 
@@ -295,6 +318,10 @@ def main():
     vestuario.vestir(cuerpo, rig)
     vestuario.recortar_cuerpo(cuerpo, rig)
     poner_cara(cuerpo, rig)
+    for o in bpy.data.objects:  # Al unirlas, las piezas sin color propio quedarían en negro.
+        if o.type == "MESH" and "mechon" not in o.data.color_attributes and o != cuerpo:
+            capa = o.data.color_attributes.new("mechon", "FLOAT_COLOR", "POINT")
+            capa.data.foreach_set("color", np.ones(len(o.data.vertices) * 4, np.float32))
     juntar("vestuario", ("tunica", "faja", "zapato", "colgante", "pelo", "horquilla"))
     acciones = animacion.animar(rig)
     altura = max(v.co.z for v in cuerpo.data.vertices)

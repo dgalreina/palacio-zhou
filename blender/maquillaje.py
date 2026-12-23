@@ -74,23 +74,27 @@ def pintar(medidas, base):
     capa(0.52 * suave(0.10, 0.9, u) * campana(v - 0.20, 0.17) * suave(1.3, 1.0, u), 214, 84, 72)
     capa(0.30 * campana(lejos, 0.0050) * suave(0.5, 0.0, U), 206, 134, 122)
     # Bajo el ojo, un toque de luz y la bolsita apenas marcada.
-    capa(0.36 * campana(Z - abajo + 0.0034, 0.0015) * suave(0.0, 0.25, U) * suave(0.95, 0.65, U), *LUZ)
-    capa(0.16 * campana(Z - abajo + 0.0068, 0.0018) * suave(0.0, 0.3, U) * suave(1.0, 0.7, U), *SOMBRA)
+    capa(0.24 * campana(Z - abajo + 0.0014, 0.0007) * suave(0.05, 0.3, U) * suave(1.0, 0.8, U), 176, 104, 92)
+    capa(0.30 * campana(Z - abajo + 0.0034, 0.0014) * suave(0.0, 0.25, U) * suave(0.95, 0.65, U), *LUZ)
+    capa(0.42 * campana(Z - abajo + 0.0062, 0.0014) * suave(0.0, 0.3, U) * suave(1.0, 0.7, U), *SOMBRA)
     # Doble párpado fino.
     pliegue = arriba + 0.0013 + 0.0019 * suave(0.0, 0.5, U)
     tramo = suave(-0.02, 0.12, U) * suave(1.12, 0.92, U)
     capa(0.70 * campana(Z - pliegue, 0.00040) * tramo, 118, 50, 46)
 
     # Raya negra: fina en el lagrimal, gruesa hacia fuera y acabada en punta.
-    punta = 0.0100
+    punta = 0.0110
     fuera_x = np.clip(A - fuera, 0, None)
     linea = arriba + 0.34 * fuera_x
-    raya = np.where(A <= fuera, 0.00085 + 0.00235 * suave(0.05, 0.95, U), 0.0034 * np.clip(1 - fuera_x / punta, 0, 1) ** 0.8)
-    medio = linea + raya * 0.35
+    raya = np.where(A <= fuera, 0.0012 + 0.0032 * suave(0.05, 0.95, U), 0.0046 * np.clip(1 - fuera_x / punta, 0, 1) ** 0.8)
+    medio = linea + raya * (0.35 - 0.40 * suave(0.93, 1.03, U))
     borde = 0.00025
     capa(0.97 * suave(raya * 0.75 + borde, raya * 0.75 - borde, np.abs(Z - medio)) * suave(-0.05, 0.04, U) * (fuera_x < punta), 16, 10, 11)
-    capa(0.85 * suave(0.0012, 0.0004, lejos) * suave(0.94, 1.02, U) * (A < fuera + 0.0003), 16, 10, 11)  # Cierra el rabillo.
-    capa(0.60 * campana(Z - abajo + 0.0002, 0.00055) * suave(0.35, 0.90, U) * suave(1.0, 0.95, U), 60, 24, 24)
+    capa(0.95 * suave(0.0024, 0.0012, lejos) * suave(0.90, 0.99, U) * (A < fuera + 0.0003), 16, 10, 11)  # Cierra el rabillo.
+    capa(0.92 * campana(Z - abajo + 0.0003 + 0.0006 * suave(0.4, 1.0, U), 0.0004 + 0.0011 * suave(0.4, 1.0, U)) * suave(0.25, 0.75, U) * suave(1.03, 0.98, U), 22, 12, 13)
+    # El lagrimal, cerrado en un pico negro que apunta a la nariz.
+    pico = np.clip((dentro + 0.0015 - A) / 0.0030, 0, 1)
+    capa(0.94 * suave(0.0003, -0.0002, np.abs(Z - (alto[0] + bajo[0]) / 2 + 0.0008 * pico) - 0.0013 * (1 - pico)) * (pico > 0) * (pico < 1), 16, 10, 11)
 
     # --- Cejas.
     us, vs, grosores = np.array(CEJA, np.float32).T
@@ -100,29 +104,45 @@ def pintar(medidas, base):
     capa(ceja, 48, 30, 29)
     print("CEJA ojo", round(largo_ojo * 1000, 1), "mm, inclinación", round(float(np.degrees(np.arctan2(cz, cx))), 1))
 
+    # --- Nariz: sombra en los orificios y en el pliegue de detrás de las aletas.
+    capa(0.62 * campana(A - 0.0074, 0.0034) * campana(Z - medidas.narina + 0.0012, 0.0017), 112, 54, 46)
+    capa(0.42 * campana(A - 0.0172, 0.0013) * campana(Z - medidas.narina - 0.0015, 0.0046), 168, 100, 86)
+
     # --- Labios rojos mate, de borde nítido.
     xb, linea_boca = medidas.linea_boca()
     W = medidas.semiboca * 0.97
     D = Z - np.interp(X, xb, linea_boca).astype(np.float32)
     U = np.clip(A / W, 0, 1)
-    sube = 0.0077 * (1 - U**1.45) ** 0.88 * (1 - 0.17 * campana(A, 0.0032)) * (1 + 0.07 * campana(A - 0.0046, 0.003))
-    baja = 0.0112 * (1 - U**2.2) ** 0.80
+    sube = 0.0106 * (1 - U**1.6) ** 1.05 * (1 - 0.24 * campana(A, 0.0036)) * (1 + 0.04 * campana(A - 0.0058, 0.0040))  # Arco de corazón.
+    baja = 0.0112 * (1 - U**1.95) ** 0.86
     surco = suave(sube + 0.0002, sube + 0.0025, D) * suave(nariz - 0.0095, nariz - 0.014, Z)
     capa(0.40 * campana(A, 0.0024) * surco, *SOMBRA)
     capa(0.45 * campana(A - 0.0054, 0.0018) * surco, *LUZ)
     capa(0.42 * campana(A, 0.0120) * campana(D + 0.0134, 0.0028), *SOMBRA)
-    en_labio = np.where(D > 0, suave(0.0005, -0.0005, D - sube), suave(0.0006, -0.0006, -D - baja)) * suave(W + 0.0005, W - 0.0015, A)
+    en_labio = np.where(D > 0, suave(0.0007, -0.0007, D - sube), suave(0.0006, -0.0006, -D - baja)) * suave(W + 0.0005, W - 0.0015, A)
     q = np.clip(np.where(D > 0, D / np.maximum(sube, 1e-4), -D / np.maximum(baja, 1e-4)), 0, 1)
     grietas = np.sin(X * 5200 + 5 * nube(50))
     capa(0.97 * en_labio, 150, 12, 22)
-    capa(0.55 * en_labio * suave(0.45, 0, q), 92, 5, 14)
+    capa(0.45 * en_labio * suave(0.35, 0, q), 92, 5, 14)
     capa(0.30 * en_labio * (D < 0) * campana(q - 0.45, 0.22) * campana(A, 0.011), 186, 36, 42)
     lienzo *= (1 - 0.02 * en_labio * grietas)[..., None]
-    capa(0.92 * campana(D, 0.0008) * suave(W * 0.98, W * 0.86, A), 52, 12, 16)
+    capa(0.88 * campana(D, 0.0006) * suave(W * 0.98, W * 0.86, A), 52, 12, 16)
 
     brillo += 0.07 + 0.35 * campana(D, 0.0010) * suave(W * 1.05, W * 0.9, A)
     brillo -= 0.07 * en_labio + 0.07 * campana(A, 0.012) * suave(boca, nariz, Z) + 0.06 * campana(lejos, 0.004)
     brillo += 0.05 * nube(200) + 0.10 * ceja
+    # Empolvada, salvo donde la piel siempre brilla: nariz, pómulos, párpados, arco del labio y labio de abajo.
+    ojo = medidas.ojo
+    zonas = np.maximum.reduce([
+        1.0 * campana(A, 0.0050) * campana(Z - nariz - 0.003, 0.0055),
+        0.7 * campana(A, 0.0036) * suave(nariz, nariz + 0.010, Z) * suave(ojo.z + 0.008, ojo.z - 0.006, Z),
+        0.9 * campana(A - 0.045 - 0.5 * (Z - ojo.z + 0.021), 0.012) * campana(Z - ojo.z + 0.021, 0.0075),
+        0.8 * campana(u - 0.55, 0.32) * campana(Z - arriba - 0.0045, 0.0024),
+        0.5 * campana(A, 0.020) * campana(Z - ojo.z - 0.040, 0.014),
+        0.7 * campana(A - 0.0046, 0.0028) * campana(D - 0.0095, 0.0018),
+        0.5 * campana(A, 0.0080) * campana(Z - medidas.barbilla - 0.014, 0.006),
+        0.9 * campana(A, 0.0110) * en_labio * (D < 0) * campana(q - 0.45, 0.25)])
+    brillo += 0.05 - 0.21 * zonas
     relieve += 0.035 * en_labio * grietas
     hueco = 1 - np.maximum(0.85 * campana(D, 0.0045) * suave(W * 1.15, W * 0.95, A), 0.95 * en_labio)
     # Por la mejilla se funde antes, para que no se vea dónde acaba el lienzo.

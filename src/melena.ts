@@ -1,0 +1,183 @@
+import * as THREE from 'three/webgpu';
+
+/** Paso fijo de la simulación, en segundos. */
+const PASO = 1 / 90;
+const PASOS_MAXIMOS = 6;
+/** Lo que tira de cada punto hacia su sitio, arriba y en la punta (1/s²): poco es pelo suelto. */
+const FIRME = [170, 34] as const;
+/** Lo que frena el aire (1/s) y qué parte de la velocidad del cuerpo arrastra el aire consigo. */
+const FRENO = 4;
+const ARRASTRE = 0.88;
+/** Lo que puede apartarse cada tramo de su caída, arriba y en la punta (radianes). */
+const DOBLA = [0.3, 0.75] as const;
+/** Cuánto puede entrar un punto hacia la espalda, y separarse de lado, en metros. */
+const HUNDE = 0.004;
+const LADO = 0.13;
+/** Lo que se dejan separar dos mechones vecinos, en veces su distancia de reposo. */
+const ABRE = 1.7;
+/** Si de una imagen a otra salta más que esto, se recoloca sin columpiarse. */
+const SALTO = 1.2;
+
+interface Eslabon {
+  /** El hueso que va de este punto al siguiente; la punta no tiene. */
+  hueso?: THREE.Object3D;
+  /** Sitio y giro en reposo, vistos desde el pecho. */
+  sitio: THREE.Vector3;
+  giro: THREE.Quaternion;
+  largo: number;
+  firme: number;
+  dobla: number;
+  punto: THREE.Vector3;
+  velocidad: THREE.Vector3;
+  meta: THREE.Vector3;
+  metaPrevia: THREE.Vector3;
+}
+
+const v1 = new THREE.Vector3();
+const v2 = new THREE.Vector3();
+const v3 = new THREE.Vector3();
+const q1 = new THREE.Quaternion();
+const q2 = new THREE.Quaternion();
+const q3 = new THREE.Quaternion();
+
+/**
+ * La melena suelta: cadenas de huesos que cuelgan del pecho y siguen al cuerpo con
+ * inercia. Al girar o frenar cada mechón se queda atrás, se abre y vuelve a su sitio.
+ */
+export class Melena {
+  private readonly cadenas: Eslabon[][] = [];
+  private readonly pecho?: THREE.Object3D;
+  private resto = 0;
+  private reloj = 0;
+  private colocada = false;
+
+  constructor(private readonly modelo: THREE.Object3D) {
+    const huesos = new Map<string, THREE.Object3D>();
+    modelo.updateWorldMatrix(true, true);
+    modelo.traverse((o) => {
+      const [, cadena, tramo] = /Melena(\d+)_(\d+)$/.exec(o.name) ?? [];
+      if (cadena) huesos.set(`${cadena}_${tramo}`, o);
+    });
+    this.pecho = huesos.get('0_0')?.parent ?? undefined;
+    if (!this.pecho) return;
+    const alPecho = this.pecho.matrixWorld.clone().invert();
+    for (let c = 0; huesos.has(`${c}_0`); c++) {
+      const cadena: Eslabon[] = [];
+      for (let i = 0; huesos.has(`${c}_${i}`); i++) {
+        const hueso = huesos.get(`${c}_${i}`)!;
+        const sitio = new THREE.Vector3();
+        const giro = new THREE.Quaternion();
+        alPecho.clone().multiply(hueso.matrixWorld).decompose(sitio, giro, v1);
+        cadena.push(this.eslabon(sitio, giro, hueso));
+      }
+      const n = cadena.length;
+      const punta = cadena[n - 1]!.sitio.clone().multiplyScalar(2).sub(cadena[n - 2]!.sitio);
+      cadena.push(this.eslabon(punta, cadena[n - 1]!.giro));
+      cadena.forEach((e, i) => {
+        e.largo = i > 0 ? e.sitio.distanceTo(cadena[i - 1]!.sitio) : 0;
+        e.dobla = THREE.MathUtils.lerp(...DOBLA, i / n);
+        e.firme = THREE.MathUtils.lerp(...FIRME, (i / n) ** 0.6);
+      });
+      this.cadenas.push(cadena);
+    }
+  }
+
+  private eslabon(sitio: THREE.Vector3, giro: THREE.Quaternion, hueso?: THREE.Object3D): Eslabon {
+    const [punto, velocidad, meta, metaPrevia] = [0, 0, 0, 0].map(() => new THREE.Vector3()) as [
+      THREE.Vector3,
+      THREE.Vector3,
+      THREE.Vector3,
+      THREE.Vector3,
+    ];
+    return { hueso, sitio, giro, largo: 0, firme: 0, dobla: 0, punto, velocidad, meta, metaPrevia };
+  }
+
+  /** Después de mover el cuerpo y aplicar su animación. */
+  actualizar(dt: number) {
+    if (!this.pecho || dt <= 0) return;
+    this.pecho.updateWorldMatrix(true, false);
+    const raiz = this.cadenas[0]![0]!;
+    const salta = v1.copy(raiz.sitio).applyMatrix4(this.pecho.matrixWorld).distanceTo(raiz.meta) > SALTO;
+    for (const cadena of this.cadenas) {
+      for (const e of cadena) {
+        e.metaPrevia.copy(e.meta);
+        e.meta.copy(e.sitio).applyMatrix4(this.pecho.matrixWorld);
+        if (salta || !this.colocada) {
+          e.metaPrevia.copy(e.meta);
+          e.punto.copy(e.meta);
+          e.velocidad.set(0, 0, 0);
+        }
+      }
+    }
+    this.colocada = true;
+
+    // El modelo mira hacia +Z: la espalda queda detrás.
+    const atras = new THREE.Vector3(0, 0, -1).applyQuaternion(this.modelo.getWorldQuaternion(q1));
+    const lado = new THREE.Vector3(-atras.z, 0, atras.x);
+    this.resto += dt;
+    const pasos = Math.min(Math.floor(this.resto / PASO), PASOS_MAXIMOS);
+    this.resto = Math.min(this.resto - pasos * PASO, PASO);
+    for (let k = 1; k <= pasos; k++) this.paso(k / pasos, dt, atras, lado);
+    this.orientar();
+  }
+
+  private paso(avance: number, dt: number, atras: THREE.Vector3, lado: THREE.Vector3) {
+    this.reloj += PASO;
+    const meta = v1;
+    const antes = v2;
+    this.cadenas.forEach((cadena, c) => {
+      cadena.forEach((e, i) => {
+        meta.lerpVectors(e.metaPrevia, e.meta, avance);
+        if (i === 0) {
+          e.punto.copy(meta);
+          return;
+        }
+        antes.copy(e.punto);
+        const brisa = 0.35 * Math.sin(this.reloj * 1.3 + c * 1.7) * Math.sin(this.reloj * 0.47 + i * 0.4);
+        for (const eje of ['x', 'y', 'z'] as const) {
+          const aire = ((e.meta[eje] - e.metaPrevia[eje]) / dt) * ARRASTRE;
+          const fuerza = e.firme * (meta[eje] - e.punto[eje]) - FRENO * (e.velocidad[eje] - aire) + brisa * lado[eje];
+          e.velocidad[eje] += fuerza * PASO;
+          e.punto[eje] += e.velocidad[eje] * PASO;
+        }
+        const vecina = this.cadenas[c - 1]?.[i];
+        if (vecina) this.juntar(e, vecina);
+        // Ni atraviesa la espalda ni se sale por el costado.
+        const dentro = e.punto.dot(atras) - meta.dot(atras) + HUNDE;
+        if (dentro < 0) e.punto.addScaledVector(atras, -dentro);
+        const fuera = e.punto.dot(lado) - meta.dot(lado);
+        if (Math.abs(fuera) > LADO) e.punto.addScaledVector(lado, Math.sign(fuera) * LADO - fuera);
+        // El pelo no se estira.
+        const arriba = cadena[i - 1]!.punto;
+        e.punto.sub(arriba).normalize();
+        const caida = v3.lerpVectors(cadena[i - 1]!.metaPrevia, cadena[i - 1]!.meta, avance).subVectors(meta, v3).normalize();
+        const angulo = caida.angleTo(e.punto);
+        if (angulo > e.dobla) e.punto.lerpVectors(caida, e.punto, e.dobla / angulo).normalize();
+        e.punto.multiplyScalar(e.largo).add(arriba);
+        e.velocidad.copy(e.punto).sub(antes).divideScalar(PASO);
+      });
+    });
+  }
+
+  private juntar(a: Eslabon, b: Eslabon) {
+    const tope = a.sitio.distanceTo(b.sitio) * ABRE;
+    const separa = a.punto.distanceTo(b.punto);
+    if (separa > tope) a.punto.lerp(b.punto, (1 - tope / separa) * 0.5);
+  }
+
+  /** Gira cada hueso para que apunte al punto siguiente. */
+  private orientar() {
+    const pecho = this.pecho!.getWorldQuaternion(q1);
+    for (const cadena of this.cadenas) {
+      const padre = q2.copy(pecho);
+      for (let i = 0; i < cadena.length - 1; i++) {
+        const [e, abajo] = [cadena[i]!, cadena[i + 1]!];
+        v1.copy(abajo.sitio).sub(e.sitio).normalize().applyQuaternion(pecho);
+        v2.copy(abajo.punto).sub(e.punto).normalize();
+        const mundo = q3.setFromUnitVectors(v1, v2).multiply(pecho).multiply(e.giro);
+        e.hueso!.quaternion.copy(padre.invert().multiply(mundo));
+        padre.copy(mundo);
+      }
+    }
+  }
+}
