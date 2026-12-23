@@ -13,10 +13,11 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, kdtree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import animacion
+import bordado
 import protagonista as base
 import rostro
 import telas
@@ -75,8 +76,6 @@ TOPO = (0.165, 0.138, 0.128)
 TOPO_CLARO = (0.176, 0.149, 0.139)
 NIEBLA = (0.38, 0.415, 0.50)
 NIEBLA_CLARA = (0.45, 0.485, 0.565)
-CARBON = (0.034, 0.030, 0.031)
-PLATA = (0.27, 0.26, 0.27)
 LINO = (0.66, 0.645, 0.62)
 LINO_CLARO = (0.74, 0.725, 0.70)
 CENIZA = (0.148, 0.107, 0.098)  # Castaño ceniza del pelo.
@@ -323,8 +322,9 @@ def en_antebrazo(rig, p):
 # Las tiras de la textura: (pelos, claridad, desde dónde empiezan las puntas).
 # Las tres primeras son fondo en sombra; las siguientes, mechones con luz; las
 # dos últimas, unos pocos pelos sueltos.
-TIRAS = ((420, 0.32, 0.30), (360, 0.42, 0.34), (300, 0.56, 0.30), (260, 0.95, 0.045), (210, 1.35, 0.045),
-         (170, 1.80, 0.30), (34, 2.10, 0.30), (20, 2.60, 0.40))
+TIRAS = ((520, 0.55, 0.34), (480, 0.62, 0.38), (440, 0.70, 0.34), (520, 0.95, 0.10), (480, 1.05, 0.12),
+         (420, 1.10, 0.46), (30, 1.45, 0.34), (16, 1.75, 0.42))
+TOPE = 2.4  # El color de cada mechón solo puede oscurecer: la textura va así de aclarada.
 FONDO, LUZ, RAIZ, SUELTO, CLARO = (0, 1, 2), (3, 4, 5), (3, 4), (6, 7), (4, 5, 5)
 
 
@@ -332,46 +332,87 @@ def textura_mechones(azar):
     """Un mechón por tira, pelo a pelo: puntas desiguales y brillo propio."""
     ancho, alto = 4096, 1024
     hueco = ancho // len(TIRAS)
-    alfa, tono = np.zeros((alto, ancho), np.float32), np.zeros((alto, ancho), np.float32)
+    alfa, tono, bulto = (np.zeros((alto, ancho), np.float32) for _ in range(3))
     v_ = np.linspace(0, 1, alto)
     filas = np.arange(alto)
     for m, (pelos, claridad, corte) in enumerate(TIRAS):
         # Los pelos van en hebras: cada una se junta, ondula y brilla a su manera.
-        hebras = [(azar.uniform(0.08, 0.92), azar.uniform(2, 6), azar.uniform(0, 6), azar.uniform(0.50, 1.9))
-                  for _ in range(max(6, pelos // 14))]
+        hebras = [(azar.uniform(0.08, 0.92), azar.uniform(1, 4), azar.uniform(0, 6), azar.uniform(0.91, 1.10))
+                  for _ in range(max(6, min(pelos // 14, 11)))]
         for k in range(pelos):
             eje, frec, fase, luz = hebras[k % len(hebras)]
-            u = np.clip(eje + azar.normal(0, 0.045), 0.03, 0.97)
+            aparte = azar.normal(0, 0.055)
+            u = np.clip(eje + aparte, 0.03, 0.97)
             punta = 0.015 + corte * (azar.random() ** 1.8 + 0.5 * abs(eje - 0.5))
-            junta = 0.35 + 0.65 * v_  # Hacia la punta cada hebra se estrecha.
+            junta = 0.18 + 0.82 * v_ ** 0.8  # Hacia la punta cada hebra se estrecha.
             x = eje + (u - eje) * junta + 0.018 * np.sin(v_ * frec + fase) + 0.004 * np.sin(v_ * azar.uniform(6, 14) + k)
             x = 0.5 + (x - 0.5) * (0.80 + 0.20 * v_)
             j = ((m + np.clip(x, 0.02, 0.98)) * hueco).astype(int)
-            # Pocos pelos muy claros sobre muchos oscuros, y un brillo que va y viene.
-            pelo = claridad * luz * (0.45 + 1.1 * azar.random() ** 2.2)
-            franja = pelo * (0.80 + 0.35 * np.sin(v_ * 7 + fase + azar.normal(0, 0.5)))
-            fuerza = np.clip((v_ - punta) / (0.018 if corte < 0.1 else 0.07), 0, 1)
+            # Satinado: pelos casi iguales y algún hilo claro. Con el borde de cada hebra
+            # muy oscuro parecería un cordón.
+            pelo = claridad * luz * azar.uniform(0.74, 1.20) * (1 - 0.12 * min(abs(aparte) / 0.11, 1) ** 2)
+            if m >= 3 and azar.random() < 0.06:
+                pelo *= 1.45
+            franja = pelo * (0.94 + 0.12 * np.sin(v_ * 7 + fase + azar.normal(0, 0.3)))
+            raiz = np.clip((1 - v_ - 0.05 * azar.random()) / 0.02, 0, 1)  # La raíz tampoco es un corte recto.
+            afila = 0.02 if corte < 0.2 else 0.09
+            sale = azar.uniform(0.3, 1.0)
             for d, w in ((0, 1.0), (1, 1.0), (2, 0.9), (-1, 0.9), (3, 0.45), (-2, 0.45)) if m >= 5 else ((0, 1.0), (1, 0.9), (2, 0.45), (-1, 0.45)):
                 q = np.clip(j + d, m * hueco, (m + 1) * hueco - 1)
+                fuerza = raiz * np.clip((v_ - punta - afila * abs(d)) / 0.05, 0, 1)  # Acaba en aguja.
                 gana = fuerza * w > alfa[filas, q] - 0.05 * (azar.random() < 0.5)
                 alfa[filas[gana], q[gana]] = (fuerza * w)[gana]
                 tono[filas[gana], q[gana]] = franja[gana]
-    tono[alfa == 0] = 0.6
+                bulto[filas[gana], q[gana]] = w * sale
+    # El relieve, pelo a pelo: cada uno es un hilo redondo, más alto o más hundido.
+    bulto = (np.roll(bulto, 1, 1) + 2 * bulto + np.roll(bulto, -1, 1)) / 4
+    pende = (np.roll(bulto, -1, 1) - np.roll(bulto, 1, 1)) * 0.9
+    normal = np.dstack([-pende, np.zeros_like(pende), np.ones_like(pende)])
+    normal = (normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5)[::2]
+    for m, (_, claridad, _) in enumerate(TIRAS):  # Lo transparente, del mismo tono: si no, ribetea.
+        zona = np.s_[:, m * hueco:(m + 1) * hueco]
+        tono[zona][alfa[zona] == 0] = claridad * 0.92
     tono = np.clip(tono, 0.12, 3.2)[..., None]
     # Lo oscuro tira a castaño y lo claro a ceniza.
-    ceniza = np.array(CENIZA) * tono
+    ceniza = np.array(CENIZA) * tono * TOPE
     gris = ceniza.mean(2, keepdims=True) * np.array([1.04, 0.98, 0.97])
-    return (ceniza + (gris - ceniza) * np.clip((tono - 0.9) / 2.5, 0, 0.6)).astype(np.float32), alfa
+    return (ceniza + (gris - ceniza) * np.clip((tono - 0.9) / 2.5, 0, 0.6)).astype(np.float32), alfa, normal.astype(np.float32)
 
 
 def cabellera(cuerpo, rig, ropa, centro, casco):
     """Todo el pelo visible: cientos de tiras finas con transparencia, en capas.
     Debajo solo queda un fondo opaco para que no asome la piel."""
     azar = np.random.default_rng(4)
-    rgb, alfa = textura_mechones(azar)
-    tiras = v.material("melena", v.imagen("melena", rgb, alfa), 0.66, alfa=True)
+    rgb, alfa, normal = textura_mechones(azar)
+    tiras = v.material("melena", v.imagen("melena", rgb, alfa), 0.56, alfa=True)
+    # El color de cada mechón va en los vértices.
+    nodos, enlaces = tiras.node_tree.nodes, tiras.node_tree.links
+    mezcla, propio = nodos.new("ShaderNodeMix"), nodos.new("ShaderNodeVertexColor")
+    mezcla.data_type, mezcla.blend_type, propio.layer_name = "RGBA", "MULTIPLY", "mechon"
+    mezcla.inputs["Factor"].default_value = 1
+    foto = next(n for n in nodos if n.type == "TEX_IMAGE")
+    entradas = [e for e in mezcla.inputs if e.type == "RGBA"]
+    enlaces.new(foto.outputs["Color"], entradas[0])
+    enlaces.new(propio.outputs["Color"], entradas[1])
+    enlaces.new(next(e for e in mezcla.outputs if e.type == "RGBA"), nodos["Principled BSDF"].inputs["Base Color"])
+    relieve = bpy.data.images.new("melena-relieve", normal.shape[1], normal.shape[0])
+    relieve.colorspace_settings.name = "Non-Color"
+    relieve.pixels.foreach_set(np.dstack([normal, np.ones(normal.shape[:2], np.float32)]).ravel())
+    relieve.pack()
+    n_relieve, n_mapa = nodos.new("ShaderNodeTexImage"), nodos.new("ShaderNodeNormalMap")
+    n_relieve.image = relieve
+    enlaces.new(n_relieve.outputs["Color"], n_mapa.inputs["Color"])
+    enlaces.new(n_mapa.outputs[0], nodos["Principled BSDF"].inputs["Normal"])
     cabeza = v.arbol(cuerpo)
-    vertices, caras, uvs, pesos = [], [], [], []
+    vertices, caras, uvs, pesos, colores = [], [], [], [], []
+
+    def brillo_caido(t):
+        return 0.72 + 0.28 * v.suave(0, 0.22, t) + 0.10 * math.sin(9 * t)
+
+    def brillo_peinado(t):
+        """De la raíz, en sombra, a la cresta del arco, que es donde da la luz."""
+        sube = 1 - t
+        return 0.66 + 0.52 * v.suave(0.02, 0.24, sube) - 0.30 * v.suave(0.34, 0.75, sube)
 
     def aparta(puntos):
         """Saca de la ropa las filas que la atraviesan, sin quebrar el mechón."""
@@ -384,13 +425,17 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
                 if p.z < 1.52:
                     choque = ropa.ray_cast(p + radial * 0.12, -radial, 0.12 + 0.05)[0]
                     if choque:
-                        falta[i] = max(falta[i], 0.007 - (p - choque).dot(radial))
+                        falta[i] = max(falta[i], 0.009 - (p - choque).dot(radial))
         falta = [max(falta[max(i - 2, 0):i + 3]) for i in range(len(falta))]
         for _ in range(3):
             falta = [(falta[max(i - 1, 0)] + 2 * f + falta[min(i + 1, len(falta) - 1)]) / 4 for i, f in enumerate(falta)]
         return [[p + d * min(f, 0.10) for p in fila] for fila, d, f in zip(puntos, hacia, falta)]
 
-    def tira(puntos, m):
+    def brillo_nacido(t):
+        """Sale de debajo del peinado con su mismo tono y se oscurece al caer."""
+        return 1.24 - 0.28 * v.suave(0.05, 0.40, t) + 0.06 * math.sin(9 * t)
+
+    def tira(puntos, m, luz=1.0, brillo=brillo_caido):
         """Añade una tira; `puntos` va por filas, de la raíz a la punta."""
         filas, columnas = len(puntos), len(puntos[0])
         for _ in range(2):
@@ -404,9 +449,13 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
         vertices.extend(vs)
         caras.extend([tuple(n + k for k in cara) for cara in c])
         uvs.extend(u)
-        for p in vs:
+        for k, p in enumerate(vs):
             a = v.suave(1.43, 1.53, p.z)
             pesos.append({"Head": a, "Spine2": 1 - a})
+            # Como en la foto: su derecha, oscura y cálida; su izquierda, clara y ceniza.
+            claro = v.suave(-0.07, 0.09, p.x)
+            q = luz * brillo((k // columnas) / (filas - 1)) / TOPE
+            colores.append([min(q * (a_ + (b_ - a_) * claro), 1) for a_, b_ in ((0.90, 1.62), (0.82, 1.64), (0.81, 1.66))] + [1])
 
     # 1. Lo recogido: del moño al nacimiento, siguiendo el casco y cruzándose.
     alto, vuelta = len(casco), len(casco[0])
@@ -440,7 +489,7 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
             hilo.append(arriba.lerp(abajo, v.suave(1.49, 1.39, z)))
         return hilo
 
-    def peinado(j0, medio, tipo, alza, levanta, abre, fase, serpea, nace=0.0, cae=0.0, onda=0.006, filas_=20, barre=1.0):
+    def peinado(j0, medio, tipo, alza, levanta, abre, fase, serpea, nace=0.0, cae=0.0, onda=0.006, filas_=20, barre=1.0, luz=1.0, afina=False):
         """Un mechón desde el recogido (arriba) hasta el nacimiento del pelo. `abre`
         lo aparta del centro al subir y `levanta` lo despega nada más nacer."""
         hilos = []
@@ -450,7 +499,7 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
                 t = i / (filas_ - 1)  # 1 en la frente, 0 en el recogido.
                 sube = 1 - t
                 desvio = abre * math.sin(math.pi * min(sube, 1) ** barre) + serpea * math.sin(6 * t + fase)
-                p = en_casco((alto - 1) * sube + nace * t, j0 + desvio + medio * (col - 1) * (0.55 + 0.45 * t))
+                p = en_casco((alto - 1) * sube + nace * t, j0 + desvio + medio * (col - 1) * (1 - 0.45 * t if afina else 0.55 + 0.45 * t))
                 bulto = v.suave(0, 0.20, sube) * (1 - 0.75 * v.suave(0.35, 1, sube))
                 if cae:
                     bulto = 0.4 + 0.6 * math.sin(math.pi * min(sube, 1))
@@ -469,13 +518,13 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
                 resto = [q + salto * v.suave(0.20, 0, p.z - q.z) for q in resto if q.z < p.z - 0.022]
                 hilo, _ = v.curva(hilo[:-1] + resto[::2], 30)
             hilos.append(hilo)
-        tira([list(f) for f in zip(*hilos)], tipo)
+        tira([list(f) for f in zip(*hilos)], tipo, luz, brillo_caido if cae else brillo_peinado)
 
     elige = lambda grupo: int(grupo[azar.integers(len(grupo))])
     # Fondo tupido y en sombra, pegado al casco.
     for k in range(170):
-        peinado(vuelta * k / 170, azar.uniform(1.8, 2.8), elige(RAIZ if k % 2 and not 0.27 < k / 170 < 0.73 else FONDO), 0.0012 + 0.001 * azar.random(), 0.002,
-                0, azar.random() * 6, 0.3, nace=azar.uniform(0, 1.2), cae=azar.uniform(0.10, 0.30) if 0.27 < k / 170 < 0.73 else 0)
+        peinado(vuelta * k / 170, azar.uniform(1.8, 2.8), elige(RAIZ if k % 2 and not 0.37 < k / 170 < 0.63 else FONDO), 0.0012 + 0.001 * azar.random(), 0.002,
+                0, azar.random() * 6, 0.3, nace=azar.uniform(0, 1.2), cae=azar.uniform(0.10, 0.30) if 0.37 < k / 170 < 0.63 else 0)
     # El flequillo se abre desde el pico con la raya a su izquierda: casi todo barre
     # hacia su derecha, tumbado, y el resto hacia el otro lado, más corto y pegado.
     print(f"CASCO {alto} filas, {vuelta} columnas")
@@ -490,25 +539,29 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
         gira = v.suave(-0.10, 0.26, q) if g < 78 else azar.uniform(0.35, 1)
         if derecha:
             a, abre = raya - q * (1 + raya), -vuelta * azar.uniform(0.120, 0.150) * gira * (1 - 0.50 * q)
-            levanta, barre, serpea = azar.uniform(0.001, 0.014) * (1 - 0.6 * q), azar.uniform(0.62, 0.78), azar.uniform(0.3, 1.0)
+            levanta, barre, serpea = azar.uniform(0.006, 0.019) * (1 - 0.65 * q), azar.uniform(0.62, 0.78), azar.uniform(0.3, 1.0)
         else:
             a, abre = raya + q * (1 - raya), vuelta * azar.uniform(0.070, 0.105) * gira * (1 - 0.45 * q)
-            levanta, barre, serpea = azar.uniform(0.001, 0.009) * (1 - 0.5 * q), azar.uniform(0.75, 0.95), azar.uniform(0.5, 1.5)
+            levanta, barre, serpea = azar.uniform(0.004, 0.012) * (1 - 0.6 * q), azar.uniform(0.75, 0.95), azar.uniform(0.5, 1.5)
+        # Junto a la raya va bajo: si no, los dos lados dejan un hueco en la coronilla.
+        levanta *= 0.4 if g >= 78 else 0.5 + 0.5 * v.suave(0, 0.25, q)
         j0, fase = a * vuelta * 0.27, azar.random() * 6
+        # Cada mechón, con su anchura y su tono; por debajo, uno oscuro que marca el hueco.
+        grande, tono = math.exp(azar.normal(0, 0.32)), math.exp(azar.normal(0, 0.27))
         for k in range(7):
-            peinado(j0 + azar.normal(0, 0.9), azar.uniform(0.6, 1.6), elige(LUZ if k > 1 else FONDO), 0.0022 + 0.0008 * k,
-                    levanta + azar.uniform(-0.001, 0.0015), abre * azar.uniform(0.93, 1.07), fase + azar.normal(0, 0.2), serpea,
-                    nace=sube_raya + (azar.uniform(0, 1.0) if k < 5 else azar.uniform(1, 4)), barre=barre)
-        for _ in range(2):
-            peinado(j0 + azar.normal(0, 1.5), azar.uniform(0.6, 1.2), elige(SUELTO), 0.010, levanta + azar.uniform(0, 0.006),
-                    abre * azar.uniform(0.8, 1.2), azar.random() * 6, azar.uniform(0.4, 1.4), nace=sube_raya + azar.uniform(0, 5), barre=barre)
+            peinado(j0 + azar.normal(0, 0.55) * grande, azar.uniform(0.9, 1.7) * grande * (1.1 if k < 2 else 1), elige(LUZ if k > 1 else FONDO), 0.0016 + 0.0007 * k,
+                    levanta * (1 if k > 1 else 0.7) + azar.uniform(-0.0006, 0.0008), abre * azar.uniform(0.97, 1.03), fase + azar.normal(0, 0.1), serpea * 0.6,
+                    nace=sube_raya + (azar.uniform(0, 1.0) if k < 5 else azar.uniform(1, 4)), barre=barre, luz=(tono * azar.uniform(0.90, 1.12) if k > 1 else 0.72), afina=True)
+        if q < 0.55:  # Pelitos sueltos, solo arriba: en la sien parecerían púas.
+            peinado(j0 + azar.normal(0, 1.5), azar.uniform(0.5, 1.0), elige(SUELTO), 0.006, levanta + azar.uniform(0, 0.004),
+                    abre * azar.uniform(0.85, 1.15), azar.random() * 6, azar.uniform(0.4, 1.0), nace=sube_raya + azar.uniform(0, 5), barre=barre, luz=1.15)
     # Por detrás el mechón no acaba en el casco: sigue y cae con la melena.
     for capa in range(6):
         for k in range(44):
-            j0 = vuelta * (0.205 + 0.59 * (k + azar.random()) / 44)
-            peinado(j0, azar.uniform(1.2, 2.4), elige(FONDO if capa < 2 else SUELTO if capa == 5 else LUZ), 0.002 + 0.0022 * capa,
+            j0 = vuelta * (0.285 + 0.43 * (k + azar.random()) / 44)
+            peinado(j0, azar.uniform(1.2, 2.4), elige(FONDO if capa < 2 else SUELTO if capa == 5 else (5,)), 0.002 + 0.0022 * capa,
                     azar.uniform(0, 0.004), azar.normal(0, 1.2), azar.random() * 6, azar.uniform(0.2, 0.8),
-                    cae=azar.uniform(0.14, 0.42), onda=azar.uniform(0.008, 0.018), filas_=16)
+                    cae=azar.uniform(0.14, 0.42), onda=azar.uniform(0.008, 0.018), filas_=16, luz=math.exp(azar.normal(0, 0.17)) * (0.75 + 0.06 * capa))
 
     # 2. Lo suelto: baja pegado a la cabeza y luego a la espalda.
     hilos = [caida(1.40 * (2 * j / 39 - 1), 1.24, 0.011, 0, 0) for j in range(40)]
@@ -525,52 +578,101 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
             final = fin + azar.uniform(-0.04, 0.08) + 0.06 * (th / abre) ** 2
             fase, sube, onda = azar.random() * 6, azar.uniform(-0.002, 0.003), azar.uniform(0.010, 0.022)
             hilos = [caida(th + medio * j, final, separa + sube + 0.003 * (j == 0), fase, onda) for j in (-1, 0, 1)]
-            tira([list(f) for f in zip(*hilos)], elige(FONDO if capa < 2 else SUELTO if capa == 5 else LUZ))
+            # Nace hundida, en punta y a distinta altura: encima de la oreja se vería el corte.
+            puntos, hasta = [], azar.uniform(0.12, 0.30)
+            for i, fila in enumerate(zip(*hilos)):
+                sale = v.suave(0, hasta, i / (filas - 1))
+                adentro = Vector((fila[1].x, fila[1].y - centro.y, 0)).normalized() * 0.012 * (1 - sale)
+                puntos.append([fila[1].lerp(p, 0.1 + 0.9 * sale) - adentro for p in fila])
+            tira(puntos, elige(FONDO if capa < 2 else SUELTO if capa == 5 else (5,)), math.exp(azar.normal(0, 0.13)) * (0.78 + 0.06 * capa))
 
     # 3. Mechones por delante de los hombros y pelos finos junto a la cara.
     def delante(x, z):
         choque = ropa.ray_cast(Vector((x, -0.6, z)), Vector((0, 1, 0)), 1)[0]
         return choque.y if choque else -0.08
 
-    def mechon(guia, ancho, m, s, frontal):
-        linea, _ = v.curva(guia, 26)
+    def mechon(guia, ancho, m, s, frontal, luz=1.0):
+        linea, _ = v.curva(guia, 36)
         puntos = []
         for i, p in enumerate(linea):
-            t = i / 25
+            t = i / 35
             lateral = Vector((0.35, -0.94, 0)).lerp(Vector((1, 0, 0)), max(v.suave(0.1, 0.45, t), frontal)).normalized()
             lateral.x *= s
             normal = Vector((0, 0, 1)).cross(lateral).normalized() * s
-            puntos.append([p + lateral * ancho * (1 - 0.18 * t) * (c / 2 - 0.5) + normal * 0.0025 * (c == 1)
+            nace = 0.12 + 0.88 * v.suave(0, 0.24, t)  # En punta, para salir del peinado sin corte.
+            puntos.append([p + lateral * ancho * nace * (1 - 0.72 * t ** 1.6) * (c / 2 - 0.5) + normal * 0.0025 * (c == 1)
                            for c in range(3)])
-        tira(puntos, m)
+        tira(puntos, m, luz, brillo_nacido)
 
     globos = next(o for o in bpy.data.objects if "low-poly" in o.name).data.vertices
     ojo_z = (min(w.co.z for w in globos) + max(w.co.z for w in globos)) / 2
     for s in (1, -1):
         # A su izquierda la melena cae ancha por delante; a su derecha va más recogida.
         lleno = s > 0
-        cuantas, atras, ancha = (56, -0.010, 0.056) if lleno else (32, 0.006, 0.036)
-        for k in range(cuantas):
-            q = (k % (cuantas // 2)) / (cuantas // 2 - 1)
-            corre, fin = atras + ancha * q + azar.normal(0, 0.002), (1.13 if lleno else 1.19) + azar.uniform(-0.07, 0.13)
-            guia = [Vector((0.052 * s, centro.y + 0.006 + corre, 1.604)), Vector((0.071 * s, centro.y + 0.002 + corre, 1.580)),
-                    Vector(((0.080 + 0.004 * q) * s, centro.y + corre, 1.545)),
-                    Vector(((0.088 + (0.012 if lleno else 0.004) * q) * s, centro.y - 0.002 + corre * 0.8, 1.480))]
-            fase = (1.3 if lleno else 2.1) * (k % 4) + azar.normal(0, 0.35) + (0 if lleno else 1.7)
-            for z in (1.40, 1.33, 1.26, fin):
-                x = (0.110 if lleno else 0.100) + corre * (0.9 + 1.6 * (1.40 - z)) + (0.020 if lleno else 0.011) * math.sin(z * (26 if lleno else 34) + fase)
-                guia.append(Vector((x * s, delante(x * s, z) - 0.026 - 0.008 * azar.random(), z)))
-            mechon(guia, azar.uniform(0.013, 0.024), elige(FONDO if k < cuantas // 8 else SUELTO if k > cuantas - 4 else CLARO if lleno or k % 2 else LUZ), s, 0)
+        cuantas, atras, ancha = (80, -0.010, 0.056) if lleno else (50, 0.006, 0.036)
+        por = 10  # Tiras por mechón: se mueven juntas y dejan huecos entre uno y otro.
+        grupos = cuantas // por
+        for g in range(grupos):
+            centro_g, tono = (g % (grupos // 2) + azar.uniform(0.2, 0.8)) / (grupos // 2), math.exp(azar.normal(0, 0.09))
+            fase_g, frec, vuelo = azar.uniform(0, 6.3), azar.uniform(11, 17), azar.uniform(0.005, 0.010) * (1 if lleno else 0.7)
+            fin_g, abre_g = (1.12 if lleno else 1.18) + azar.uniform(-0.06, 0.12), azar.uniform(-0.2, 0.7)
+            corre_g, hondo_g = atras + ancha * centro_g, azar.uniform(0.010, 0.014) + 0.007 * (g >= grupos // 2)
+            # Cuelga tirante de la sien al pecho: de lado no hace codo ni se mete donde el
+            # pecho retrocede.
+            alturas, cuelga, y_g = (1.545, 1.48, 1.42, 1.36, 1.30, 1.24, fin_g), {}, 1.0
+            en_x = lambda c_, z: (0.108 if lleno else 0.099) + c_ * 0.9 + corre_g * 1.4 * abre_g * (1.44 - z)
+            frente = min(delante(en_x(corre_g, z) * s, z) for z in (1.36, 1.30)) - hondo_g
+            for z in alturas:
+                y_g = min(centro.y + corre_g + (frente - centro.y - corre_g) * v.suave(1.58, 1.28, z), y_g + 0.006)
+                if z < 1.47:
+                    y_g = min(y_g, delante(en_x(corre_g, z) * s, z) - hondo_g)
+                cuelga[z] = y_g
+            for k in range(por):
+                q = min(max(centro_g + azar.normal(0, 0.08), 0), 1)
+                corre, fin = atras + ancha * q + azar.normal(0, 0.0012), fin_g + azar.uniform(-0.03, 0.08)
+                nace = azar.uniform(-0.022, 0.006)  # Asoman a distinta altura, no en línea.
+                guia = [Vector((0.050 * s, centro.y + 0.006 + corre, 1.604 + nace)), Vector((0.071 * s, centro.y + 0.002 + corre, 1.580 + nace)),
+                        Vector(((0.080 + 0.004 * q) * s, cuelga[1.545] + corre - corre_g, 1.545)),
+                        Vector(((0.088 + (0.012 if lleno else 0.004) * q) * s, cuelga[1.48] + 0.8 * (corre - corre_g), 1.480))]
+                fase = fase_g + azar.normal(0, 0.16)
+                for z in [*(z for z in (1.42, 1.36, 1.30, 1.24) if z > max(fin, fin_g) + 0.02), fin_g]:
+                    baja = v.suave(1.46, 1.30, z)
+                    x = en_x(corre, z) + vuelo * baja * math.sin(z * frec + fase)
+                    # Las tiras de un mechón van una sobre otra, sin cruzarse: la oscura, al fondo.
+                    guia.append(Vector((x * s, cuelga[z] - 0.0011 * k, fin if z == fin_g else z)))
+                mechon(guia, azar.uniform(0.018, 0.026) if k == 0 else azar.uniform(0.010, 0.018), 2 if k == 0 else 6 if k >= por - 2 else 5, s, 0,
+                       1.05 if k == 0 else tono * azar.uniform(0.95, 1.06))
         for k in range(16):
             # De la sien hacia atrás, por encima de la oreja, hasta la melena.
             j0 = vuelta * (0.135 + 0.0062 * k + azar.normal(0, 0.003)) * s
-            raiz, antes = en_casco(1.0, j0), en_casco(2.5, j0)
+            raiz, antes = en_casco(2.6, j0), en_casco(azar.uniform(4.5, 7.5), j0)
             fuera = (raiz - centro).normalized()
-            y, ancho = centro.y - 0.014 + 0.0034 * k, 0.090 + azar.uniform(0, 0.005)
-            guia = [antes + fuera * 0.003, raiz + fuera * 0.007, Vector((ancho * s, (raiz.y + y) / 2 + 0.004, raiz.z - 0.022)),
+            antes -= fuera * 0.012  # Sale de debajo del peinado, sin corte.
+            y, ancho = centro.y - 0.014 + 0.0034 * k, 0.090 + azar.uniform(-0.006, -0.002)
+            guia = [antes, raiz - fuera * 0.001, Vector((ancho * s, (raiz.y + y) / 2 + 0.004, raiz.z - 0.022)),
                     Vector(((ancho + 0.003) * s, y, 1.530)), Vector(((ancho + 0.002) * s, y + 0.004, 1.485)),
                     Vector(((ancho + 0.006) * s, y - 0.004, 1.440))]
-            mechon(guia, azar.uniform(0.012, 0.020), elige(FONDO if k % 4 == 0 else LUZ), s, 0.5)
+            mechon(guia, azar.uniform(0.012, 0.020), 5, s, 0.5, math.exp(azar.normal(0, 0.07)))
+
+        # Una capa peinada hacia atrás sobre la oreja, que tapa donde arranca la melena.
+        for k in range(72):
+            q = (k + azar.random()) / 72
+            giro, alto_, fase = vuelta * (0.150 + 0.110 * q + azar.normal(0, 0.003)) * s, 3.2 + 7.0 * q + azar.normal(0, 2.2), azar.uniform(0, 6)
+            baja = caida((1.62 - 0.80 * q + azar.normal(0, 0.05)) * s, 1.30 + azar.uniform(-0.05, 0.06), 0.033 + 0.0012 * (k % 4), fase, 0.010)
+            sale_z = en_casco(alto_, giro).z - 0.045 - 0.020 * azar.random()
+            guia = []
+            for i, (fila, hunde) in enumerate(((alto_ - 0.5, -0.003), (alto_ + 0.6, 0.009), (alto_ + 1.0, azar.uniform(0.013, 0.018)))):
+                p = en_casco(max(fila, 1), giro * (0.90 + 0.12 * i))
+                guia.append(p + (p - centro).normalized() * hunde)
+            linea, _ = v.curva(guia + [p for p in baja if p.z < sale_z][::3], 28)
+            ancho, puntos = azar.uniform(0.012, 0.021), []
+            for i, p in enumerate(linea):
+                t = i / 27
+                va = (linea[min(i + 1, 27)] - linea[max(i - 1, 0)]).normalized()
+                fuera = Vector((p.x, p.y - centro.y, 0)).normalized()
+                lado = va.cross(fuera).normalized() * ancho * (0.05 + 0.95 * v.suave(0.02, 0.30, t)) * (1 - 0.6 * t ** 1.6)
+                puntos.append([p + lado * (c / 2 - 0.5) + fuera * 0.0015 * (c == 1) for c in range(3)])
+            tira(puntos, 6 if k % 9 == 0 else 5, math.exp(azar.normal(-0.02, 0.09)), brillo_nacido)
 
     def nacido(s, giro):
         raiz, sigue = en_casco(3.0, vuelta * giro * s), en_casco(0.6, vuelta * giro * s)
@@ -583,7 +685,7 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
         m, h = azar.normal(0, 0.0014), azar.normal(0, 0.002)
         for x, y, z in ((0.080, 0.012, 0.040), (0.086, 0.022, 0.012), (0.086, 0.030, -0.010), (0.090, 0.046, -0.036), (0.097, 0.060, -0.075), (0.100, 0.058, -0.120)):
             guia.append(Vector((-x + m, raiz.y + y + h, ojo_z + z)))
-        mechon(guia, azar.uniform(0.006, 0.010), 5 if k % 2 else 6, -1, 0.5)
+        mechon(guia, azar.uniform(0.006, 0.010), 5 if k % 2 else 6, -1, 0.5, 1.75)
     # Su izquierda: varios, ondulados y a distinta altura, que se funden con la melena.
     for k in range(15):
         g = k % 5
@@ -591,12 +693,15 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
         riza, largo, m = 0.006 + 0.0025 * ((g * 2) % 3), 0.15 + 0.022 * ((g * 3) % 5), azar.normal(0, 0.0015)
         for t, x, y in ((0.12, 0.078, 0.004), (0.32, 0.087, 0.010), (0.54, 0.082, 0.012), (0.76, 0.093, 0.010), (1.0, 0.090, 0.002)):
             guia.append(Vector((x + riza * math.sin(7 * t + g) + m, raiz.y + y + 0.003 * g, raiz.z - largo * t)))
-        mechon(guia, azar.uniform(0.006, 0.013), 5 + k % 3 if k % 2 else elige(LUZ), 1, 0.6)
+        mechon(guia, azar.uniform(0.006, 0.013), 5 + k % 3 if k % 2 else 5, 1, 0.6, 1.15)
     # El fondo del casco se mete por detrás, para que su borde no asome entre las tiras.
     for w in bpy.data.objects["pelo-casco"].data.vertices:
         hondo = 0.012 * v.suave(centro.y, centro.y + 0.03, w.co.y) * v.suave(centro.z + 0.06, centro.z - 0.01, w.co.z)
+        hondo += 0.007 * v.suave(0.050, 0.064, abs(w.co.x)) * v.suave(centro.z + 0.065, centro.z + 0.035, w.co.z)  # Y en la sien.
         w.co -= (w.co - centro).normalized() * hondo
-    v.crear("pelo-tiras", rig, vertices, caras, uvs, [tiras], [0] * len(caras), pesos)
+    objeto = v.crear("pelo-tiras", rig, vertices, caras, uvs, [tiras], [0] * len(caras), pesos)
+    capa = objeto.data.color_attributes.new("mechon", "FLOAT_COLOR", "POINT")
+    capa.data.foreach_set("color", np.array(colores, np.float32).ravel())
     # La luz resbala por la melena como un volumen, no tira a tira.
     malla = bpy.data.objects["pelo-tiras"].data
     normales = []
@@ -614,7 +719,7 @@ def cabellera(cuerpo, rig, ropa, centro, casco):
     for w in malla.vertices:
         fuera = afuera(w.co)
         n = w.normal if w.normal.dot(fuera) > 0 else -w.normal
-        normales.append((fuera * 0.6 + n * 0.4).normalized())
+        normales.append((fuera * 0.78 + n * 0.22).normalized())
     malla.normals_split_custom_set_from_vertices(normales)
     print(f"PELO {len(caras) * 2} triángulos")
 
@@ -674,14 +779,6 @@ def recortar_cuerpo(cuerpo, rig):
 def lisa(nombre, color, rugosidad, azar, contraste=1.0):
     trama = 1 + (v.trama(512, azar) - 1) * contraste
     return v.material(nombre, v.imagen(nombre, (np.array(color) * trama).astype(np.float32)), rugosidad)
-
-
-def rayada(nombre, fondo, hilo, azar):
-    """Tela oscura con dos rayas finas a lo largo, para la faja y sus cintas."""
-    a = (np.arange(256) + 0.5) / 256
-    raya = sum(np.clip(1.5 - np.abs(a - c) / 0.022, 0, 1) for c in (0.24, 0.76))[:, None, None]
-    rgb = (np.array(fondo) * (1 - raya) + np.array(hilo) * raya) * v.trama(256, azar)
-    return v.material(nombre, v.imagen(nombre, rgb.astype(np.float32)), 0.55)
 
 
 SISA = 0.36  # Dónde empieza la manga, a lo largo del brazo.
@@ -869,7 +966,7 @@ def fajin(rig, debajo, tela):
                  for a in debajo for q in (a.ray_cast(o, -d, 0.25)[0],) if q]
             ejes.append(max(r, default=0.1))
         cintura.append([sum(ejes[(j + d) % len(ejes)] for d in range(-4, 5)) / 9 for j in range(len(ejes))])
-    puntos, pesos, colores = [], [], []
+    puntos, pesos = [], []
     filas = vueltas * por_vuelta
     for i in range(filas):
         k, u = i // por_vuelta, (i % por_vuelta) / (por_vuelta - 1)
@@ -881,14 +978,16 @@ def fajin(rig, debajo, tela):
             r = cintura[k][j % (columnas - 1)] + 0.006 + 0.0010 * (vueltas - k) + 0.0052 * math.sin(math.pi * u) ** 0.7
             r += 0.0010 * math.sin(7 * th + 3 * k + 2 * u) * math.sin(math.pi * u)
             fila.append(Vector((math.sin(th) * r, -0.03 - math.cos(th) * r, z)))
-            colores.append(PLATA if k in (1, 3) and 0.30 < u < 0.55 else CARBON)
         puntos.append(fila)
         t = i / (filas - 1)
         pesos += [{"Hips": 0.5 + 0.5 * t, "Spine": 0.5 - 0.5 * t}] * columnas
-    vs, c, uv, ind = v.rejilla(puntos, lambda i, j: (j, i), False, lambda i, j: 0)
-    objeto = v.crear("faja", rig, vs, c, uv, [tela], ind, pesos)
-    telas.por_rejilla(objeto, columnas)
-    return objeto, colores
+    # Vueltas lisas con dos hilos de oro y vueltas con greca, alternas (ver bordado.py).
+    largo = round(2 * math.pi * 0.135 / bordado.PERIODO)
+    borda = lambda i, j: ((0.75 if i // por_vuelta % 2 else 0.5) + 0.25 * (0.03 + 0.94 * (i % por_vuelta) / (por_vuelta - 1)), largo * j / (columnas - 1))
+    # Entre vuelta y vuelta hay un pliegue que no se ve: su tela va a un lado, sin dibujo.
+    vs, c, uv, ind = v.rejilla(puntos, borda, False, lambda i, j: 0)
+    uv = [[(0.515, y) for _, y in cara] if k // (columnas - 1) % por_vuelta == por_vuelta - 1 else cara for k, cara in enumerate(uv)]
+    return v.crear("faja", rig, vs, c, uv, [tela], ind, pesos)
 
 
 def lazo(rig, falda, tela):
@@ -910,7 +1009,7 @@ def lazo(rig, falda, tela):
                            + sigue * (0.022 * (j / 4 - 0.5) * (i / 43) ** 8 if tuerce else 0) for j in range(5)])
             baja = 0.30 * v.suave(1.0, 0.4, p.z)
             pesos += [{"Hips": 1 - baja, "LeftUpLeg": baja}] * 5
-        vs, c, uv, ind = v.rejilla(puntos, lambda i, j: (i / 43 * largo / 0.1, 0.004 + 0.992 * j / 4), False, lambda i, j: 0)
+        vs, c, uv, ind = v.rejilla(puntos, lambda i, j: (0.5 + 0.25 * (0.02 + 0.96 * j / 4), i / 43 * largo / bordado.PERIODO), False, lambda i, j: 0)
         v.crear(nombre, rig, vs, c, uv, [tela], ind, pesos)
 
     for n, (abre, fondo, onda) in enumerate(((-0.030, 0.42, 0.017), (0.038, 0.30, -0.020))):
@@ -930,8 +1029,29 @@ def lazo(rig, falda, tela):
     anillos = [[centro + d0 * (0.006 + 0.016 * math.sin(a) * math.sin(b)) + lado * 0.021 * math.cos(a)
                 + Vector((0, 0, 0.022 * math.sin(a) * math.cos(b))) for b in (2 * math.pi * k / 14 for k in range(14))]
                for a in (0.02 + (math.pi - 0.04) * i / 9 for i in range(10))]
-    vs, c, uv, ind = v.rejilla(anillos, lambda i, j: (i / 9 * 0.3, j / 14), True, lambda i, j: 0)
+    vs, c, uv, ind = v.rejilla(anillos, lambda i, j: (0.5 + 0.25 * (0.02 + 0.96 * i / 9), 0.6 * j / 14), True, lambda i, j: 0)
     v.crear("faja-nudo", rig, vs, c, uv, [tela], ind, [{"Hips": 1}] * len(vs))
+
+
+def ocultar_mangas(rig):
+    """Bajo las mangas del manto solo se ven los puños blancos: lo demás asomaría por el codo."""
+    for nombre in ("tunica-torso", "tunica-interior"):
+        malla = bpy.data.objects[nombre].data
+        bm = bmesh.new()
+        bm.from_mesh(malla)
+        sobra = []
+        for cara in bm.faces:
+            p = cara.calc_center_median()
+            lado = "Left" if p.x > 0 else "Right"
+            hombro, codo, muneca = (v.hueso(rig, lado + n) for n in ("Arm", "ForeArm", "Hand"))
+            arriba = (p - hombro).dot(codo - hombro) / (codo - hombro).length_squared
+            abajo = (p - codo).dot(muneca - codo) / (muneca - codo).length_squared
+            if abs(p.x) > 0.20 and arriba > 0.62 and (nombre == "tunica-torso" or abajo < 0.74):
+                sobra.append(cara)
+        print(f"MANGAS {nombre}: fuera {len(sobra)} de {len(bm.faces)}")
+        bmesh.ops.delete(bm, geom=sobra, context="FACES")
+        bm.to_mesh(malla)
+        bm.free()
 
 
 def vestir(cuerpo, rig):
@@ -940,7 +1060,6 @@ def vestir(cuerpo, rig):
     topo_claro = lisa("seda-topo-claro", TOPO_CLARO, 0.68, azar, 0.9)
     niebla = lisa("gasa-niebla", NIEBLA, 0.66, azar, 0.6)
     niebla_clara = lisa("gasa-niebla-clara", NIEBLA_CLARA, 0.62, azar, 0.6)
-    rayada("seda-carbon", CARBON, PLATA, azar)
     lino = lisa("lino-blanco", LINO, 0.85, azar, 0.6)
     lino_claro = lisa("lino-blanco-claro", LINO_CLARO, 0.8, azar, 0.6)
     negro = v.material("zapato", None, 0.85, v.NEGRO)
@@ -995,7 +1114,8 @@ def mangas(rig, orilla):
     """Las mangas del manto, cosidas fila a fila con los brazos ya en su postura:
     ceñidas por arriba al brazo y con un saco que cuelga más y más hacia el puño.
 
-    Devuelve cuánto se sujeta cada vértice del manto al simular la tela."""
+    Devuelve cuánto se sujeta cada vértice del manto al simular la tela y en qué cara
+    del saco está."""
     manto = bpy.data.objects["tunica-manto"]
     giros = telas.huesos(rig)
     en_postura = telas.matrices(manto, rig)
@@ -1006,12 +1126,13 @@ def mangas(rig, orilla):
     bm.from_mesh(manto.data)
     bm.verts.ensure_lookup_table()
     pesos = bm.verts.layers.deform.verify()
-    sujeto = []
+    sujeto, saco = [], []
     for w in bm.verts:
         tronco = v.suave(1.12, 1.36, w.co.z)
         if w.index in filo:  # Los bordes de delante cuelgan rectos, sin enrollarse.
             tronco = max(tronco, 0.6 + 0.4 * v.suave(0.85, 1.0, w.co.z))
         sujeto.append(tronco)
+        saco.append((0, Vector()))
     filas = 36
     for lado, s in (("Left", 1), ("Right", -1)):
         h0, c0 = v.hueso(rig, lado + "Arm"), v.hueso(rig, lado + "ForeArm")
@@ -1060,7 +1181,7 @@ def mangas(rig, orilla):
             lateral = lat * signo
             alto = 0.072 - 0.010 * v.suave(0.1, 1, u)
             ancho = 0.072 - 0.008 * v.suave(0.1, 1, u)
-            cae = 0.075 + 0.31 * v.suave(-0.05, 1.05, u) ** 1.25
+            cae = (0.075 + 0.31 * v.suave(-0.05, 1.05, u) ** 1.25) * (1 - 0.16 * v.suave(0.80, 1, u))
             f = 0.5 + (0.24 - 0.5) * v.suave(0, 0.8, u)
             nuevos = []
             for k, giro in enumerate(vuelta):
@@ -1071,7 +1192,7 @@ def mangas(rig, orilla):
                     m = (a - f) / (1 - f)
                     x, y = ancho * (0.72 * (1 - m ** 1.4) + 0.28 * math.sqrt(max(1 - m ** 6, 0))), cae * m
                 hondo = max(y, 0)
-                p = centro + lateral * x * lado_s + abajo * y + Vector((0, 0, -0.30 * hondo * v.suave(0.2, 1, u)))
+                p = centro + lateral * x * lado_s + abajo * y + Vector((0, 0, -0.30 * hondo * v.suave(0.2, 0.7, u) * (1 - 0.6 * v.suave(0.70, 1, u))))
                 p = (inicio[k] + centro - arranque).lerp(p, v.suave(0, 0.28, u))
                 # Conversión a la postura de modelado, con pesos sencillos: brazo y antebrazo.
                 ante = v.suave(0.30, 0.62, u)
@@ -1081,6 +1202,8 @@ def mangas(rig, orilla):
                 if ante > 0.001:
                     w[pesos][grupos[lado + "ForeArm"]] = ante
                 sujeto.append(v.suave(0.85 * f, 0.40 * f, a))
+                dentro = v.suave(0.10, 0.28, u) * v.suave(0.6 * f, 1.1 * f, a) * v.suave(1.0, 0.985, a)
+                saco.append((lado_s * dentro, lateral.copy()))
                 nuevos.append(w)
             n = len(aro)
             for k in range(n):
@@ -1090,7 +1213,7 @@ def mangas(rig, orilla):
     bm.to_mesh(manto.data)
     bm.free()
     manto.data.update()
-    return sujeto
+    return sujeto, saco
 
 
 def arrugar(rig, entero, orilla):
@@ -1099,18 +1222,30 @@ def arrugar(rig, entero, orilla):
     falda = o["tunica-falda"]
     lino = bpy.data.materials["lino-blanco-claro"]
     manto = o["tunica-manto"]
-    sujeto = mangas(rig, orilla)
+    sujeto, saco = mangas(rig, orilla)
     if FINA:  # Cuatro veces más tela: las arrugas salen solas al caer.
         grupo = manto.vertex_groups.new(name="sujeto")
+        caras_saco = [manto.vertex_groups.new(name=n) for n in ("saco-a", "saco-b")]
+        hacia = kdtree.KDTree(len(saco))
+        for i, (w, (_, d)) in enumerate(zip(manto.data.vertices, saco)):
+            if d.length:
+                hacia.insert(w.co, i)
+        hacia.balance()
+        lados = [d for _, d in saco]
         for i, q in enumerate(sujeto):
             grupo.add([i], q, "REPLACE")
+            if saco[i][0]:
+                caras_saco[saco[i][0] < 0].add([i], abs(saco[i][0]), "REPLACE")
         bm = bmesh.new()
         bm.from_mesh(manto.data)
         bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)
         bm.to_mesh(manto.data)
         bm.free()
         sujeto = [sum(g.weight for g in w.groups if g.group == grupo.index) for w in manto.data.vertices]
-        manto.vertex_groups.remove(grupo)
+        pesa = lambda w, g_: sum(g.weight for g in w.groups if g.group == g_.index)
+        saco = [(pesa(w, caras_saco[0]) - pesa(w, caras_saco[1]), lados[hacia.find(w.co)[1]]) for w in manto.data.vertices]
+        for g in (*caras_saco[::-1], grupo):
+            manto.vertex_groups.remove(g)
         orilla = telas.orilla(manto.data, 0.045)
     for n in ("tunica-manto", "tunica-torso"):
         telas.preparar(o[n])
@@ -1122,23 +1257,29 @@ def arrugar(rig, entero, orilla):
     # El bajo blanco es la misma caída, por dentro y un poco más larga.
     filas = [[falda.data.vertices[i * 150 + j].co.copy() for j in range(150)] for i in (38, 39)]
     dentro = lambda p, f, baja: Vector((p.x * f, -0.03 + (p.y + 0.03) * f, p.z - baja))
-    filas = [[dentro(p, 0.975, 0) for p in filas[0]], [dentro(p, 0.975, 0.012) for p in filas[1]],
-             [dentro(p, 0.975, 0.032) for p in filas[1]]]
+    filas = [[dentro(p, 0.925, 0) for p in filas[0]], [dentro(p, 0.940, 0.010) for p in filas[1]],
+             [dentro(p, 0.955, 0.026) for p in filas[1]]]
     vs, caras, uvs, ind = v.rejilla(filas, lambda i, j: (j, i), False, lambda i, j: 0)
     bajo = v.crear("tunica-bajo", rig, vs, caras, uvs, [lino], ind, [
         {"Hips": 0.65, "LeftUpLeg": 0.35 * v.suave(-0.16, 0.16, p.x), "RightUpLeg": 0.35 * v.suave(0.16, -0.16, p.x)} for p in vs])
     telas.por_rejilla(bajo, 150)
-    superficie, carbon = v.arbol(falda), bpy.data.materials["seda-carbon"]
-    faja, colores_faja = fajin(rig, (superficie, v.arbol(o["tunica-torso"])), carbon)
-    lazo(rig, superficie, carbon)
+    superficie, seda = v.arbol(falda), bordado.material()
+    faja = fajin(rig, (superficie, v.arbol(o["tunica-torso"])), seda)
+    lazo(rig, superficie, seda)
     solido = bulto(("tunica-falda", "faja", "tunica-torso"))
+    antes = [w.co.copy() for w in manto.data.vertices]
     telas.simular(o["tunica-manto"], rig, [solido, o["tunica-torso"]], lambda p, i, q: sujeto[i],
                   pasos=50, holgura=0.035, rigidez=0.35, debajo=[o["tunica-torso"]])
+    ocultar_mangas(rig)  # Ya han hecho su papel: el manto se ha apoyado en ellas.
+    # Solo la del brazo doblado: la otra cuelga abierta.
+    telas.separar_mangas(o["tunica-manto"], rig, [q if w.co.x < 0 else (0, q[1]) for w, q in zip(manto.data.vertices, saco)])
+    telas.estirar_esquinas(manto, antes, orilla, superficie)
+    telas.alisar_bocas(manto, saco)
     telas.fruncir(o["tunica-manto"], rig)
     banda = telas.ribete(o["tunica-manto"], rig, orilla, lino, "tunica-ribete")
-    telas.por_rejilla(banda, 7)
-    piezas = [(o["tunica-manto"], telas.MANTO, NIEBLA), (banda, telas.BANDA, NIEBLA_CLARA), (o["tunica-torso"], telas.TUNICA, TOPO),
-              (falda, telas.FALDA, TOPO), (bajo, telas.BLANCO, LINO_CLARO), (faja, telas.FAJA, colores_faja)]
+    telas.bordar_tira(banda, 7, seda)
+    piezas = [(o["tunica-manto"], telas.MANTO, NIEBLA), (o["tunica-torso"], telas.TUNICA, TOPO),
+              (falda, telas.FALDA, TOPO), (bajo, telas.BLANCO, LINO_CLARO)]
     for letra in "LR":
         for n, color in (("topo", TOPO_CLARO), ("interior", LINO_CLARO)):
             cuello = o[f"tunica-cuello-{n}-{letra}"]
@@ -1148,8 +1289,8 @@ def arrugar(rig, entero, orilla):
         bpy.data.objects.remove(x, do_unlink=True)
     telas.meter_bajo(o["tunica-manto"], banda)
     cuerpo = next(x for x in o if x.type == "MESH" and x.name.endswith(".body"))
-    telas.podar([o["tunica-torso"], o["tunica-interior"], falda, bajo, manto],
-                [p for p, _, _ in piezas] + [cuerpo])
+    telas.podar([o["tunica-torso"], o["tunica-interior"], falda, bajo],  # El manto se ve casi entero: recortarlo solo abría rotos en la manga.
+                [p for p, _, _ in piezas] + [banda, faja, cuerpo])
     telas.modelar(falda, telas.FALDA, rig, fuerza=1.5)
     telas.modelar(o["tunica-torso"], telas.TUNICA, rig, fuerza=1.6)
     telas.pintar(piezas, rig)
@@ -1196,6 +1337,14 @@ def main():
     rig.animation_data.action = acciones["Reposo"]
     bpy.context.scene.frame_set(0)
     arrugar(rig, entero, orilla)
+    # El pelo se apoya en la ropa con los hombros ya caídos, bordados incluidos.
+    junta = bmesh.new()
+    for o in [o for o in bpy.data.objects if o.name in ("tunica-ropa", "tunica-ribete")]:
+        puesta = telas.copia_en_postura(o, "puesta")
+        junta.from_mesh(puesta.data)
+        bpy.data.objects.remove(puesta, do_unlink=True)
+    ropa = v.BVHTree.FromBMesh(junta)
+    junta.free()
     rig.data.pose_position = "REST"  # La cara se mide y se pinta de frente, sin inclinar.
     bpy.context.view_layer.update()
     rostro.afinar_malla(cuerpo)
@@ -1213,11 +1362,15 @@ def main():
     recogido(rig, base_mono)
     # Antes que la melena, que tiene muchas más caras.
     rostro.hornear(cuerpo, rostro.Medidas(cuerpo), TONO, casco[0], (centro, MONO), np.array(CENIZA) * 0.5)
-    cabellera(cuerpo, rig, v.arbol(bpy.data.objects["tunica-ropa"]), centro, casco)
+    cabellera(cuerpo, rig, ropa, centro, casco)
     rig.data.pose_position = "POSE"
     bpy.context.view_layer.update()
     # La boca está cerrada: los dientes solo asomarían por las comisuras.
     bpy.data.objects.remove(next(o for o in bpy.data.objects if "teeth" in o.name), do_unlink=True)
+    for o in bpy.data.objects:  # Al unirlas, las piezas sin color propio quedarían en negro.
+        if o.type == "MESH" and "mechon" not in o.data.color_attributes and o != cuerpo:
+            capa = o.data.color_attributes.new("mechon", "FLOAT_COLOR", "POINT")
+            capa.data.foreach_set("color", np.ones(len(o.data.vertices) * 4, np.float32))
     base.juntar("vestuario", ("tunica", "faja", "zapato", "pelo", "horquilla"))
     altura = max(w.co.z for w in cuerpo.data.vertices)
     print(f"ALTURA {altura:.3f} m, hombros {v.hueso(rig, 'LeftArm')}, craneo {craneo(cuerpo)}")

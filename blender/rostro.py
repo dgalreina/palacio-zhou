@@ -3,6 +3,7 @@ capas (tono, rubor, sombras, cejas, labios) a mucha más resolución que la de
 serie, con relieve de poros y brillo distinto en cada zona."""
 import math
 import os
+from pathlib import Path
 
 import bmesh
 import bpy
@@ -25,24 +26,32 @@ def suave(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-# Lado, contorno de arriba (x, y) y de abajo (x, y), de la nariz a la sien.
-CEJAS = (
-    (-1, (-31, -19, 0, 13, 18.5, 24, 29.5), (17.0, 20.8, 26.0, 29.6, 30.4, 29.6, 27.2),
-     (-31, -23, -8, 8, 20, 29.5), (11.5, 12.8, 15.4, 18.8, 22.3, 26.9), (44, 26, 28)),
-    (1, (-30, -13, 6, 17, 28), (18.8, 23.8, 29.0, 32.2, 31.4), (-30, -9, 11, 20, 28), (12.6, 15.6, 21.8, 26.2, 31.0), (60, 40, 44)),
-)
+# Las cejas se sacaron de la referencia: cuánto oscurecen la piel, medido en anchos de
+# ojo desde su comisura interior (a lo largo del ojo y hacia arriba). Primero la de
+# su derecha y luego la de su izquierda.
+CEJAS = Path(__file__).with_name("cejas.png")
+CEJA_U, CEJA_V = (-0.45, 1.55), (0.30, 1.10)
 
 
-def curva_suave(x, xs, ys):
-    """Interpolación sin quiebros por los puntos dados."""
-    xs, ys = np.array(xs, float), np.array(ys, float)
-    m = np.gradient(ys, xs)
-    q = np.clip(x, xs[0], xs[-1])
-    k = np.clip(np.searchsorted(xs, q) - 1, 0, len(xs) - 2)
-    d = xs[k + 1] - xs[k]
-    t = (q - xs[k]) / d
-    return (ys[k] * (1 + 2 * t) * (1 - t) ** 2 + d * m[k] * t * (1 - t) ** 2
-            + ys[k + 1] * t * t * (3 - 2 * t) + d * m[k + 1] * t * t * (t - 1)).astype(np.float32)
+def ceja_calcada(lado, u, v):
+    """Lo que deja pasar la ceja en cada punto: 1 es piel limpia."""
+    imagen = bpy.data.images.load(str(CEJAS), check_existing=True)
+    imagen.colorspace_settings.name = "Non-Color"
+    ancho, alto = imagen.size
+    datos = np.empty(ancho * alto * 4, np.float32)
+    imagen.pixels.foreach_get(datos)
+    mitad = ancho // 2
+    datos = datos.reshape(alto, ancho, 4)[:, :mitad, :3] if lado < 0 else datos.reshape(alto, ancho, 4)[:, mitad:, :3]
+    x = (u - CEJA_U[0]) / (CEJA_U[1] - CEJA_U[0]) * mitad - 0.5
+    y = (v - CEJA_V[0]) / (CEJA_V[1] - CEJA_V[0]) * alto - 0.5
+    dentro = (x > 0) & (x < mitad - 1.01) & (y > 0) & (y < alto - 1.01)
+    salida = np.ones(u.shape + (3,), np.float32)
+    x, y = x[dentro], y[dentro]
+    i, j = x.astype(int), y.astype(int)
+    f, g = (x - i)[:, None], (y - j)[:, None]
+    salida[dentro] = ((datos[j, i] * (1 - f) + datos[j, i + 1] * f) * (1 - g)
+                      + (datos[j + 1, i] * (1 - f) + datos[j + 1, i + 1] * f) * g)
+    return salida
 
 
 def campana(d, ancho):
@@ -126,7 +135,7 @@ def textura_ojo():
     Z = Z - 0.0006  # El párpado de arriba tapa parte del iris.
     r, ang = np.hypot(X, Z), np.arctan2(Z, X)
     azar = np.random.default_rng(7)
-    img = np.broadcast_to(lineal(226, 214, 210), (n, n, 3)).astype(np.float32).copy()
+    img = np.broadcast_to(lineal(208, 194, 189), (n, n, 3)).astype(np.float32).copy()
 
     def capa(m, *rgb):
         m = np.clip(m, 0, 1)[..., None]
@@ -136,11 +145,11 @@ def textura_ojo():
     q = r / IRIS
     fibras = sum(np.sin(ang * k + azar.uniform(0, 6)) for k in (23, 37, 58, 91)) / 4
     capa(suave(1.05, 0.95, q), 34, 20, 17)
-    capa(suave(0.98, 0.72, q) * suave(0.30, 0.52, q) * (0.60 + 0.30 * fibras), 40, 25, 25)
+    capa(suave(0.98, 0.72, q) * suave(0.30, 0.52, q) * (0.60 + 0.30 * fibras), 60, 37, 29)
     # Por abajo el iris se aclara: es lo que le da profundidad.
-    capa(0.55 * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), 64, 42, 40)
+    capa(0.55 * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), 104, 68, 50)
     capa(suave(0.46, 0.38, q), 5, 4, 5)
-    capa(0.62 * suave(-0.0005, 0.0060, Z), 40, 22, 22)  # Sombra del párpado de arriba.
+    capa(0.78 * suave(-0.0012, 0.0052, Z), 40, 22, 22)  # Sombra del párpado de arriba.
     capa(suave(0.00115, 0.00085, np.hypot(X + 0.0020, Z - 0.0021)), 255, 255, 255)
     return img
 
@@ -359,21 +368,16 @@ def pintar(medidas, base):
     capa(0.95 * suave(raya + 0.0006, raya * 0.5, np.abs(Z - arriba - raya * 0.4)) * suave(-0.04, 0.06, U) * suave(1.20, 1.0, U), 34, 18, 18)
     capa(0.55 * campana(Z - abajo + 0.0002, 0.0006) * suave(0.0, 0.5, U) * suave(1.08, 0.95, U), 128, 66, 62)
 
-    # Cejas calcadas de la referencia, cada una con su forma: contorno de arriba y de
-    # abajo, en píxeles de la foto ya enderezada y con origen en el centro del ojo.
-    paso = (ojo.z - medidas.barbilla) / 134
-    ceja = np.zeros_like(Z)
-    pelillo = 0.92 + 0.08 * np.sin((A * 0.75 + Z * 0.65) * 9000 + 4 * nube(60))
-    for s, xs_alto, ys_alto, xs_bajo, ys_bajo, tono_ceja in CEJAS:
-        u, w = (X * s - ojo.x) / paso, (Z - ojo.z) / paso
-        alto_c, bajo_c = curva_suave(u, xs_alto, ys_alto), curva_suave(u, xs_bajo, ys_bajo)
-        esta = suave(-0.9, 0.7, w - bajo_c) * suave(0.9, -1.1, w - alto_c) * (X * s > 0)
-        # Arranque difuminado, más por arriba que por abajo.
-        esta *= suave(xs_alto[0] - 1, xs_alto[0] + 13 + 5 * np.clip((w - bajo_c) / 9, 0, 1), u) * suave(xs_alto[-1] + 0.6, xs_alto[-1] - 1, u)
-        ceja = np.maximum(ceja, esta)
-        ultima = esta * pelillo
-        capa(0.14 * campana(w - (alto_c + bajo_c) / 2, 9) * suave(xs_alto[0] - 6, xs_alto[0] + 8, u) * suave(xs_alto[-1] + 4, xs_alto[-1] - 6, u) * (X * s > 0), *SOMBRA)
-        capa(0.95 * ultima, *tono_ceja)
+    # Cejas copiadas de la referencia, cada una colocada según las comisuras de su ojo.
+    largo_ojo = np.hypot(fuera - dentro, alto[-1] - alto[0])
+    cx, cz = (fuera - dentro) / largo_ojo, (alto[-1] - alto[0]) / largo_ojo
+    dx, dz = (A - dentro) / largo_ojo, (Z - alto[0]) / largo_ojo
+    u, v = dx * cx + dz * cz, dz * cx - dx * cz
+    pelillo = np.sin((u * 1.0 - v * 1.5) * 150 + 3 * nube(60))
+    pasa = np.where((X > 0)[..., None], ceja_calcada(1, u, v), ceja_calcada(-1, u, v))
+    ceja = 1 - pasa.mean(-1)
+    lienzo *= np.clip(1 - (1 - pasa) * (1 + 0.10 * pelillo)[..., None], 0, 1)
+    print("CEJA ojo", round(largo_ojo * 1000, 1), "mm, inclinación", round(float(np.degrees(np.arctan2(cz, cx))), 1))
 
     # Boca.
     xb, linea = medidas.linea_boca()

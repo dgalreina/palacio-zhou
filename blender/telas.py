@@ -6,8 +6,9 @@ import os
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, kdtree
 
+import bordado
 import vestuario as v
 
 
@@ -277,6 +278,106 @@ def fruncir(prenda, rig):
 # --- Orilla del manto ---------------------------------------------------------
 
 
+def separar_mangas(prenda, rig, saco, hueco=0.013):
+    """Las dos caras del saco de la manga no se atraviesan. `saco` dice de cada vértice a
+    qué cara pertenece (de -1 a 1) y hacia dónde mira esa cara."""
+    en_postura = matrices(prenda, rig)
+    p = {i: en_postura[i] @ prenda.data.vertices[i].co for i, (cara, _) in enumerate(saco) if abs(cara) > 0.6}
+    vecinos = {i: [] for i in p}
+    for e in prenda.data.edges:
+        a, b = e.vertices
+        if a in p and b in p:
+            vecinos[a].append(b)
+            vecinos[b].append(a)
+    for _ in range(16):
+        arboles = {}
+        for signo in (1, -1):
+            suyos = [i for i in p if saco[i][0] * signo > 0]
+            arbol = kdtree.KDTree(len(suyos))
+            for i in suyos:
+                arbol.insert(p[i], i)
+            arbol.balance()
+            arboles[signo] = arbol
+        falta = {}
+        for i, q in p.items():
+            signo = 1 if saco[i][0] > 0 else -1
+            otro = arboles[-signo].find(q)[0]
+            if otro and (otro - q).length < 0.08:
+                falta[i] = max(hueco - (q - otro).dot(saco[i][1]) * signo, 0) * 0.55
+        for _ in range(3):
+            falta = {i: max(f, sum(falta.get(k, 0) for k in vecinos[i]) / max(len(vecinos[i]), 1)) for i, f in falta.items()}
+        for i, f in falta.items():
+            p[i] += saco[i][1] * (min(f, 0.02) * (1 if saco[i][0] > 0 else -1))
+    for i, q in p.items():
+        prenda.data.vertices[i].co = en_postura[i].inverted_safe() @ q
+    prenda.data.update()
+
+
+def estirar_esquinas(prenda, antes, borde, falda, desde=0.36):
+    """El bajo queda a nivel, y las esquinas del delantero, que se enroscan al caer, conservan
+    la forma que tenían `antes`, llevadas a donde ha quedado el borde algo más arriba."""
+    vs = prenda.data.vertices
+    vecinos = {}
+    for e in prenda.data.edges:
+        a, b = e.vertices
+        if max(antes[a].z, antes[b].z) < desde + 0.10:
+            vecinos.setdefault(a, []).append(b)
+            vecinos.setdefault(b, []).append(a)
+    for s in (1, -1):
+        lado = [i for i in borde if antes[i].x * s > 0]
+        ancla = min(lado, key=lambda i: abs(antes[i].z - desde))
+        salto = vs[ancla].co - antes[ancla]
+        bajos = [i for i in lado if antes[i].z < desde + 0.10]
+        arbol = kdtree.KDTree(len(bajos))
+        for i in bajos:
+            arbol.insert(antes[i], i)
+        arbol.balance()
+        for i in vecinos:
+            q = antes[i]
+            if q.x * s <= 0 and q.x != 0:
+                continue
+            alto = suave(desde + 0.06, desde - 0.16, q.z)
+            peso = alto * suave(0.24, 0.05, arbol.find(q)[2])
+            p = vs[i].co.lerp(Vector((q.x + salto.x, q.y + salto.y, vs[i].co.z)), peso)
+            p.z += (q.z - p.z) * alto
+            vs[i].co = p
+    # Siempre por fuera de la falda, sin saltos entre un vértice y el de al lado.
+    eje = lambda p: Vector((0, -0.03, p.z))
+    falta = {}
+    for i in vecinos:
+        p = vs[i].co
+        rumbo = (p - eje(p)).normalized()
+        toca = [q for q in (falda.ray_cast(eje(p) + rumbo * 0.8 + Vector((0, 0, h)), -rumbo, 0.8)[0] for h in (0, 0.025)) if q]
+        falta[i] = max([math.hypot(q.x, q.y + 0.03) + 0.010 - (p - eje(p)).length for q in toca] + [0]) * suave(desde + 0.10, desde, antes[i].z)
+    for _ in range(12):
+        falta = {i: max(f, sum(falta[k] for k in vecinos[i]) / len(vecinos[i])) for i, f in falta.items()}
+    for i, f in falta.items():
+        p = vs[i].co
+        vs[i].co = p + (p - eje(p)).normalized() * f
+    prenda.data.update()
+
+
+def alisar_bocas(prenda, saco, rondas=8):
+    """El canto de la boca de las mangas, sin nudos ni mordiscos."""
+    bm = bmesh.new()
+    bm.from_mesh(prenda.data)
+    bm.verts.ensure_lookup_table()
+    canto = [w for w in bm.verts if saco[w.index][1].length and abs(w.co.x) > 0.25 and any(e.is_boundary for e in w.link_edges)]
+    anillo = {w for w in canto}
+    for _ in range(4):
+        anillo |= {e.other_vert(w) for w in anillo for e in w.link_edges}
+    for _ in range(rondas):
+        nuevos = {}
+        for w in anillo:
+            junto = [e.other_vert(w).co for e in w.link_edges if e.is_boundary or not w.is_boundary]
+            nuevos[w] = w.co.lerp(sum(junto, Vector()) / len(junto), 0.5)
+        for w, p in nuevos.items():
+            w.co = p
+    bm.to_mesh(prenda.data)
+    bm.free()
+    prenda.data.update()
+
+
 def orilla(malla, bajo):
     """Vértices del borde abierto (delante y cuello), en orden y sin el bajo."""
     bm = bmesh.new()
@@ -387,6 +488,7 @@ def ribete(prenda, rig, cadena, tela, nombre, ancho=0.050, pasos=220, columnas=7
 
 # --- Arrugas pintadas -----------------------------------------------------------
 
+NUBES = 0.42  # Metros que ocupa el dibujo de nubes antes de repetirse.
 LADO = int(os.environ.get("ROPA_LADO", 2048))
 
 
@@ -453,6 +555,19 @@ def por_rejilla(prenda, columnas):
     for bucle in prenda.data.loops:
         i, j = divmod(bucle.vertex_index, columnas)
         capa.data[bucle.index].uv = (j * ancho, i * alto)
+
+
+def bordar_tira(prenda, columnas, mat):
+    """Viste una banda con la tira de bordado, a su tamaño real."""
+    p, filas = prenda.data.vertices, len(prenda.data.vertices) // columnas
+    paso = [(p[(i + 1) * columnas + columnas // 2].co - p[i * columnas + columnas // 2].co).length for i in range(filas - 1)]
+    largo = np.r_[0, np.cumsum(paso)] / bordado.PERIODO
+    capa = prenda.data.uv_layers.active
+    for bucle in prenda.data.loops:
+        i, j = divmod(bucle.vertex_index, columnas)
+        capa.data[bucle.index].uv = (0.5 * (0.012 + 0.976 * j / (columnas - 1)), largo[i])
+    prenda.data.materials.clear()
+    prenda.data.materials.append(mat)
 
 
 def ruido(x, y, semilla):
@@ -704,6 +819,13 @@ def pintar(piezas, rig, nombre="tunica-ropa"):
         if "reposo" not in o.data.color_attributes:
             marcar_reposo(o)
         surco = curvatura(o)
+        # Dónde cae cada punto en el dibujo tejido: por la vuelta del cuerpo o de lado en las mangas.
+        mangas = {g.index for g in o.vertex_groups if "Arm" in g.name}
+        dibujo = o.data.color_attributes.new("dibujo", "FLOAT_COLOR", "POINT")
+        for w in o.data.vertices:
+            en_manga = sum(g.weight for g in w.groups if g.group in mangas) > 0.5
+            ancho = w.co.x if en_manga else math.atan2(w.co.x, -(w.co.y + 0.03)) * 0.24
+            dibujo.data[w.index].color = (ancho * 0.25 + 0.5, w.co.z * 0.25 + 0.5, 0, 1)
         zona = o.data.color_attributes.new("zona", "FLOAT_COLOR", "POINT")
         tinte = o.data.color_attributes.new("tinte", "FLOAT_COLOR", "POINT")
         columnas = o.get("columnas", 0) if clase == BANDA else 0
@@ -755,7 +877,7 @@ def pintar(piezas, rig, nombre="tunica-ropa"):
         n.attribute_name = cual
         return n.outputs["Color"]
 
-    sitio, zona, tinte = (cocer("EMIT", atributo(n)) for n in ("reposo", "zona", "tinte"))
+    sitio, zona, tinte, dibujo = (cocer("EMIT", atributo(n)) for n in ("reposo", "zona", "tinte", "dibujo"))
     oclusion = nodos.new("ShaderNodeAmbientOcclusion")
     oclusion.inputs["Distance"].default_value = 0.16
     oclusion.samples = 16
@@ -776,6 +898,14 @@ def pintar(piezas, rig, nombre="tunica-ropa"):
     color *= 1 - 0.50 * suave(0.72, 0.95, zona[..., 2])[..., None]  # Filo de los cuellos.
     azar = np.random.default_rng(8)
     color *= azar.normal(1, 0.010, (LADO, 1, 1)) * azar.normal(1, 0.010, (1, LADO, 1)) * azar.normal(1, 0.035, (LADO, LADO, 1))
+    # Nubes tejidas en el manto: el mismo hilo, pero más liso, y por eso brilla distinto.
+    clase = np.rint(zona[..., 1] * 8)
+    motivo = bordado.nubes()
+    a, b = ((dibujo[..., k] - 0.5) * 4 / NUBES * motivo.shape[0] for k in (0, 1))
+    nube = motivo[-b.astype(int) % motivo.shape[0], a.astype(int) % motivo.shape[1]] * ((clase == MANTO) & lleno)
+    color *= 1 + 0.11 * nube[..., None]
+    altura += 0.00022 * nube
+    rugosidad = np.select([clase == BLANCO, clase == MANTO], [0.86, 0.66 - 0.20 * nube], 0.74) + 0.05 * hondo[..., 0] - 0.04 * claro[..., 0]
     img = v.imagen("ropa", np.clip(color, 0, 1).astype(np.float32))
 
     alto = bpy.data.images.new("altura", LADO, LADO, float_buffer=True)
@@ -802,6 +932,7 @@ def pintar(piezas, rig, nombre="tunica-ropa"):
     mapa = nodos.new("ShaderNodeNormalMap")
     enlaces.new(n_relieve.outputs[0], mapa.inputs["Color"])
     enlaces.new(mapa.outputs[0], bsdf.inputs["Normal"])
-    for n in ("reposo", "zona", "tinte"):
+    bordado.capas(mat, None, bordado.imagen_datos("ropa-datos", np.dstack([np.ones_like(rugosidad), rugosidad, np.zeros_like(rugosidad)])))
+    for n in ("reposo", "zona", "tinte", "dibujo"):
         ropa.data.color_attributes.remove(ropa.data.color_attributes[n])
     return ropa
