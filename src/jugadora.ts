@@ -49,13 +49,21 @@ export class Jugadora {
     this.figura = new Figura(scene, this.ambiente, true);
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) {
-      clip.tracks = clip.tracks.filter((pista) => !/(Melena|Manga(Left|Right))\d/.test(pista.name)); // Esas las mueve la inercia.
+      clip.tracks = clip.tracks.filter((pista) => !/(Melena|Coleta|Manga(Left|Right))\d/.test(pista.name)); // Esas las mueve la inercia.
       const accion = this.mezclador.clipAction(clip);
       accion.play().setEffectiveWeight(clip.name === 'Reposo' ? 1 : 0);
       this.acciones.set(clip.name, accion);
     }
     this.modelo.add(scene);
-    this.colgantes = [PELO, ...MANGAS].map((caida) => new Colgante(scene, caida));
+    this.colgantes = [...PELO, ...MANGAS].map((caida) => new Colgante(scene, caida));
+    // Un vistazo a la postura en que se cosió la ropa, para aprender cómo cuelga cada cosa.
+    const [reposo, vestirse] = [this.acciones.get('Reposo'), this.acciones.get('Vestirse')];
+    reposo?.setEffectiveWeight(0);
+    vestirse?.setEffectiveWeight(1);
+    this.mezclador.update(0);
+    for (const colgante of this.colgantes) colgante.actualizar(1 / 60);
+    vestirse?.stop();
+    reposo?.setEffectiveWeight(1);
   }
 
   /** Figura de emergencia, por si el modelo no carga. */

@@ -1,10 +1,9 @@
 import * as THREE from 'three/webgpu';
 
-/** Paso fijo de la simulación, en segundos. */
-const PASO = 1 / 90;
+/** Paso más largo de la simulación, en segundos: cada imagen se reparte en pasos iguales que la llenan justa. */
+const PASO_MAXIMO = 1 / 90;
 const PASOS_MAXIMOS = 6;
-/** Lo que frena el aire (1/s) y qué parte de la velocidad del cuerpo arrastra el aire consigo. */
-const FRENO = 4;
+/** Qué parte de la velocidad del cuerpo arrastra el aire consigo. */
 const ARRASTRE = 0.88;
 /** Cuánto puede entrar un punto hacia la espalda, y separarse de lado, en metros. */
 const HUNDE = 0.004;
@@ -13,12 +12,16 @@ const LADO = 0.13;
 const ABRE = 1.7;
 /** Si de una imagen a otra salta más que esto, se recoloca sin columpiarse. */
 const SALTO = 1.2;
+/** Bulto del cuerpo con la falda, en metros: radio en la cintura, cuánto se abre por metro hacia abajo y grosor de la manga. */
+const TALLE = { alto: 1.08, radio: 0.15, abre: 0.2, manga: 0.035 } as const;
 
 export interface Caida {
   /** Cómo se llaman sus huesos, con el número de cadena y el de tramo. */
   huesos: RegExp;
   /** Lo que tira de cada punto hacia su sitio, arriba y en la punta (1/s²): poco es muy suelto. */
   firme: readonly [number, number];
+  /** Lo que frena el aire (1/s): poco se columpia, mucho se posa. */
+  freno: number;
   /** Lo que puede apartarse cada tramo de su caída, arriba y en la punta (radianes). */
   dobla: readonly [number, number];
   /** Cuánto sigue colgando a plomo cuando gira aquello de lo que cuelga, de 0 a 1. */
@@ -27,8 +30,12 @@ export interface Caida {
   espalda: boolean;
 }
 
-export const PELO: Caida = { huesos: /Melena(\d+)_(\d+)$/, firme: [170, 34], dobla: [0.3, 0.75], aplomo: 0, espalda: true };
-const MANGA = { firme: [210, 60], dobla: [0.35, 0.6], aplomo: 0.8, espalda: false } as const;
+export const PELO: readonly Caida[] = [
+  { huesos: /Melena(\d+)_(\d+)$/, firme: [170, 34], freno: 5, dobla: [0.3, 0.75], aplomo: 0, espalda: true },
+  // La de encima sale de debajo del lazo: arriba apenas cede y se va soltando hacia las puntas.
+  { huesos: /Coleta(\d+)_(\d+)$/, firme: [520, 34], freno: 5.5, dobla: [0.05, 0.6], aplomo: 0.85, espalda: true },
+];
+const MANGA = { firme: [130, 48], freno: 11, dobla: [0.3, 0.5], aplomo: 0.8, espalda: false } as const;
 export const MANGAS: readonly Caida[] = [
   { huesos: /MangaLeft(\d+)_(\d+)$/, ...MANGA },
   { huesos: /MangaRight(\d+)_(\d+)$/, ...MANGA },
@@ -43,6 +50,8 @@ interface Eslabon {
   largo: number;
   firme: number;
   dobla: number;
+  /** Lo separado que está del eje del cuerpo en reposo. */
+  aparte: number;
   punto: THREE.Vector3;
   velocidad: THREE.Vector3;
   meta: THREE.Vector3;
@@ -63,7 +72,6 @@ const q3 = new THREE.Quaternion();
 export class Colgante {
   private readonly cadenas: Eslabon[][] = [];
   private readonly pecho?: THREE.Object3D;
-  private resto = 0;
   private reloj = 0;
   private colocada = false;
   /** Giro que tiene en reposo aquello de lo que cuelga, visto desde el modelo. */
@@ -110,7 +118,7 @@ export class Colgante {
       THREE.Vector3,
       THREE.Vector3,
     ];
-    return { hueso, sitio, giro, largo: 0, firme: 0, dobla: 0, punto, velocidad, meta, metaPrevia };
+    return { hueso, sitio, giro, largo: 0, firme: 0, dobla: 0, aparte: 0, punto, velocidad, meta, metaPrevia };
   }
 
   /** Después de mover el cuerpo y aplicar su animación. */
@@ -119,7 +127,7 @@ export class Colgante {
     this.pecho.updateWorldMatrix(true, false);
     const raiz = this.cadenas[0]![0]!;
     const giroModelo = this.modelo.getWorldQuaternion(q1);
-    // La primera vez el cuerpo está en reposo: así es como cuelga a plomo.
+    // La primera vez está en la postura en que se cosió la ropa: así es como cuelga a plomo.
     if (!this.colocada) this.plomo.copy(giroModelo).invert().multiply(this.pecho.getWorldQuaternion(q2));
     const aPlomo = q2.copy(giroModelo).multiply(this.plomo);
     const salta = v1.copy(raiz.sitio).applyMatrix4(this.pecho.matrixWorld).distanceTo(raiz.meta) > SALTO;
@@ -131,6 +139,7 @@ export class Colgante {
           v2.subVectors(e.sitio, cadena[0]!.sitio).applyQuaternion(aPlomo).add(cadena[0]!.meta);
           e.meta.lerp(v2, this.caida.aplomo * Math.sqrt(i / (cadena.length - 1)));
         }
+        if (!this.colocada) e.aparte = Math.hypot(...this.desdeEje(e.meta));
         if (salta || !this.colocada) {
           e.metaPrevia.copy(e.meta);
           e.punto.copy(e.meta);
@@ -143,15 +152,14 @@ export class Colgante {
     // El modelo mira hacia +Z: la espalda queda detrás.
     const atras = new THREE.Vector3(0, 0, -1).applyQuaternion(this.modelo.getWorldQuaternion(q1));
     const lado = new THREE.Vector3(-atras.z, 0, atras.x);
-    this.resto += dt;
-    const pasos = Math.min(Math.floor(this.resto / PASO), PASOS_MAXIMOS);
-    this.resto = Math.min(this.resto - pasos * PASO, PASO);
-    for (let k = 1; k <= pasos; k++) this.paso(k / pasos, dt, atras, lado);
+    const pasos = Math.min(Math.ceil(dt / PASO_MAXIMO), PASOS_MAXIMOS);
+    const h = Math.min(dt, PASOS_MAXIMOS * PASO_MAXIMO) / pasos;
+    for (let k = 1; k <= pasos; k++) this.paso(k / pasos, h, dt, atras, lado);
     this.orientar();
   }
 
-  private paso(avance: number, dt: number, atras: THREE.Vector3, lado: THREE.Vector3) {
-    this.reloj += PASO;
+  private paso(avance: number, h: number, dt: number, atras: THREE.Vector3, lado: THREE.Vector3) {
+    this.reloj += h;
     const meta = v1;
     const antes = v2;
     this.cadenas.forEach((cadena, c) => {
@@ -165,9 +173,9 @@ export class Colgante {
         const brisa = 0.35 * Math.sin(this.reloj * 1.3 + c * 1.7) * Math.sin(this.reloj * 0.47 + i * 0.4);
         for (const eje of ['x', 'y', 'z'] as const) {
           const aire = ((e.meta[eje] - e.metaPrevia[eje]) / dt) * ARRASTRE;
-          const fuerza = e.firme * (meta[eje] - e.punto[eje]) - FRENO * (e.velocidad[eje] - aire) + brisa * lado[eje];
-          e.velocidad[eje] += fuerza * PASO;
-          e.punto[eje] += e.velocidad[eje] * PASO;
+          const fuerza = e.firme * (meta[eje] - e.punto[eje]) - this.caida.freno * (e.velocidad[eje] - aire) + brisa * lado[eje];
+          e.velocidad[eje] += fuerza * h;
+          e.punto[eje] += e.velocidad[eje] * h;
         }
         const vecina = this.cadenas[c - 1]?.[i];
         if (vecina) this.juntar(e, vecina);
@@ -178,6 +186,7 @@ export class Colgante {
           const fuera = e.punto.dot(lado) - meta.dot(lado);
           if (Math.abs(fuera) > LADO) e.punto.addScaledVector(lado, Math.sign(fuera) * LADO - fuera);
         }
+        else this.apartar(e);
         // No se estira.
         const arriba = cadena[i - 1]!.punto;
         e.punto.sub(arriba).normalize();
@@ -185,9 +194,28 @@ export class Colgante {
         const angulo = caida.angleTo(e.punto);
         if (angulo > e.dobla) e.punto.lerpVectors(caida, e.punto, e.dobla / angulo).normalize();
         e.punto.multiplyScalar(e.largo).add(arriba);
-        e.velocidad.copy(e.punto).sub(antes).divideScalar(PASO);
+        e.velocidad.copy(e.punto).sub(antes).divideScalar(h);
       });
     });
+  }
+
+  /** Distancia en horizontal al eje del cuerpo. */
+  private desdeEje(p: THREE.Vector3): [number, number] {
+    const eje = this.modelo.matrixWorld.elements;
+    return [p.x - eje[12]!, p.z - eje[14]!];
+  }
+
+  /** La manga resbala por fuera de la cadera y de la falda. */
+  private apartar(e: Eslabon) {
+    const [x, z] = this.desdeEje(e.punto);
+    const baja = Math.max(TALLE.alto - (e.punto.y - this.modelo.matrixWorld.elements[13]!), 0);
+    const tope = Math.min(TALLE.radio + TALLE.abre * baja + TALLE.manga, e.aparte);
+    const lejos = Math.hypot(x, z);
+    if (lejos >= tope || lejos < 0.01) return;
+    // Poco a poco: de golpe rebotaría en cada paso.
+    const empuje = (tope / lejos - 1) * 0.35;
+    e.punto.x += x * empuje;
+    e.punto.z += z * empuje;
   }
 
   private juntar(a: Eslabon, b: Eslabon) {

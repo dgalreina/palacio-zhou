@@ -18,10 +18,10 @@ NEGRO = (0.0155, 0.0122, 0.0118)  # Negro cálido: el color de los mechones con 
 MONO = Vector((0, 0.34, 0.94)).normalized()  # Hacia dónde sale el moño, desde el centro del cráneo.
 LARGO = 1.02  # Altura a la que acaban las puntas de atrás.
 CENTRO = v.CRANEO
-# La melena cuelga de cadenas de huesos que el juego mueve con inercia (src/melena.ts). Dos capas:
-# (cuántas cadenas, hasta dónde llegan a los lados, cuánto se separan de la espalda).
-CADENAS = ((8, 0.90, 0.010), (5, 0.76, 0.024))
-ALTO_CADENA, TRAMOS = 1.47, 5
+# La melena cuelga de cadenas de huesos que el juego mueve con inercia (src/melena.ts). La de debajo sale
+# de la nuca y cuelga del pecho; la de encima sale de debajo del lazo, baja por la cabeza y cuelga de ella.
+# (hueso del que cuelga, cuántas cadenas, hasta dónde llegan a los lados, cuánto se separan, altura, tramos)
+CADENAS = {"Melena": ("Spine2", 8, 0.90, 0.010, 1.47, 5), "Coleta": ("Head", 7, 0.86, 0.018, 1.665, 8)}
 
 
 def dir_(az, el):
@@ -34,39 +34,44 @@ def lerp(a, b, t):
     return a + (b - a) * t
 
 
-def cadenas(rig, espalda):
-    """Crea los huesos de la melena, colgados del pecho. Devuelve por capa los centros, de -1 a 1."""
+def cadenas(rig, m):
+    """Crea los huesos de la melena. Devuelve por capa sus cadenas: (sitio de -1 a 1, (capa, número))."""
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode="EDIT")
     huesos, centros = rig.data.edit_bones, []
-    numero = 0
-    for cuantas, hasta, fuera in CADENAS:
+    for nombre, (cuelga, cuantas, hasta, fuera, alto, tramos) in CADENAS.items():
         capa = []
         for k in range(cuantas):
             q = hasta * (2 * k / (cuantas - 1) - 1)
+            # Por la cabeza, pegada al cráneo; desde la nuca, por la espalda.
+            craneo = sorted((p.z, p.x, p.y) for p in (CENTRO + d * (m.radio(d) + fuera * 0.5) for d in (dir_(180 - 62 * q, el) for el in range(-20, 71, 3))))
+            alturas, xs, ys = zip(*craneo)
             puntos = []
-            for i in range(TRAMOS + 1):
-                z = lerp(ALTO_CADENA, LARGO, i / TRAMOS)
-                x = 0.085 * q * lerp(1, 0.90, i / TRAMOS)
-                puntos.append(Vector((x, max(espalda(x, z), 0.045 if z > 1.42 else -1) + fuera, z)))
-            padre = huesos[v.H + "Spine2"]
-            for i in range(TRAMOS):
-                b = huesos.new(f"{v.H}Melena{numero}_{i}")
+            for i in range(tramos + 1):
+                z = lerp(alto, LARGO, i / tramos)
+                baja = v.suave(1.56, 1.42, z)
+                x = lerp(float(np.interp(z, alturas, xs)), 0.085 * q * lerp(1, 0.90, v.suave(1.47, LARGO, z)), baja)
+                espalda = max(m.espalda(x, z), 0.045 if z > 1.42 else -1) + fuera
+                puntos.append(Vector((x, lerp(float(np.interp(z, alturas, ys)), espalda, baja), z)))
+            padre = huesos[v.H + cuelga]
+            for i in range(tramos):
+                b = huesos.new(f"{v.H}{nombre}{k}_{i}")
                 b.head, b.tail, b.parent, b.use_deform = puntos[i], puntos[i + 1], padre, True
                 padre = b
-            capa.append((q, numero))
-            numero += 1
+            capa.append((q, (nombre, k)))
         centros.append(capa)
     bpy.ops.object.mode_set(mode="OBJECT")
     return centros
 
 
-def pesos_cadena(numero, z):
+def pesos_cadena(cual, z):
     """Reparto de un punto a la altura `z` entre la cabeza y los dos huesos más cercanos de su cadena."""
-    cabeza = v.suave(1.41, 1.51, z)
-    t = min(max((ALTO_CADENA - z) / (ALTO_CADENA - LARGO) * TRAMOS - 0.5, 0), TRAMOS - 1)
-    i = min(int(t), TRAMOS - 2)
-    return {"Head": cabeza, f"Melena{numero}_{i}": (1 - cabeza) * (1 - t + i), f"Melena{numero}_{i + 1}": (1 - cabeza) * (t - i)}
+    nombre, numero = cual
+    alto, tramos = CADENAS[nombre][4:]
+    cabeza = v.suave(alto - 0.06, alto + 0.04, z) if nombre == "Melena" else v.suave(alto - 0.10, alto, z)
+    t = min(max((alto - z) / (alto - LARGO) * tramos - 0.5, 0), tramos - 1)
+    i = min(int(t), tramos - 2)
+    return {"Head": cabeza, f"{nombre}{numero}_{i}": (1 - cabeza) * (1 - t + i), f"{nombre}{numero}_{i + 1}": (1 - cabeza) * (t - i)}
 
 
 class Melena:
@@ -80,7 +85,7 @@ class Melena:
         self.casco = v.arbol(bpy.data.objects["pelo-casco"])
         junta = bmesh.new()
         for o in bpy.data.objects:
-            if o.type == "MESH" and o.name.startswith("tunica"):
+            if o.type == "MESH" and o.name.startswith(("tunica", "cuello")):
                 junta.from_mesh(o.data)
         self.ropa = BVHTree.FromBMesh(junta)
         junta.free()
@@ -119,7 +124,7 @@ class Melena:
             z = lerp(p.z, z_fin, t)
             x = lerp(p.x, x_fin, v.suave(0, 0.75, t)) + onda * math.sin(6.5 * t + fase) * v.suave(0.2, 0.8, t)
             y = lerp(p.y, self.espalda(x, min(z, 1.40)) + fuera, v.suave(1.56, 1.36, z)) if z > 1.36 else self.espalda(x, z) + fuera
-            if z < 1.46:
+            if z < 1.50:  # Por encima también del cuello del vestido.
                 y = max(y, self.espalda(x, z) + fuera)
             hilo.append(Vector((x, y + 0.35 * onda * math.cos(5 * t + fase), z)))
         return hilo
@@ -295,7 +300,7 @@ def espalda(m, centros, azar):
                 return v.curva(linea[::2] + [linea[-1]], 20)[0]
 
             # Cada mechón va entero con una cadena: al moverse se separa de sus vecinos.
-            m.cadena = min(centros[1 if capa == 2 else 0], key=lambda c: abs(c[0] - q0))[1]
+            m.cadena = min(centros[1 if capa else 0], key=lambda c: abs(c[0] - q0))[1]
             m.mechon(hace, azar, tiras, 0.0045 * grande, 0.013 * grande, math.exp(azar.normal(0, 0.24)) * (0.84 + 0.08 * capa), brillo, tipos=(4, 5, 5), raiz=0.2, punta=0.35)
 
 
@@ -460,7 +465,7 @@ def peinar(cuerpo, rig, nacimiento):
     corona(m, azar)
     lados(m, rig, azar)
     m.alas = True
-    centros = cadenas(rig, m.espalda)
+    centros = cadenas(rig, m)
     fondo(m, centros, rig)
     espalda(m, centros, azar)
     m.cadena = None

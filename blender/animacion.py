@@ -21,7 +21,7 @@ def girar(rig, hueso, *giros):
 
 # Brazos sueltos a los lados, algo separados y con el codo blando; el pulgar delante y los dedos relajados.
 MANOS_SUELTAS = {
-    s: ((k * 0.255, -0.200, 0.960), Vector((k * 0.45, 1, 0)).normalized(), 0.30)
+    s: ((k * 0.250, -0.125, 0.912), Vector((k * 0.45, 1, 0)).normalized(), 0.30)
     for s, k in (("Left", 1), ("Right", -1))
 }
 
@@ -140,35 +140,39 @@ def accion(rig, nombre, segundos, pose_en, postura):
     return act
 
 
-def paso(rig, zancada, rodilla, bote, inclinacion, giro, postura, braceo, codo):
+def paso(rig, zancada, rodilla, bote, inclinacion, giro, postura, braceo, codo, cadera):
     """Ciclo de dos pasos. Delante es -Y: un giro positivo en X echa la pierna atrás.
 
-    `braceo` es lo que se balancea cada brazo, al revés que su pierna, y `codo` lo que se dobla al ir delante."""
+    `braceo` es lo que se balancea cada brazo, al revés que su pierna, `codo` lo que se dobla al ir
+    delante y `cadera` lo que cae la cadera del lado de la pierna que va por el aire. Cada parte
+    llega un poco después que aquella de la que cuelga: a la vez, parecería una máquina."""
 
-    def mece(hueso, grados):
-        return girar(rig, hueso, (X, grados)) @ postura[hueso]
+    def mece(hueso, *giros):
+        return girar(rig, hueso, *giros) @ postura.get(hueso, Quaternion())
 
     def pose_en(a):
         sen, cos = math.sin(a), math.cos(a)
+        tarde = lambda cuanto: math.sin(a - cuanto)
         g = {
-            "Hips": girar(rig, "Hips", (X, inclinacion * 0.4), (Z, giro * sen), (Y, 1.5 * cos)),
-            "Spine": girar(rig, "Spine", (X, inclinacion * 0.3), (Z, -giro * 0.7 * sen)),
-            "Spine1": girar(rig, "Spine1", (X, inclinacion * 0.3), (Z, -giro * 0.7 * sen), (Y, -1.2 * cos)),
-            "Spine2": girar(rig, "Spine2", (X, 0.8 * math.cos(2 * a))),
-            "Neck": girar(rig, "Neck", (X, -inclinacion * 0.4)),
-            "Head": girar(rig, "Head", (X, -inclinacion * 0.5 - 0.6 * math.cos(2 * a)), (Z, giro * 0.4 * sen)),
+            "Hips": girar(rig, "Hips", (X, inclinacion * 0.4), (Z, giro * sen), (Y, cadera * math.cos(a - 0.15))),
+            "Spine": girar(rig, "Spine", (X, inclinacion * 0.3), (Z, -giro * 0.6 * tarde(0.1)), (Y, -cadera * 0.6 * math.cos(a - 0.25))),
+            "Spine1": girar(rig, "Spine1", (X, inclinacion * 0.3 - 1), (Z, -giro * 0.7 * tarde(0.25)), (Y, -cadera * 0.7 * math.cos(a - 0.4))),
+            "Spine2": girar(rig, "Spine2", (X, 0.9 * math.cos(2 * a - 0.5)), (Z, -giro * 0.4 * tarde(0.4))),
+            "Neck": girar(rig, "Neck", (X, -inclinacion * 0.4 + 1), (Z, giro * 0.3 * tarde(0.5)), (Y, cadera * 0.25 * math.cos(a - 0.5))),
+            "Head": girar(rig, "Head", (X, -inclinacion * 0.5 + 1 - 0.8 * math.cos(2 * a - 0.7)), (Z, giro * 0.45 * tarde(0.6)), (Y, 1.2 + cadera * 0.2 * math.cos(a - 0.7))),
         }
         for s, lado in ((1, "Left"), (-1, "Right")):
             fase = s * sen
-            # El brazo va un poco retrasado respecto a la pierna, como un péndulo.
-            brazo = s * math.sin(a - 0.25)
-            g[f"{lado}Arm"] = mece(f"{lado}Arm", braceo * brazo)
-            g[f"{lado}ForeArm"] = mece(f"{lado}ForeArm", -codo * (0.5 - 0.5 * math.sin(a - 0.55) * s))
+            suyo = 1.0 if s > 0 else 0.82  # Nadie balancea igual los dos brazos.
+            g[f"{lado}Shoulder"] = mece(f"{lado}Shoulder", (Z, -giro * 0.35 * tarde(0.3)), (Y, s * 0.8 * math.cos(2 * a - 0.6)))
+            g[f"{lado}Arm"] = mece(f"{lado}Arm", (X, braceo * suyo * s * tarde(0.35) - 1), (Y, s * (4 + 1.5 * math.cos(2 * a - 0.4))))
+            g[f"{lado}ForeArm"] = mece(f"{lado}ForeArm", (X, -codo * suyo * (0.5 - 0.5 * s * tarde(0.75))))
+            g[f"{lado}Hand"] = mece(f"{lado}Hand", (X, 0.45 * braceo * s * tarde(1.25)))
             adelanta = max(0.0, s * cos)
-            g[f"{lado}UpLeg"] = girar(rig, f"{lado}UpLeg", (Y, s * JUNTA), (X, -zancada * fase - rodilla * 0.35 * adelanta))
+            g[f"{lado}UpLeg"] = girar(rig, f"{lado}UpLeg", (Y, s * JUNTA - cadera * math.cos(a - 0.15)), (X, -zancada * fase - rodilla * 0.35 * adelanta))
             g[f"{lado}Leg"] = girar(rig, f"{lado}Leg", (X, 5 + rodilla * adelanta))
             g[f"{lado}Foot"] = girar(rig, f"{lado}Foot", (Y, -s * JUNTA), (X, 8 * -fase))
-        return g, Vector((0.010 * cos, 0, -bote + bote * math.cos(2 * a + math.pi)))
+        return g, Vector((0.016 * cos, 0, -bote + bote * math.cos(2 * a + math.pi)))
 
     return pose_en
 
@@ -191,12 +195,49 @@ def quieta(rig, junta=0.0):
     return pose_en
 
 
+def en_descanso(rig, postura):
+    """De pie y a gusto: el peso en la pierna derecha, la otra suelta, los hombros caídos y la mirada viva."""
+
+    def pose_en(a):
+        # Varios ritmos a la vez, para que no se note que se repite: dos respiraciones y media vuelta de peso.
+        aire, peso, mira = math.sin(3 * a), math.sin(a + 0.4), math.sin(a - 0.8) + 0.4 * math.sin(2 * a + 1.1)
+        cae = 5.0 + 0.8 * peso  # Lo que cae la cadera del lado de la pierna suelta.
+        mece = lambda hueso, *giros: girar(rig, hueso, *giros) @ postura.get(hueso, Quaternion())
+        return {
+            "Hips": girar(rig, "Hips", (Y, cae), (Z, -4)),
+            "Spine": girar(rig, "Spine", (Y, -0.75 * cae), (X, -1.0), (Z, 1.5)),
+            "Spine1": girar(rig, "Spine1", (Y, -0.65 * cae), (X, -0.6 - 0.7 * aire), (Z, 2)),
+            "Spine2": girar(rig, "Spine2", (Y, -0.2 * cae), (X, 0.6 - 0.8 * aire), (Z, 0.5 * peso)),
+            "Neck": girar(rig, "Neck", (X, 1.5 + 0.7 * aire), (Y, 1.8), (Z, 2.0 + 1.2 * mira)),
+            "Head": girar(rig, "Head", (X, 1.6 + 0.5 * math.sin(2 * a)), (Y, 3.2 + 0.5 * peso), (Z, 4.0 + 2.6 * mira)),
+            "LeftShoulder": mece("LeftShoulder", (Y, 3.0 - 0.8 * aire)),
+            "RightShoulder": mece("RightShoulder", (Y, -2.0 + 0.8 * aire)),
+            "LeftArm": mece("LeftArm", (X, 5 + 0.8 * peso), (Y, 6)),
+            "RightArm": mece("RightArm", (X, 3 + 0.8 * peso), (Y, -5)),
+            "LeftForeArm": mece("LeftForeArm", (X, 3 + 0.8 * aire)),
+            "RightForeArm": mece("RightForeArm", (X, -38 + 1.6 * math.sin(a - 0.3)), (Z, 26)),
+            "LeftHand": mece("LeftHand", (X, 2 + 1.0 * aire)),
+            "RightHand": mece("RightHand", (X, 16 + 1.8 * math.sin(a - 1.0)), (Z, 6)),
+            # La derecha, recta bajo el cuerpo; la izquierda, algo adelantada y con la rodilla floja.
+            "RightUpLeg": girar(rig, "RightUpLeg", (Y, -JUNTA - cae + 1.4)),
+            "RightLeg": Quaternion(),
+            "RightFoot": girar(rig, "RightFoot", (Y, JUNTA - 1.4)),
+            "LeftUpLeg": girar(rig, "LeftUpLeg", (Y, JUNTA - cae + 0.5), (X, -13), (Z, 7)),
+            "LeftLeg": girar(rig, "LeftLeg", (X, 19)),
+            "LeftFoot": girar(rig, "LeftFoot", (Y, -JUNTA), (X, -6)),
+        }, Vector((-0.020 - 0.004 * peso, 0, -0.003))
+
+    return pose_en
+
+
 def animar(rig):
     bpy.context.scene.render.fps = FPS
     postura = recoger_manos(rig, junta=0.7, relajada=True)
     acciones = [
-        accion(rig, "Andar", 1.07, paso(rig, 17, 26, 0.010, 2, 4, postura, 11, 9), postura),
-        accion(rig, "Correr", 0.73, paso(rig, 27, 48, 0.020, 11, 6, postura, 17, 34), postura),
-        accion(rig, "Reposo", 5.0, quieta(rig, JUNTA), postura),
+        accion(rig, "Andar", 1.07, paso(rig, 17, 26, 0.010, 1.5, 5, postura, 14, 12, 2.6), postura),
+        accion(rig, "Correr", 0.73, paso(rig, 27, 48, 0.020, 10, 6, postura, 21, 36, 2.6), postura),
+        accion(rig, "Reposo", 12.0, en_descanso(rig, postura), postura),
+        # Derecha y simétrica: con ella se cose la ropa, y el juego la mira una vez para saber cómo cuelga.
+        accion(rig, "Vestirse", 0.2, quieta(rig, JUNTA), postura),
     ]
     return {a.name: a for a in acciones}
