@@ -1,0 +1,100 @@
+import * as THREE from 'three/webgpu';
+import {
+  BRDF_GGX,
+  BRDF_Lambert,
+  bitangentViewFrame,
+  diffuseColor,
+  float,
+  mix,
+  normalView,
+  normalViewGeometry,
+  positionViewDirection,
+  smoothstep,
+  vec3,
+} from 'three/tsl';
+
+type Vec3 = THREE.Node<'vec3'>;
+type Suma = Vec3 & { addAssign(valor: Vec3): void };
+
+/** Los datos de una luz con sus tipos de verdad: Three.js los declara como nodos sin tipo. */
+function leer(entrada: THREE.LightingModelDirectInput) {
+  return {
+    direccion: entrada.lightDirection as Vec3,
+    luz: entrada.lightColor as Vec3,
+    difusa: entrada.reflectedLight.directDiffuse as Suma,
+    reflejo: entrada.reflectedLight.directSpecular as Suma,
+  };
+}
+
+const lambert = (color: Vec3) => BRDF_Lambert({ diffuseColor: color }) as unknown as Vec3;
+
+/** Cuánto se cuela la luz bajo la piel en rojo, verde y azul: el rojo llega más lejos. */
+const PIEL_ALCANCE = vec3(0.52, 0.18, 0.09);
+/** Brillo fino de la grasa de la piel, encima del suyo. */
+const PIEL_GRASA = 0.38;
+const PIEL_GRASA_RUGOSIDAD = 0.34;
+
+class LuzPiel extends THREE.PhysicalLightingModel {
+  override direct(entrada: THREE.LightingModelDirectInput, builder: THREE.NodeBuilder) {
+    super.direct(entrada, builder);
+    const { direccion, luz, difusa, reflejo } = leer(entrada);
+    // La luz que entra y sale por otro sitio no distingue poros: se usa el relieve suavizado.
+    const suave = mix(normalView, normalViewGeometry, 0.6).normalize() as Vec3;
+    const cara = suave.dot(direccion);
+    const llega = vec3(cara).add(PIEL_ALCANCE).div(PIEL_ALCANCE.add(1)).clamp();
+    const dispersa = llega.pow(1.5).sub(vec3(cara.clamp())).max(0);
+    difusa.addAssign(dispersa.mul(luz).mul(lambert(diffuseColor.rgb)));
+    const grasa: Vec3 = BRDF_GGX({ lightDirection: direccion, f0: vec3(0.028), f90: float(1), roughness: float(PIEL_GRASA_RUGOSIDAD) }) as unknown as Vec3;
+    reflejo.addAssign(normalView.dot(direccion).clamp().mul(luz).mul(grasa).mul(PIEL_GRASA));
+  }
+}
+
+/** Fuerza de los dos reflejos del pelo: el de fuera, blanco, y el que lo atraviesa, de su color. */
+const PELO_FUERA = 0.03;
+const PELO_DENTRO = 0.42;
+
+class LuzPelo extends THREE.PhysicalLightingModel {
+  override direct(entrada: THREE.LightingModelDirectInput) {
+    const { direccion, luz, difusa, reflejo } = leer(entrada);
+    // El pelo es un cilindro: refleja la luz en una banda atravesada a la hebra, no en una mancha.
+    const hebra = bitangentViewFrame as unknown as Vec3;
+    const color = diffuseColor.rgb;
+    const medio = direccion.add(positionViewDirection).normalize();
+    const banda = (corre: THREE.Node<'float'>, cierra: number) => {
+      const eje = hebra.add(normalView.mul(corre)).normalize();
+      const alinea = eje.dot(medio);
+      return alinea.mul(alinea).oneMinus().max(0).sqrt().pow(cierra).mul(smoothstep(-1, 0, alinea));
+    };
+    // Cada hebra desvía un poco la banda: así se rompe en hilos.
+    const suelta = color.g.mul(2.2).fract().sub(0.5).mul(0.16);
+    const cara = normalView.dot(direccion);
+    const envuelve = cara.mul(0.7).add(0.3).clamp();
+    difusa.addAssign(envuelve.mul(luz).mul(lambert(color)).mul(0.85));
+    const brillo = vec3(banda(suelta.add(0.08), 110))
+      .mul(PELO_FUERA)
+      .add(color.mul(banda(suelta.sub(0.12), 22)).mul(PELO_DENTRO));
+    reflejo.addAssign(brillo.mul(smoothstep(-0.1, 0.5, cara)).mul(luz));
+  }
+}
+
+/** Piel: la luz se cuela un poco por debajo y sale rojiza donde empieza la sombra. */
+export class MaterialPiel extends THREE.MeshStandardNodeMaterial {
+  static override get type() {
+    return 'MaterialPiel';
+  }
+
+  override setupLightingModel() {
+    return new LuzPiel();
+  }
+}
+
+/** Pelo con reflejos alargados. La textura tiene que correr de la raíz a la punta. */
+export class MaterialPelo extends THREE.MeshStandardNodeMaterial {
+  static override get type() {
+    return 'MaterialPelo';
+  }
+
+  override setupLightingModel() {
+    return new LuzPelo();
+  }
+}

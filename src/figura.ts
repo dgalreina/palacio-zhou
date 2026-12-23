@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { faceDirection, normalMap, texture, uv, vec2, vec3 } from 'three/tsl';
+import { con } from './acabado';
 import type { Ambiente } from './luz';
+import { MaterialPelo, MaterialPiel } from './vivo';
 
 const DISTANCIA_PUNTAS = 5;
 /** Más lejos basta el pelo liso que hay debajo de los mechones. */
@@ -56,7 +58,7 @@ function tejer(material: THREE.MeshStandardMaterial) {
  * manchas de otro tono: su luz es la de la melena, vuelta hacia la cámara.
  */
 function peinar(material: THREE.MeshStandardMaterial) {
-  const pelo = new THREE.MeshStandardNodeMaterial();
+  const pelo = con('pelo') ? new MaterialPelo() : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(pelo, material);
   pelo.name = material.name;
   const normal = normalMap(texture(material.normalMap!), vec2(material.normalScale.x, material.normalScale.y)).mul(faceDirection);
@@ -67,9 +69,16 @@ function peinar(material: THREE.MeshStandardMaterial) {
 /** El mismo material, pero en su versión programable, que admite la luz del sitio. */
 function programable(material: THREE.MeshStandardMaterial) {
   if (material instanceof THREE.MeshStandardNodeMaterial) return material;
-  const nuevo = new THREE.MeshStandardNodeMaterial();
+  const nuevo =
+    /body$/.test(material.name) && con('piel')
+      ? new MaterialPiel()
+      : /^pelo/.test(material.name) && con('pelo')
+        ? new MaterialPelo()
+        : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(nuevo, material);
   nuevo.name = material.name;
+  // La piel de la protagonista es la de serie, tan clara que al sol se quema.
+  if (nuevo instanceof MaterialPiel && !material.normalMap) nuevo.color.setRGB(0.72, 0.62, 0.58);
   return nuevo;
 }
 

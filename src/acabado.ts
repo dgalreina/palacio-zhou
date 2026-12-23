@@ -4,9 +4,9 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 
-/** Solo en desarrollo: `?sin=contacto,brillo` quita pasos para comparar y medir. */
+/** Solo en desarrollo: `?sin=contacto,brillo,piel` quita pasos para comparar y medir. */
 const quitados = import.meta.env.DEV ? (new URLSearchParams(location.search).get('sin') ?? '').split(',') : [];
-const con = (paso: string) => !quitados.includes(paso);
+export const con = (paso: string) => !quitados.includes(paso);
 
 /** Lo que se hace sobre la imagen: sombras de contacto, resplandor y viñeta. */
 export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene, camara: THREE.PerspectiveCamera) {
