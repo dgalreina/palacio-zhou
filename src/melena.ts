@@ -35,7 +35,7 @@ export const PELO: readonly Caida[] = [
   // La de encima sale de debajo del lazo: arriba apenas cede y se va soltando hacia las puntas.
   { huesos: /Coleta(\d+)_(\d+)$/, firme: [520, 34], freno: 5.5, dobla: [0.05, 0.6], aplomo: 0.85, espalda: true },
 ];
-const MANGA = { firme: [130, 48], freno: 11, dobla: [0.3, 0.5], aplomo: 0.8, espalda: false } as const;
+const MANGA = { firme: [130, 48], freno: 11, dobla: [0.2, 0.4], aplomo: 0.8, espalda: false } as const;
 export const MANGAS: readonly Caida[] = [
   { huesos: /MangaLeft(\d+)_(\d+)$/, ...MANGA },
   { huesos: /MangaRight(\d+)_(\d+)$/, ...MANGA },

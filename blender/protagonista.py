@@ -334,7 +334,7 @@ def main():
         if o.type == "MESH" and "mechon" not in o.data.color_attributes and o != cuerpo:
             capa = o.data.color_attributes.new("mechon", "FLOAT_COLOR", "POINT")
             capa.data.foreach_set("color", np.ones(len(o.data.vertices) * 4, np.float32))
-    juntar("vestuario", ("tunica", "falda", "gasa", "medallon", "forro", "cuello", "faja", "joya", "zapato", "pelo", "horquilla"))
+    juntar("vestuario", ("tunica", "falda", "gasa", "medallon", "forro", "cuello", "pintada", "faja", "joya", "zapato", "pelo", "horquilla"))
     acciones = animacion.animar(rig)
     altura = max(v.co.z for v in cuerpo.data.vertices)
     print(f"ALTURA {altura:.3f} m")

@@ -508,7 +508,7 @@ def recortar_cuerpo(cuerpo, rig):
             return True
         if p.z > 1.29 and q.x < 0.075 and p.y < -0.04:
             return True
-        return q.x > 0.25 and (q - codo).dot(eje) / eje.length_squared > 0.45
+        return q.x > 0.25 and (q - codo).dot(eje) / eje.length_squared > 0.56  # Con más, atraviesa la manga al girar corriendo; con menos, se ve el corte por el puño.
 
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if not visible(f.calc_center_median())], context="FACES")
     for f in bm.faces:

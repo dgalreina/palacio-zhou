@@ -18,6 +18,7 @@ CORAL = np.array((0.455, 0.105, 0.072))
 HONDO = (0.88, 0.50, 0.38)
 CREMA = np.array((0.64, 0.565, 0.44))
 LILA = np.array((0.53, 0.455, 0.48))
+BLANCO = np.array((0.76, 0.715, 0.70))
 ORO = np.array((0.60, 0.44, 0.155))
 ORO_HONDO = np.array((0.30, 0.195, 0.055))
 
@@ -103,7 +104,7 @@ def brocado(ancho=1024, alto=1024):
         s = 1 if k % 2 else -1
         for j in range(3):
             oro.hilo(espiral(c + s * (j - 1) * 82, alto * (k + 0.25 + 0.22 * j) / 4, 40 - 7 * j, j + k, 1.4, s), lambda t: 6 - 2 * t)
-    # Cuello: media tira bordada en oro y media de raso lila.
+    # Cuello: media tira bordada en oro y media de raso liso.
     a, b = (ancho * q for q in FRANJAS["cuello"])
     for x, w in ((a + 6, 5), (a + 88, 4)):
         recta(x, w)
@@ -116,7 +117,8 @@ def brocado(ancho=1024, alto=1024):
     sarga = 0.5 + 0.5 * np.cos(2 * np.pi * (xx + yy) / 4)
     en = lambda franja: (u >= FRANJAS[franja][0]) & (u < FRANJAS[franja][1])
     d = damasco(1024)[: alto, : ancho]
-    fondo = np.where((en("forro") | (en("cuello") & (xx > a + 92)))[..., None], LILA, CREMA)
+    fondo = np.where(en("forro")[..., None], LILA, CREMA)
+    fondo = np.where((en("cuello") | en("ribete"))[..., None], BLANCO, fondo)
     fondo = np.where((en("puno") & (xx > 340))[..., None], LILA * 1.08, fondo)
     # Manchas de la faja: donde el fondo mismo es de oro mate.
     q, p = 2 * np.pi * yy / alto, 2 * np.pi * (u - FRANJAS["faja"][0]) / 0.28

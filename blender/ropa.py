@@ -21,11 +21,11 @@ X = Vector((1, 0, 0))
 PUNO = 0.598  # Del centro a la boca de la manga.
 COSTADO = 0.165  # Hasta aquí el paño baja a la cintura; más allá es manga.
 CINTURA = 1.060
-# Cuánto cuelga el paño bajo el brazo según la distancia al centro: arranca casi en la cintura,
-# hace bolsa a media manga y se recoge en el puño.
-CUELGA = ((0.165, 0.345), (0.22, 0.355), (0.30, 0.405), (0.38, 0.470), (0.44, 0.505), (0.472, 0.485), (0.490, 0.400), (0.502, 0.290), (0.510, 0.250), (0.598, 0.235))
+# Cuánto cuelga el paño bajo el brazo según la distancia al centro. Casi igual de la cintura al
+# puño: si a media manga cuelga más que en el puño, con el brazo bajado cae en una bolsa.
+CUELGA = ((0.165, 0.345), (0.24, 0.335), (0.32, 0.330), (0.40, 0.335), (0.45, 0.340), (0.598, 0.340))
 PASO = 0.0115
-SESGO, DOBLEZ, DOBLEZ_PUNO = 15, 8.0, 120
+SESGO, DOBLEZ, DOBLEZ_PUNO = 15, 2.5, 70
 
 
 def pose_en_cruz(rig, postura):
@@ -608,52 +608,167 @@ def adornos_manga(rig, busca, mats):
     return piezas
 
 
-def cuello(rig, arbol, mats):
-    """Dos solapas cruzadas, la izquierda por encima, con su vuelta de seda por fuera."""
-    piezas, filas, columnas = [], 72, 9
+# Por dónde va el centro del filo blanco de la túnica, del cogote a la faja (lado izquierdo, el de encima).
+FILO = ((0, 0.050, 1.448), (0.047, 0.036, 1.452), (0.067, -0.011, 1.443), (0.056, -0.058, 1.402), (0.031, -0.090, 1.352),
+        (0, -0.115, 1.300), (-0.048, -0.130, 1.222), (-0.098, -0.120, 1.128), (-0.112, -0.115, 1.085))
+ANCHO_FILO = 0.030
 
-    def frente(p):
-        """La tela que haya delante de ese punto, vista de frente."""
-        y = [q.y for q in (arbol.ray_cast(Vector((p.x + dx, -0.6, p.z + dz)), Vector((0, 1, 0)))[0] for dx, dz in ((0, 0), (0.007, 0), (-0.007, 0), (0, 0.007), (0, -0.007))) if q and q.y < 0]
-        return min(y) if y else p.y
 
-    def guia(s):
-        puntos = [Vector(p) for p in (
-            (0, 0.043, 1.458), (0.044 * s, 0.028, 1.459), (0.062 * s, -0.013, 1.452), (0.052 * s, -0.066, 1.412),
-            (0.022 * s, -0.100, 1.352), (-0.018 * s, -0.125, 1.285), (-0.058 * s, -0.135, 1.205), (-0.090 * s, -0.125, 1.100))]
-        return puntos if s > 0 else [*puntos[:5], Vector((0.006, -0.115, 1.306))]  # La otra acaba debajo.
+def como_la_tunica(paño, sitio):
+    """Los pesos de la tela roja que haya debajo: lo que va cosido a ella se mueve con ella."""
+    cerca = KDTree(len(sitio))
+    for i, w in enumerate(paño.data.vertices):
+        cerca.insert(w.co, i)
+    cerca.balance()
 
-    for nombre, s, fuera, alza, ancho, mat, franja in (
-        ("vuelta-R", -1, 0.034, 0.0035, 0.044, "seda", None), ("raso-R", -1, 0, 0.0065, 0.046, "brocado", "cuello"),
-        ("vuelta-L", 1, 0.034, 0.0095, 0.044, "seda", None), ("raso-L", 1, 0, 0.0125, 0.046, "brocado", "cuello"),
-    ):
-        eje, largo = v.curva(guia(s), filas)
-        tira = []
+    def pesos(p):
+        reparto = {}
+        for _, i, d in cerca.find_n(p, 4):
+            for h, x in pesos_tunica(*sitio[i][:2]).items():
+                reparto[h] = reparto.get(h, 0) + x / (d + 0.002)
+        return reparto
+
+    return pesos
+
+
+def cuello(rig, maniqui, paño, radio, mats, cosido):
+    """Cuello cruzado de hanfu, siempre el lado izquierdo por encima. Pegada a la piel, la túnica blanca de
+    debajo; sobre ella, el filo blanco de la túnica roja, que baja en diagonal y se mete por dentro de la faja."""
+    piezas, columnas = [], 9
+    dentro = ((0, 0.046, 1.464), (0.045, 0.032, 1.464), (0.063, -0.013, 1.452), (0.050, -0.057, 1.423),
+              (0.020, -0.080, 1.386), (-0.014, -0.095, 1.346), (-0.044, -0.105, 1.312))
+    raya = [(x - 0.022, y, z + 0.013) for x, y, z in FILO[5:]]
+    otra = ((0.004, -0.115, 1.292), (0.032, -0.13, 1.222), (0.062, -0.125, 1.128), (0.072, -0.12, 1.085))
+    tiras = (  # Nombre, lado, camino, ancho, lo que se alza, tela y sobre qué va.
+        ("cuello-blanco-R", -1, dentro[:-1], 0.070, 0.0020, "cuello", False), ("cuello-blanco-L", 1, dentro, 0.070, 0.0020, "cuello", False),
+        # Dibujadas en la seda roja: apenas se levantan de ella.
+        ("pintada-R", 1, raya, 0.021, 0.0018, None, True), ("pintada-L", 1, otra, 0.022, 0.0018, None, True),
+        ("cuello-filo-R", -1, (*FILO[:5], (0.003, -0.115, 1.304)), ANCHO_FILO, 0.0022, "ribete", True), ("cuello-filo-L", 1, FILO, ANCHO_FILO, 0.0022, "ribete", True))
+    for nombre, s, camino, ancho, alza, franja, encima in tiras:
+        debajo = de_objetos(maniqui, *([paño] if encima else []), *piezas)
+        filas = 28 if nombre.startswith("pintada") else 72
+        eje, largo = v.curva([Vector((x * s, y, z)) for x, y, z in camino], filas)
+        tira, normales = [], []
         for i, p in enumerate(eje):
             t = (eje[min(i + 1, filas - 1)] - eje[max(i - 1, 0)]).normalized()
-            pecho = v.suave(1.45, 1.395, p.z)
-            # Arriba rodea el cuello de pie; en el pecho se tumba y mira al frente.
-            n = (Vector((p.x, p.y + 0.012, 0)).normalized() * (1 - pecho) + Vector((0.25 * p.x / 0.06, -1, 0.15)).normalized() * pecho).normalized()
+            pecho = v.suave(1.43, 1.37, p.z)
+            # Alrededor del cuello mira hacia fuera (y arriba, sobre el hombro); en el pecho, al frente.
+            n = (Vector((p.x, p.y + 0.012, 0)).normalized() + Vector((0, 0, 0.9 if encima else 0.15))).normalized()
+            n = (n * (1 - pecho) + Vector(((2.5 if franja else 6) * p.x, -1, 0.15)).normalized() * pecho).normalized()
             cruz = t.cross(n).normalized() * -s  # Hacia fuera.
             fila = []
             for k in range(columnas):
-                u = k / (columnas - 1) - 0.5
-                q = p + cruz * (u * ancho + fuera)
-                q += n * (0.006 * (u + 0.5) + (0.004 if franja else 0)) * (1 - pecho)
-                if pecho > 0:
-                    q.y += (frente(q) - q.y) * pecho
-                fila.append(q)
+                q = p + cruz * ((k / (columnas - 1) - 0.5) * ancho)
+                choque = debajo.ray_cast(q + n * 0.055, -n, 0.12)[0]
+                fila.append(choque or q)
             tira.append(fila)
-        P = np.array([[tuple(q) for q in fila] for fila in tira])
-        for _ in range(6):  # Tiesa: no copia cada arruga de debajo.
+            normales.append(n)
+        P, N = np.array([[tuple(q) for q in fila] for fila in tira]), np.array([tuple(n) for n in normales])[:, None]
+        base = P.copy()
+        for _ in range(6 if franja else 1):  # Entretelada: no copia cada arruga de debajo.
             P[1:-1] = (P[:-2] + 2 * P[1:-1] + P[2:]) / 4
             P[:, 1:-1] = (P[:, :-2] + 2 * P[:, 1:-1] + P[:, 2:]) / 4
-        d = np.cross(np.gradient(P, axis=0), np.gradient(P, axis=1)) * s
-        P += d / np.linalg.norm(d, axis=2, keepdims=True) * (alza - 0.002 * np.abs(np.linspace(-1, 1, columnas)) ** 4)[None, :, None]
-        tile = sedas.BROCADO if franja else sedas.DAMASCO
-        uv = lambda i, j: (en_franja(franja, j / (columnas - 1)) if franja else j / (columnas - 1) * ancho / tile, i / filas * largo / tile)
-        piezas.append(puesta(f"cuello-{nombre}", rig, [[Vector(q) for q in fila] for fila in P], uv, False, mats[mat], pesos_talle))
+        P += N * np.maximum(((base - P) * N).sum(2, keepdims=True), 0)  # Pero tampoco se hunde en ella.
+        P += N * (alza - (0.0015 if franja else 0.0016) * np.abs(np.linspace(-1, 1, columnas)) ** 4)[None, :, None]
+        for q in P.reshape(-1, 3):  # Al llegar a la faja, por dentro.
+            r, suelta = math.hypot(q[0], q[1] - CENTRO_Y), max(q[2] - FAJA_ALTA + 0.008, 0)
+            tope = radio((math.atan2(q[0], CENTRO_Y - q[1]) / (2 * math.pi) % 1) * 96, min(max(q[2], FAJA_BAJA), FAJA_ALTA)) - 0.0015 + 1.1 * suelta
+            if q[2] < FAJA_ALTA + 0.09 and r > tope:
+                q[0], q[1] = q[0] * tope / r, CENTRO_Y + (q[1] - CENTRO_Y) * tope / r
+        # El derecho de la tela, hacia fuera.
+        vuelta = (np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0)) * N).sum() < 0
+        P = P[:, ::-1] if vuelta else P
+
+        def uv(i, j, franja=franja, ancho=ancho, largo=largo, filas=filas, vuelta=vuelta):
+            k = j / (columnas - 1)
+            k = 1 - k if vuelta else k
+            if not franja:
+                return k * ancho / sedas.DAMASCO, i / filas * largo / sedas.DAMASCO
+            blanca = franja == "cuello"  # La orilla lisa, junto a la piel; el bordado, por fuera.
+            return en_franja(franja, 1 - (0.28 + 0.72 * k if blanca else k)), i / filas * largo / sedas.BROCADO / (1.6 if blanca else 1)
+
+        piezas.append(puesta(nombre, rig, [[Vector(q) for q in fila] for fila in P], uv, False, mats["brocado" if franja else "seda"], cosido if encima else pesos_talle))
     return piezas
+
+
+def entallar(paño, maniqui, sitio, n=72, m=30):
+    """Ciñe la túnica al torso. Sigue su silueta alisada, y del pecho a la faja cae recta, sin marcar."""
+    arbol = de_objetos(maniqui)
+    zs = np.linspace(FAJA_ALTA, 1.42, m)
+    R = np.zeros((m, n))
+    for i, z in enumerate(zs):
+        for j in range(n):
+            d = Vector((math.sin(2 * math.pi * j / n), -math.cos(2 * math.pi * j / n), 0))
+            choque = arbol.ray_cast(Vector((0, CENTRO_Y, z)), d, 0.21)[0]
+            R[i, j] = (choque - Vector((0, CENTRO_Y, z))).length if choque else 0.17
+    for j in range(n):  # Tensa entre lo que más sale y la faja.
+        k = int(R[:, j].argmax())
+        R[: k + 1, j] = np.maximum(R[: k + 1, j], np.linspace(R[0, j], R[k, j], k + 1))
+    # Antes de alisar se ensancha con lo que sale alrededor: así nunca se hunde en el cuerpo.
+    R = np.max([np.roll(R, k, 1) for k in range(-4, 5)], axis=0)
+    R = np.max([R[np.clip(np.arange(m) + k, 0, m - 1)] for k in range(-2, 3)], axis=0)
+    for _ in range(14):
+        R = (np.roll(R, 1, 1) + 2 * R + np.roll(R, -1, 1)) / 4
+        R[1:-1] = (R[:-2] + 2 * R[1:-1] + R[2:]) / 4
+    for w, (x, _, _) in zip(paño.data.vertices, sitio):
+        p = w.co
+        manga = v.suave(0.185, 0.130, abs(x))
+        if manga == 0 or p.z < FAJA_ALTA or p.z > 1.42:
+            continue
+        r = math.hypot(p.x, p.y - CENTRO_Y)
+        a = math.atan2(p.x, CENTRO_Y - p.y) / (2 * math.pi) % 1 * n
+        i, j = min((p.z - FAJA_ALTA) / (1.42 - FAJA_ALTA) * (m - 1), m - 1.001), int(a) % n
+        fila = R[int(i)] * (1 - i % 1) + R[int(i) + 1] * (i % 1)
+        piel = fila[j] * (1 - a % 1) + fila[(j + 1) % n] * (a % 1) + 0.009
+        if r > piel:  # De la holgura queda un poco: son las arrugas.
+            k = 1 + ((piel + 0.22 * (r - piel)) / r - 1) * manga * v.suave(1.41, 1.34, p.z)
+            p.x, p.y = p.x * k, CENTRO_Y + (p.y - CENTRO_Y) * k
+    fuera_del_cuerpo(paño, arbol, sitio)
+
+
+def fuera_del_cuerpo(paño, arbol, sitio, hueco=0.0055):
+    """Lo que haya quedado dentro del cuerpo, o rozándolo, sale."""
+    for w, (x, _, _) in zip(paño.data.vertices, sitio):
+        if abs(x) > 0.22 or w.co.z < FAJA_ALTA:
+            continue
+        pie, normal, _, _ = arbol.find_nearest(w.co)
+        hondo = hueco - (w.co - pie).dot(normal)
+        if hondo > 0:
+            w.co += normal * hondo
+    paño.data.update()
+
+
+def asentar_escote(paño, maniqui):
+    """Alrededor del filo la túnica roja descansa en el cuerpo: si no, tendida de hombro a pecho, se ve el hueco."""
+    arbol = de_objetos(maniqui)
+    camino = [arbol.find_nearest(Vector((x * s, y, z)))[0] for s in (-1, 1) for x, y, z in v.curva([Vector(p) for p in FILO[:7]], 60)[0]]
+    puntos = [w.co.copy() for w in paño.data.vertices]
+    for w in paño.data.vertices:
+        if w.co.z < 1.24 or abs(w.co.x) > 0.17:
+            continue
+        pie, normal, _, _ = arbol.find_nearest(w.co)
+        cerca = min((pie - q).length for q in camino)
+        pega = v.suave(0.085, 0.022, cerca) * v.suave(1.26, 1.34, w.co.z)
+        puntos[w.index] = w.co.lerp(pie + normal * 0.005, pega)
+    for w, p in zip(paño.data.vertices, puntos):
+        w.co = p
+    paño.data.update()
+
+
+def abrir_escote(paño):
+    """La túnica roja acaba en su filo: lo que queda por dentro se quita para que se vea la blanca."""
+    xs, _, zs = np.array(FILO[2:6][::-1]).T
+    bm = bmesh.new()
+    bm.from_mesh(paño.data)
+    def dentro(p):
+        if p.y < -0.011:
+            return p.z > zs[0] and abs(p.x) < np.interp(p.z, zs, xs)
+        return p.z > 1.40 and abs(p.x) < np.interp(p.y, (-0.011, 0.036, 0.050), (0.066, 0.046, 0.006))
+
+    sobra = [c for c in bm.faces if dentro(c.calc_center_median())]
+    bmesh.ops.delete(bm, geom=sobra, context="FACES")
+    bm.to_mesh(paño.data)
+    bm.free()
 
 
 PERLA, GRANA, AZUL, DORADO = (0.80, 0.76, 0.70), (0.33, 0.012, 0.022), (0.06, 0.32, 0.38), (0.62, 0.42, 0.14)
@@ -702,7 +817,7 @@ def borla(nombre, rig, arriba, largo, grueso, mats, pesos, color=GRANA):
     return o
 
 
-def joyas(rig, arbol, en, mats, sigue):
+def joyas(rig, arbol, en, mats, sigue, cosido):
     """Collar de perlas con su broche, y el colgante de la faja con borla."""
     piezas = []
 
@@ -712,18 +827,19 @@ def joyas(rig, arbol, en, mats, sigue):
 
     sartas = []
     for s in (-1, 1):
-        eje, largo = v.curva([Vector((x * s, 0, z)) for x, z in ((0.074, 1.425), (0.060, 1.385), (0.034, 1.342), (0.008, 1.312))], 200)
-        n = int(largo / 0.0062)
+        eje, _ = v.curva([Vector((x * s, 0, z)) for x, z in ((0.071, 1.434), (0.061, 1.397), (0.035, 1.350), (0.008, 1.312))], 200)
+        eje = [delante(p.x, p.z, 0.0035) for p in eje]
+        medida = np.cumsum([0] + [(b - a).length for a, b in zip(eje, eje[1:])])
+        n = int(medida[-1] / 0.0062)
         for k in range(n):
-            p = eje[int(k / n * 199)]
-            sartas.append((delante(p.x, p.z, 0.0035), 0.0044 if k % 9 == 4 else 0.0030, GRANA if k % 9 == 4 else PERLA, 1))
+            sartas.append((eje[int(np.searchsorted(medida, k / n * medida[-1]))], 0.0044 if k % 9 == 4 else 0.0030, GRANA if k % 9 == 4 else PERLA, 1))
     broche = delante(0, 1.304, 0.005)
     sartas += [(broche + Vector((0.0125 * math.cos(a), 0, 0.0085 * math.sin(a))), 0.0062, DORADO, 0.8) for a in np.linspace(0, 2 * math.pi, 9)[:-1]]
     sartas.append((broche + Vector((0, -0.003, 0)), 0.0068, PERLA, 1))
     for x in (-0.009, 0, 0.009):
         for k in range(9):
             sartas.append((delante(x * (1 + 0.05 * k), 1.289 - 0.0068 * k - 0.004 * (x == 0), 0.004), 0.0030 if k < 5 else 0.0040, PERLA if k < 5 else GRANA, 1.0 if k < 5 else 1.5))
-    piezas.append(cuentas("joya-collar", rig, sartas, mats, pesos_talle))
+    piezas.append(cuentas("joya-collar", rig, sartas, mats, cosido))
 
     j = 96 - 6
     x = en(j, 1.02).x
@@ -851,7 +967,7 @@ def lazo(rig, arbol, en, mats, sigue):
 
 def sombrear(objetos, rayos=20, alcance=0.16):
     """Pinta en cada punto lo tapado que está por la ropa de alrededor y el tono de la seda."""
-    arbol = de_objetos(*[o for o in objetos if o.name != "gasa"])
+    arbol = de_objetos(*[o for o in objetos if o.name not in ("gasa", "joya-collar")])
     azar = np.random.default_rng(4)
     rumbos = azar.normal(size=(rayos, 3))
     rumbos /= np.linalg.norm(rumbos, axis=1)[:, None]
@@ -872,9 +988,9 @@ def sombrear(objetos, rayos=20, alcance=0.16):
                 libre += 1 if choque[0] is None else 0.75 * (choque[3] / alcance) ** 0.7
             luz = 0.30 + 0.70 * (libre / rayos) if o.name != "gasa" else 1.0
             tono = Vector((1, 1, 1))
-            if de_seda and w.index not in brocada:
+            if de_seda and w.index not in brocada and not o.name.startswith("pintada"):
                 en_manga = sum(g.weight for g in w.groups if g.group in velo)
-                tono = Vector(sedas.HONDO).lerp(tono, 0.45 if o.name.startswith("faja") else 0.85 * v.suave(0.3, 1.0, en_manga))
+                tono = Vector(sedas.HONDO).lerp(tono, 0.45 if o.name.startswith("faja") else 0.25 * v.suave(0.3, 1.0, en_manga))
             # En la seda roja la sombra se tiñe: el rojo rebota entre los pliegues.
             valores += [tono.x * luz ** 0.8, tono.y * luz ** 1.15, tono.z * luz ** 1.15, 1]
         capa.data.foreach_set("color", valores)
@@ -908,13 +1024,14 @@ def vestir(cuerpo, rig):
     radio = talle_de(maniqui)
     ceñir([paño, roja, gasa], radio, sitio)
     prendas = [paño, roja, gasa, *costuras(gasa, rig, mats), *adornos_manga(rig, busca, mats)]
-    prendas += cuello(rig, de_objetos(maniqui, paño), mats)
-    for w, (x, t, _) in zip(paño.data.vertices, sitio):  # El borde del escote, bien metido bajo las solapas.
-        mete = v.suave(0.092, 0.070, abs(x)) * v.suave(0.42, 0.30, abs(t))
-        w.co += (Vector((0, 0.004, -0.004)) - w.normal * 0.007) * mete
+    entallar(paño, maniqui, sitio)
+    asentar_escote(paño, maniqui)
+    cosido = como_la_tunica(paño, sitio)
+    prendas += cuello(rig, maniqui, paño, radio, mats, cosido)
+    abrir_escote(paño)
     ceñida, en = faja(rig, radio, mats)
     prendas += ceñida + lazo(rig, de_objetos(gasa), en, mats, pesos_de(gasa))
-    prendas += joyas(rig, de_objetos(*prendas), en, mats, pesos_de(gasa))
+    prendas += joyas(rig, de_objetos(*prendas), en, mats, pesos_de(gasa), cosido)
     sombrear(prendas)
     bpy.data.objects.remove(maniqui, do_unlink=True)
     guardar(prendas, rig)
