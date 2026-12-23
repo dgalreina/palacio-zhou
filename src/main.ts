@@ -1,14 +1,15 @@
 import * as THREE from 'three/webgpu';
+import { crearAcabado } from './acabado';
 import { CamaraOrbital } from './camara';
-import { MOVIL } from './equipo';
 import { iniciarEntrada } from './entrada';
-import { claridadEn, crearEscena } from './escena';
+import { CAPA_SOL, claridadEn, crearEscena } from './escena';
 import { Jugadora } from './jugadora';
+import { Luces } from './luz';
 import { Personaje } from './personaje';
 import { INICIO, personajes, piezas } from './plano';
 
-const renderer = new THREE.WebGPURenderer({ antialias: true });
-let resolucion = Math.min(window.devicePixelRatio, MOVIL ? 1.5 : 2);
+const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
+let resolucion = Math.min(window.devicePixelRatio, 2);
 renderer.setPixelRatio(resolucion);
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -25,15 +26,17 @@ THREE.DefaultLoadingManager.onProgress = (_, hechos, total) => {
   barra.value = Math.max(barra.value, (0.9 * hechos) / total);
 };
 
-const { escena, cielo } = await crearEscena();
-const gente = personajes.map((puesto) => new Personaje(puesto, cielo));
-for (const { grupo, luz } of gente) escena.add(grupo, luz, luz.target);
+const escena = await crearEscena();
+const luces = new Luces(escena);
+const gente = personajes.map((puesto) => new Personaje(puesto, luces));
+for (const { grupo } of gente) escena.add(grupo);
 const bloques = [...piezas, ...gente.map((p) => p.bloque)];
-const jugadora = new Jugadora(bloques, cielo);
+const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
 const camara = new CamaraOrbital(bloques);
+const acabado = crearAcabado(renderer, escena, camara.camara);
 
 function ajustarTamano() {
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -46,7 +49,7 @@ ajustarTamano();
 if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente } });
 
 /** Si el equipo no da para 40 imágenes por segundo, se baja la resolución poco a poco. */
-const RESOLUCION_MINIMA = MOVIL ? 0.6 : 0.7;
+const RESOLUCION_MINIMA = 0.7;
 let imagenes = 0;
 let tiempo = -1; // El primer segundo no cuenta.
 function cuidarFluidez(dt: number) {
@@ -65,14 +68,19 @@ function cuidarFluidez(dt: number) {
 /** Dibuja una vez todo el palacio, también lo que no se ve, para que nada aparezca tarde ni dé tirones. */
 async function prepararTodo() {
   await Promise.all([renderer.init(), jugadora.lista, ...gente.map((p) => p.lista)]);
+  const personas = [jugadora.grupo, ...gente.map((p) => p.grupo)];
+  for (const p of personas) p.visible = false;
+  luces.fotografiar(renderer);
+  for (const p of personas) p.visible = true;
+  escena.traverse((o) => o.layers.enable(CAPA_SOL));
+  for (const p of gente) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
   const ocultables: THREE.Object3D[] = [];
   escena.traverse((o) => {
     if (o.frustumCulled) ocultables.push(o);
     o.frustumCulled = false;
   });
   camara.actualizar(jugadora.grupo.position, 0);
-  await renderer.compileAsync(escena, camara.camara);
-  renderer.render(escena, camara.camara);
+  acabado.render();
   for (const o of ocultables) o.frustumCulled = true;
 }
 await prepararTodo().catch((error) => console.error('No se pudo preparar todo por adelantado', error));
@@ -93,7 +101,7 @@ renderer.setAnimationLoop(() => {
   vista.setFromProjectionMatrix(proyeccion, camara.camara.coordinateSystem);
   for (const p of gente) {
     p.mirarDesde(camara.camara, vista);
-    p.actualizar(jugadora.grupo.position, claridadEn(p.grupo.position), dt);
+    p.actualizar(jugadora.grupo.position, dt);
   }
   jugadora.iluminar(claridadEn(jugadora.grupo.position), dt);
   // Se mide donde está la cámara, que es lo que se ve.
@@ -101,5 +109,6 @@ renderer.setAnimationLoop(() => {
   const pedida = THREE.MathUtils.lerp(EXPOSICION.patio, EXPOSICION.salon, sombra);
   renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, pedida, 2.5, dt);
   jugadora.mostrar(camara.cercania > 0.9);
-  renderer.render(escena, camara.camara);
+  luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
+  acabado.render();
 });

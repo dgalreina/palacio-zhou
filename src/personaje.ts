@@ -3,6 +3,8 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Bloque } from './colisiones';
 import { Figura } from './figura';
+import { claridadEn } from './escena';
+import { Ambiente, type Luces } from './luz';
 import type { Puesto } from './plano';
 
 const RADIO = 0.28;
@@ -20,8 +22,6 @@ export class Personaje {
   readonly bloque: Bloque;
   /** Se cumple cuando ya se puede ver (o si no se ha podido cargar). */
   readonly lista: Promise<void>;
-  /** Luz lateral que da relieve; no hace sombra para no costar fluidez. */
-  readonly luz = new THREE.SpotLight(0xffe0cc, 6, 6, 0.42, 0.9);
   private figura?: Figura;
   private readonly mirada: THREE.Object3D[] = [];
   private mezclador?: THREE.AnimationMixer;
@@ -32,13 +32,10 @@ export class Personaje {
 
   constructor(
     { modelo, x, y, z, giro }: Puesto,
-    private readonly cielo: THREE.Texture,
+    luces: Luces,
   ) {
     this.grupo.position.set(x, y, z);
     this.grupo.rotation.y = giro;
-    // Delante, a un lado y por encima.
-    this.luz.position.set(x + 2.2 * Math.sin(giro - 1), y + 3.1, z + 2.2 * Math.cos(giro - 1));
-    this.luz.target.position.set(x, y + 1.2, z);
     this.bloque = {
       x0: x - RADIO,
       x1: x + RADIO,
@@ -48,17 +45,17 @@ export class Personaje {
       z1: z + RADIO,
       dejaVer: true,
     };
-    this.lista = this.cargar(modelo).catch((error) => console.error(`No se pudo cargar ${modelo}`, error));
+    const ambiente = new Ambiente(luces.fotos);
+    ambiente.situar(this.grupo.position, claridadEn(this.grupo.position));
+    this.lista = this.cargar(modelo, ambiente).catch((error) => console.error(`No se pudo cargar ${modelo}`, error));
   }
 
-  private async cargar(modelo: string) {
+  private async cargar(modelo: string, ambiente: Ambiente) {
     const ruta = `${import.meta.env.BASE_URL}modelos/${modelo}.glb`;
     const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
     const { scene, animations } = await new GLTFLoader().setDRACOLoader(draco).loadAsync(ruta);
     draco.dispose();
-    this.figura = new Figura(scene, this.cielo);
-    // Están bajo techo: el sol no les da, así que no hace falta calcular su sombra.
-    scene.traverse((o) => (o.castShadow = false));
+    this.figura = new Figura(scene, ambiente);
     for (const nombre of ['mixamorigNeck', 'mixamorigHead']) {
       const hueso = scene.getObjectByName(nombre);
       if (hueso) this.mirada.push(hueso);
@@ -75,9 +72,8 @@ export class Personaje {
     this.figura?.detallar(camara.position.distanceTo(this.volumen.center));
   }
 
-  actualizar(objetivo: THREE.Vector3, claridad: number, dt: number) {
+  actualizar(objetivo: THREE.Vector3, dt: number) {
     if (!this.mezclador || !this.grupo.visible) return;
-    this.figura?.iluminar(claridad);
     this.mezclador.update(dt);
 
     const dx = objetivo.x - this.grupo.position.x;

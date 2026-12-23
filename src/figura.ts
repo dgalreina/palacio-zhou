@@ -1,14 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { faceDirection, normalMap, texture, uv, vec2, vec3 } from 'three/tsl';
-import { MOVIL } from './equipo';
+import type { Ambiente } from './luz';
 
-const LUZ_CIELO = 1.5;
-/** Bajo techo la luz viene de lámparas y paredes ocres, no del cielo azul. */
-const LUZ_SALON = new THREE.Color(1.14, 1, 0.88);
-const DISTANCIA_PUNTAS = MOVIL ? 2.5 : 5;
+const DISTANCIA_PUNTAS = 5;
 /** Más lejos basta el pelo liso que hay debajo de los mechones. */
-const DISTANCIA_MECHONES = MOVIL ? 9 : 14;
-const BLANCO = new THREE.Color(1, 1, 1);
+const DISTANCIA_MECHONES = 14;
 /** Repeticiones de la trama en la textura de la ropa: hilos de medio milímetro. */
 const TRAMA_REPITE = 170;
 const TRAMA_FUERZA = 0.55;
@@ -68,25 +64,39 @@ function peinar(material: THREE.MeshStandardMaterial) {
   return pelo;
 }
 
-/** Materiales de una persona, que cambian con la luz del sitio donde está. */
+/** El mismo material, pero en su versión programable, que admite la luz del sitio. */
+function programable(material: THREE.MeshStandardMaterial) {
+  if (material instanceof THREE.MeshStandardNodeMaterial) return material;
+  const nuevo = new THREE.MeshStandardNodeMaterial();
+  THREE.MeshStandardMaterial.prototype.copy.call(nuevo, material);
+  nuevo.name = material.name;
+  return nuevo;
+}
+
+/** Materiales de una persona, iluminados por el sitio donde está. */
 export class Figura {
-  private readonly colores = new Map<THREE.MeshStandardMaterial, THREE.Color>();
-  private readonly tinte = new THREE.Color();
   /** Pelos sueltos semitransparentes: solo se aprecian de cerca. */
   private readonly puntas: THREE.Object3D[] = [];
   private readonly mechones: THREE.Object3D[] = [];
 
-  constructor(modelo: THREE.Object3D, cielo: THREE.Texture) {
+  constructor(modelo: THREE.Object3D, ambiente: Ambiente) {
     const pelo: THREE.Mesh[] = [];
+    const hechos = new Map<THREE.Material, THREE.MeshStandardNodeMaterial>();
     modelo.traverse((o) => {
       o.castShadow = o.receiveShadow = true;
       // El volumen de una malla animada no se actualiza y desaparecería a ratos.
       o.frustumCulled = false;
       if (o instanceof THREE.Mesh) {
-        if (o.material.name === 'ropa' && o.material.normalMap) o.material = tejer(o.material);
-        if (o.material.name === 'melena' && o.material.normalMap) o.material = peinar(o.material);
-        o.material.envMap = cielo;
-        this.colores.set(o.material, o.material.color.clone());
+        const original = o.material as THREE.MeshStandardMaterial;
+        let material = hechos.get(original);
+        if (!material) {
+          if (original.name === 'ropa' && original.normalMap) material = tejer(original);
+          else if (original.name === 'melena' && original.normalMap) material = peinar(original);
+          else material = programable(original);
+          material.envNode = ambiente.nodo;
+          hechos.set(original, material);
+        }
+        o.material = material;
         if (o.material.name === 'melena') pelo.push(o);
         // La textura del pelo se repite a lo ancho, pero de la punta no se pasa a la raíz.
         if (/^(pelo|melena)/.test(o.material.name) && o.material.map) {
@@ -114,21 +124,11 @@ export class Figura {
     malla.parent!.add(copia);
     this.puntas.push(copia);
     this.mechones.push(malla);
-    this.colores.set(puntas, puntas.color.clone());
   }
 
   /** Quita lo que a esa distancia no se nota. */
   detallar(distancia: number) {
     for (const malla of this.puntas) malla.visible = distancia < DISTANCIA_PUNTAS;
     for (const malla of this.mechones) malla.visible = distancia < DISTANCIA_MECHONES;
-  }
-
-  /** `claridad`: 1 al aire libre y menos cuanto más dentro. */
-  iluminar(claridad: number) {
-    this.tinte.lerpColors(BLANCO, LUZ_SALON, THREE.MathUtils.clamp((1 - claridad) / 0.55, 0, 1));
-    for (const [material, color] of this.colores) {
-      material.envMapIntensity = LUZ_CIELO * claridad;
-      material.color.copy(color).multiply(this.tinte);
-    }
   }
 }

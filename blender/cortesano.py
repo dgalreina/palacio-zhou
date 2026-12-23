@@ -1337,6 +1337,8 @@ def main():
     rig.animation_data.action = acciones["Reposo"]
     bpy.context.scene.frame_set(0)
     arrugar(rig, entero, orilla)
+    for o in [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("tunica")]:
+        telas.orientar(o, rig)
     # El pelo se apoya en la ropa con los hombros ya caídos, bordados incluidos.
     junta = bmesh.new()
     for o in [o for o in bpy.data.objects if o.name in ("tunica-ropa", "tunica-ribete")]:

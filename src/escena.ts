@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { MOVIL } from './equipo';
 import { piezas, tejados, type Material, type Tejado } from './plano';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
@@ -10,19 +9,16 @@ const SOL_FUERZA = 4.6;
 const CIELO_FUERZA = 1.5;
 const MAPA_ESCALA = 1.6;
 
+/** Capa de lo que puede dar sombra al sol. Quien vive bajo techo no está en ella. */
+export const CAPA_SOL = 1;
+
 const RUTA = `${import.meta.env.BASE_URL}modelos/`;
 
 /** Cuánta luz del cielo llega a lo que no está en el mapa de luz. */
 const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.42 };
 
-export interface Escenario {
-  escena: THREE.Scene;
-  /** Panorama del cielo, para iluminar a los personajes. */
-  cielo: THREE.Texture;
-}
-
 /** Palacio con luz de tarde: sol en tiempo real y rebotes ya calculados. */
-export async function crearEscena(): Promise<Escenario> {
+export async function crearEscena(): Promise<THREE.Scene> {
   const escena = new THREE.Scene();
   const texturas = new THREE.TextureLoader();
   const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
@@ -54,7 +50,7 @@ export async function crearEscena(): Promise<Escenario> {
   } else {
     escena.add(crearPalacioDeCajas(), new THREE.HemisphereLight(0xcfdcf5, 0x8a6a48, 2));
   }
-  return { escena, cielo };
+  return escena;
 }
 
 function crearSol() {
@@ -62,11 +58,12 @@ function crearSol() {
   sol.target.position.set(6, 0, -9);
   sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 55);
   sol.castShadow = true;
-  sol.shadow.mapSize.setScalar(MOVIL ? 2048 : 4096);
+  sol.shadow.mapSize.setScalar(4096);
   sol.shadow.normalBias = 0.05;
   sol.shadow.bias = -0.0004;
   sol.shadow.radius = 2;
   const sombra = sol.shadow.camera;
+  sombra.layers.set(CAPA_SOL);
   sombra.left = sombra.bottom = -42;
   sombra.right = sombra.top = 42;
   sombra.near = 1;

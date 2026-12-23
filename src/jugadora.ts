@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
 import { Figura } from './figura';
+import { Ambiente, type Luces } from './luz';
 
 const ANDAR = 2.2;
 const DEPRISA = 4.5;
@@ -18,6 +19,7 @@ export class Jugadora {
   private readonly modelo = new THREE.Group();
   private figura?: Figura;
   private claridad = 1;
+  private readonly ambiente: Ambiente;
   private mezclador?: THREE.AnimationMixer;
   private readonly acciones = new Map<string, THREE.AnimationAction>();
   private caida = 0;
@@ -26,8 +28,9 @@ export class Jugadora {
 
   constructor(
     private readonly bloques: readonly Bloque[],
-    private readonly cielo: THREE.Texture,
+    luces: Luces,
   ) {
+    this.ambiente = new Ambiente(luces.fotos);
     this.grupo.add(this.modelo);
     this.lista = this.cargar().catch((error) => {
       console.error('No se pudo cargar la protagonista', error);
@@ -37,7 +40,7 @@ export class Jugadora {
 
   private async cargar() {
     const { scene, animations } = await new GLTFLoader().loadAsync(MODELO);
-    this.figura = new Figura(scene, this.cielo);
+    this.figura = new Figura(scene, this.ambiente);
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) {
       const accion = this.mezclador.clipAction(clip);
@@ -107,7 +110,7 @@ export class Jugadora {
   /** Luz ambiente que recibe: plena en el patio y tenue bajo techo. */
   iluminar(claridad: number, dt: number) {
     this.claridad = THREE.MathUtils.damp(this.claridad, claridad, 5, dt);
-    this.figura?.iluminar(this.claridad);
+    this.ambiente.situar(this.grupo.position, this.claridad);
   }
 
   /** La protagonista está a la vista (se oculta si la cámara se le echa encima). */

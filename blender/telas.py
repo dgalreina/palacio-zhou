@@ -41,6 +41,18 @@ def copia_en_postura(objeto, nombre):
     return nuevo
 
 
+def orientar(objeto, rig):
+    """Normales de la tela tal como cuelga en la postura, no con el brazo estirado.
+
+    La tela se guarda deshaciendo la postura punto a punto; calculadas ahí, al volver a
+    doblar el brazo quedarían del revés y el juego la iluminaría por detrás."""
+    puesta = copia_en_postura(objeto, "orientada")
+    giros = matrices(objeto, rig)
+    normales = [(m.to_3x3().inverted_safe() @ w.normal).normalized() for m, w in zip(giros, puesta.data.vertices)]
+    bpy.data.objects.remove(puesta, do_unlink=True)
+    objeto.data.normals_split_custom_set_from_vertices(normales)
+
+
 def obstaculo(objeto, grosor=0.004):
     objeto.modifiers.new("choca", "COLLISION")
     objeto.collision.thickness_outer = grosor
