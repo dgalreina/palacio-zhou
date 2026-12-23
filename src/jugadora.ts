@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
@@ -39,8 +40,10 @@ export class Jugadora {
   }
 
   private async cargar() {
-    const { scene, animations } = await new GLTFLoader().loadAsync(MODELO);
-    this.figura = new Figura(scene, this.ambiente);
+    const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
+    const { scene, animations } = await new GLTFLoader().setDRACOLoader(draco).loadAsync(MODELO);
+    draco.dispose();
+    this.figura = new Figura(scene, this.ambiente, true);
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) {
       const accion = this.mezclador.clipAction(clip);

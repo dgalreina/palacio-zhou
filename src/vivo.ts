@@ -35,21 +35,26 @@ const PIEL_GRASA = 0.38;
 const PIEL_GRASA_RUGOSIDAD = 0.34;
 
 class LuzPiel extends THREE.PhysicalLightingModel {
+  constructor(private readonly empolvada: boolean) {
+    super();
+  }
+
   override direct(entrada: THREE.LightingModelDirectInput, builder: THREE.NodeBuilder) {
     const { direccion, luz: entera, difusa, reflejo } = leer(entrada);
     // Una luz de detrás solo rozaría el borde de la piel, y ahí deja puntos sueltos encendidos.
     const detras = smoothstep(0.1, -0.3, positionViewDirection.dot(direccion));
     const borde = smoothstep(0.45, 0.1, normalView.dot(positionViewDirection));
-    const luz = entera.mul(detras.mul(borde).oneMinus()).toVar();
+    const luz = entera.mul(detras.mul(borde).mul(this.empolvada ? 0.35 : 1).oneMinus()).toVar();
     super.direct({ ...entrada, lightColor: luz }, builder);
     // La luz que entra y sale por otro sitio no distingue poros: se usa el relieve suavizado.
     const suave = mix(normalView, normalViewGeometry, 0.6).normalize() as Vec3;
     const cara = suave.dot(direccion);
-    const llega = vec3(cara).add(PIEL_ALCANCE).div(PIEL_ALCANCE.add(1)).clamp();
+    const alcance = PIEL_ALCANCE.mul(this.empolvada ? 0.2 : 1);
+    const llega = vec3(cara).add(alcance).div(alcance.add(1)).clamp();
     const dispersa = llega.pow(1.5).sub(vec3(cara.clamp())).max(0);
     difusa.addAssign(dispersa.mul(luz).mul(lambert(diffuseColor.rgb)));
     const grasa: Vec3 = BRDF_GGX({ lightDirection: direccion, f0: vec3(0.028), f90: float(1), roughness: float(PIEL_GRASA_RUGOSIDAD) }) as unknown as Vec3;
-    reflejo.addAssign(normalView.dot(direccion).clamp().mul(luz).mul(grasa).mul(PIEL_GRASA));
+    reflejo.addAssign(normalView.dot(direccion).clamp().mul(luz).mul(grasa).mul(PIEL_GRASA * (this.empolvada ? 0.4 : 1)));
   }
 }
 
@@ -87,8 +92,11 @@ export class MaterialPiel extends THREE.MeshStandardNodeMaterial {
     return 'MaterialPiel';
   }
 
+  /** Con polvos se cuela menos luz por la piel y brilla menos. */
+  empolvada = false;
+
   override setupLightingModel() {
-    return new LuzPiel();
+    return new LuzPiel(this.empolvada);
   }
 }
 

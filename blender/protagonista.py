@@ -12,49 +12,47 @@ import sys
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import animacion
+import facciones
+import maquillaje
+import rostro
 import vestuario
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
 from bl_ext.user_default.mpfb.services.targetservice import TargetService
 
 # --- Aspecto: estos son los valores que hay que tocar para cambiarla --------
 
-# Una mujer adulta, de unos 35 años. En MPFB 0.5 son 25 años y 1.0 son 90.
+# Una mujer adulta, de unos 25 años. En MPFB 0.5 son 25 años y 1.0 son 90.
 FENOTIPO = {
     "gender": 0.0,
-    "age": 0.58,
+    "age": 0.52,
     "muscle": 0.42,
     "weight": 0.42,
-    "proportions": 0.75,
+    "proportions": 0.85,
     "height": 0.64,
     "cupsize": 0.42,
     "firmness": 0.55,
-    "race": {"asian": 1.0, "caucasian": 0.0, "african": 0.0},
+    "race": {"asian": 0.9, "caucasian": 0.1, "african": 0.0},
 }
 
-# Ajustes finos de la cara. «l-» y «r-» van siempre iguales (ver LADOS).
+# La cabeza sale neutra: la cara se modela en facciones.py. «l-» y «r-» van iguales (ver LADOS).
 RASGOS = {
-    "head-oval": 0.55,
-    "head-scale-vert-incr": 0.25,
-    "head-fat-decr": 0.35,
-    "head-age-incr": 0.15,
-    "eyebrows-angle-up": 0.12,
-    "eyebrows-trans-up": 0.15,
-    "nose-scale-horiz-decr": 0.25,
-    "chin-width-decr": 0.25,
-    "chin-height-incr": 0.1,
-    "mouth-angles-up": 0.35,
-    "mouth-lowerlip-height-incr": 0.3,
+    "head-oval": 0.4,
+    "nose-point-width-decr": 0.3,
     "torso-scale-horiz-decr": 0.35,
 }
 LADOS = {
-    "eye-scale-incr": 0.12,
-    "eye-corner2-up": 0.12,
-    "cheek-bones-incr": 0.35,
-    "cheek-volume-decr": 0.15,
+    "eye-scale-incr": 0.7,
+    "ear-wing-decr": 0.6,
 }
+TONO = (230, 184, 162)  # Piel clara, empolvada.
+
+# Nacimiento del pelo: frente alta y redondeada (ver vestuario.py).
+NACIMIENTO = [(0.0, 1.87), (0.30, 1.85), (0.60, 1.86), (0.85, 1.90), (1.05, 1.95), (1.20, 1.96), (1.34, 1.86),
+              (1.46, 1.73), (1.62, 1.60), (1.85, 1.56), (2.2, 1.61), (2.8, 1.70), (math.pi, 1.73)]
 
 PIEL = "young_asian_female"
 CEJAS = "eyebrow010"
@@ -177,10 +175,12 @@ def capturar(carpeta, prefijo, altura, solo_cara, rig, acciones):
     escena.collection.objects.link(camara)
     escena.camera = camara
     cara = altura * 0.925
-    planos = [("cara", 0, cara, 1.05, 70, (640, 800)), ("tres-cuartos", 40, cara, 1.05, 70, (640, 800))]
+    planos = [("cara", 0, cara, 1.05, 105, (720, 860)), ("tres-cuartos", 40, cara, 1.05, 105, (720, 860)),
+              ("perfil", 90, cara, 1.05, 85, (720, 860)),
+              # El mismo giro que la foto de referencia, y desde lejos, como ella.
+              ("foto", -32, cara, 2.6, 260, (720, 860))]
     if not solo_cara:
         planos += [
-            ("perfil", 90, cara, 1.05, 70, (640, 800)),
             ("frente", 0, altura / 2, 4.6, 75, (900, 1000)),
             ("lado", 90, altura / 2, 4.6, 75, (900, 1000)),
             ("espalda", 150, altura / 2, 4.6, 75, (900, 1000)),
@@ -230,6 +230,60 @@ def exportar(ruta, lado_textura=2048, comprimir=False):
     )
 
 
+def quitar(nombre):
+    bpy.data.objects.remove(next(o for o in bpy.data.objects if nombre in o.name), do_unlink=True)
+
+
+def oscurecer_pestañas():
+    pestañas = next(o for o in bpy.data.objects if "eyelash" in o.name)
+    for material in pestañas.data.materials:
+        for nodo in material.node_tree.nodes:
+            if nodo.type == "TEX_IMAGE":
+                p = np.empty(len(nodo.image.pixels), np.float32)
+                nodo.image.pixels.foreach_get(p)
+                p = p.reshape(-1, 4)
+                p[:, :3] *= 0.10
+                p[:, 3] = np.clip(p[:, 3], 0, 1) * 0.8
+                nodo.image.pixels.foreach_set(p.ravel())
+                nodo.image.pack()
+    return pestañas
+
+
+def podar_pestañas(pestañas, rabillo):
+    """Fuera las que pasan del rabillo: ahí manda la raya."""
+    bm = bmesh.new()
+    bm.from_mesh(pestañas.data)
+    sobran = [f for f in bm.faces if max(abs(w.co.x) for w in f.verts) > rabillo - 0.0030]
+    bmesh.ops.delete(bm, geom=sobran, context="FACES")
+    bm.to_mesh(pestañas.data)
+    bm.free()
+
+
+def poner_cara(cuerpo, rig):
+    """Afina la malla, esculpe los rasgos y peina. Devuelve las medidas y el borde del pelo."""
+    quitar("eyebrow")  # Van pintadas en la piel (maquillaje.py).
+    pestañas = oscurecer_pestañas()
+    rostro.afinar_malla(cuerpo)
+    facciones.afinar_rasgos(cuerpo)
+    facciones.modelar(cuerpo)
+    parpados = facciones.Medidas(cuerpo).parpados()
+    rostro.ojos(rig, maquillaje.SEPARA, maquillaje.TINTE_OJO, maquillaje.RADIO_OJO, maquillaje.HUNDE_OJO)
+    rostro.rasgar_ojos([cuerpo, pestañas], facciones.Medidas(cuerpo), parpados, maquillaje.APERTURA, maquillaje.SEPARA, maquillaje.RADIO_OJO)
+    facciones.alisar_ojeras(cuerpo)
+    rostro.esculpir(cuerpo, facciones.Medidas(cuerpo), grosor=(0.08, 0.08), ancho=0.0)
+    for _ in range(3):
+        rostro.cerrar_boca(cuerpo, facciones.Medidas(cuerpo))
+    facciones.cerrar_labios(cuerpo)
+    quitar("teeth")  # La boca está cerrada: solo asomarían por las comisuras.
+    casco = vestuario.peinar(cuerpo, rig, hitos=NACIMIENTO, repite=5, rugosidad=0.55, borde=0.07)[1]
+    medidas = facciones.Medidas(cuerpo)
+    rabillo = float(medidas.parpados()[0][-1])
+    podar_pestañas(pestañas, rabillo)
+    rostro.hornear(cuerpo, medidas, TONO, casco[0], (vestuario.CRANEO, vestuario.MONO),
+                   np.array((0.010, 0.008, 0.007)), maquillaje.pintar,
+                   doblez=(rabillo, medidas.fondo(rabillo, medidas.ojo.z + 0.007)), fuerza_relieve=0.36)
+
+
 def main():
     args = argumentos()
     for objeto in list(bpy.data.objects):
@@ -240,10 +294,9 @@ def main():
     arreglar_materiales()
     vestuario.vestir(cuerpo, rig)
     vestuario.recortar_cuerpo(cuerpo, rig)
-    vestuario.peinar(cuerpo, rig)
+    poner_cara(cuerpo, rig)
     juntar("vestuario", ("tunica", "faja", "zapato", "colgante", "pelo", "horquilla"))
     acciones = animacion.animar(rig)
-    aligerar("teeth", 0.2)
     altura = max(v.co.z for v in cuerpo.data.vertices)
     print(f"ALTURA {altura:.3f} m")
     for o in bpy.data.objects:
@@ -257,7 +310,7 @@ def main():
         bpy.ops.file.pack_all()
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args.blend))
     if args.glb:
-        exportar(args.glb)
+        exportar(args.glb, comprimir=True)
 
 
 if __name__ == "__main__":

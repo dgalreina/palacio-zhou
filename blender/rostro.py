@@ -128,7 +128,7 @@ RADIO_OJO = (0.0185, 0.0125, 0.0185)
 IRIS = 0.0067
 
 
-def textura_ojo():
+def textura_ojo(tinte=(1, 1)):
     """Ojo de frente: blanco con sombra del párpado, iris con fibras y un reflejo."""
     n = 1024
     eje = ((np.arange(n) + 0.5) / n * 2 - 1) * RADIO_OJO[0]
@@ -151,22 +151,28 @@ def textura_ojo():
     capa(0.55 * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), 104, 68, 50)
     capa(suave(0.46, 0.38, q), 5, 4, 5)
     capa(0.78 * suave(-0.0012, 0.0052, Z), 40, 22, 22)  # Sombra del párpado de arriba.
+    img *= np.where(q < 1.02, *tinte)[..., None].astype(np.float32)
     capa(suave(0.00115, 0.00085, np.hypot(X + 0.0020, Z - 0.0021)), 255, 255, 255)
     return img
 
 
-def ojos(rig):
-    """Cambia los ojos de MPFB por otros más anchos, con su propia textura."""
+# Ojo abierto: medio ancho, altura por encima y por debajo del eje, y cuánto sube el rabillo.
+APERTURA = (0.0143, 0.0050, 0.0033, 0.0046)
+SEPARA = 0.0050  # Cuánto se abren los ojos hacia fuera.
+
+
+def ojos(rig, separa=SEPARA, tinte=(1, 1), radio=RADIO_OJO, hunde=0.0):
+    """Cambia los ojos de MPFB por otros más anchos. `tinte` oscurece el iris y el blanco; `hunde` los mete en la cara."""
     viejo = next(o for o in bpy.data.objects if "low-poly" in o.name)
     p = [w.co for w in viejo.data.vertices if w.co.x > 0]
     centro = Vector([(min(q[k] for q in p) + max(q[k] for q in p)) / 2 for k in range(3)])
     frente = min(q.y for q in p)
     print(f"OJO centro {tuple(round(k, 4) for k in centro)}, radio {(max(q.x for q in p) - min(q.x for q in p)) / 2:.4f}")
     bpy.data.objects.remove(viejo, do_unlink=True)
-    mat = v.material("ojo", v.imagen("ojo", textura_ojo()), 0.12)
-    a, b, h = RADIO_OJO
+    mat = v.material("ojo", v.imagen("ojo", textura_ojo(tinte)), 0.12)
+    a, b, h = radio
     for lado, s in (("L", 1), ("R", -1)):
-        c = Vector(((centro.x + SEPARA) * s, frente + b, centro.z))
+        c = Vector(((centro.x + separa) * s, frente + hunde + b, centro.z))
         puntos = [[c + Vector((a * math.sin(t) * math.cos(f), -b * math.cos(t), h * math.sin(t) * math.sin(f)))
                    for f in (2 * math.pi * j / 32 for j in range(32))]
                   for t in (0.002 + (math.pi / 2 - 0.002) * i / 14 for i in range(15))]
@@ -183,19 +189,14 @@ def ojos(rig):
         cara.use_smooth = True
 
 
-# Ojo abierto: medio ancho, altura por encima y por debajo del eje, y cuánto sube el rabillo.
-APERTURA = (0.0143, 0.0050, 0.0033, 0.0046)
-SEPARA = 0.0050  # Cuánto se abren los ojos hacia fuera.
-
-
-def rasgar_ojos(mallas, medidas, parpados):
+def rasgar_ojos(mallas, medidas, parpados, apertura=APERTURA, separa=SEPARA, radio=RADIO_OJO):
     """Lleva el borde de los párpados a una forma de almendra, y con él lo que lo rodea."""
     xs, alto, bajo = parpados  # Medidos con los ojos de serie, a los que ajusta la piel.
     dentro, fuera = float(xs[0]), float(xs[-1])
     medio, ancho = (dentro + fuera) / 2, fuera - dentro
-    semi, arriba, abajo, rabillo = APERTURA
+    semi, arriba, abajo, rabillo = apertura
     print(f"PARPADOS ancho {ancho * 1000:.1f} mm, alto {(max(alto) - min(bajo)) * 1000:.1f} mm")
-    a, b, h = RADIO_OJO
+    a, b, h = radio
     delante = min(w.co.y for w in next(o for o in bpy.data.objects if "low-poly" in o.name).data.vertices)
     for malla in mallas:
         for w in malla.data.vertices:
@@ -221,7 +222,7 @@ def rasgar_ojos(mallas, medidas, parpados):
             estira = (2 * semi / ancho - 1) * v.suave(0.018, 0, lejos) * v.suave(0.016, 0.002, fuera_x)
             suelto = v.suave(0.018, 0, fuera_x) * v.suave(0.020, 0, lejos)
             nuevo = medio + (x - medio) * (1 + estira) if not fuera_x else x + math.copysign(semi - ancho / 2, x - medio) * suelto
-            nuevo += SEPARA * suelto
+            nuevo += separa * suelto
             w.co.x, w.co.z = nuevo * s, z + dz * lado
             # El párpado se apoya en el globo.
             dx, dzz = (nuevo - medidas.ojo.x) / a, (w.co.z - medidas.ojo.z) / h
@@ -285,7 +286,7 @@ def cerrar_boca(cuerpo, medidas):
             w.co.z += (m + 0.0001 - min(b, m)) * v.suave(0.010, 0, b - z) if z <= b else m - z
 
 
-def esculpir(cuerpo, medidas):
+def esculpir(cuerpo, medidas, grosor=(-0.04, 0.14), ancho=0.13):
     """Labios con grosor propio: fino el de arriba, lleno el de abajo."""
     xs, linea = medidas.linea_boca()
     delante = medidas.fondo(0, medidas.boca)
@@ -294,43 +295,56 @@ def esculpir(cuerpo, medidas):
         if w.co.y > delante + 0.045 or abs(z - medidas.boca) > 0.035 or abs(x) > 0.045:
             continue
         d = z - float(np.interp(x, xs, linea))
-        w.co.z -= d * (0.04 if d > 0 else -0.14) * float(campana(x, 0.027) * campana(d, 0.016))
-        w.co.x *= 1 + 0.13 * float(campana(d, 0.016)) * v.suave(0.045, 0.025, abs(x))
+        w.co.z += d * (grosor[0] if d > 0 else grosor[1]) * float(campana(x, 0.027) * campana(d, 0.016))
+        w.co.x *= 1 + ancho * float(campana(d, 0.016)) * v.suave(0.045, 0.025, abs(x))
 
 
-def pintar(medidas, base):
-    """Lienzo de la cara vista de frente. Devuelve color, brillo y relieve."""
-    centro_z = (medidas.barbilla + medidas.ojo.z) / 2 + 0.018
-    eje = (np.arange(LADO) + 0.5) / LADO - 0.5
-    X, Z = np.meshgrid(eje * ANCHO, eje * ANCHO + centro_z)
-    A = np.abs(X).astype(np.float32)
-    Z = Z.astype(np.float32)
-    azar = np.random.default_rng(12)
+class Lienzo:
+    """La cara vista de frente, en metros, con su color, su brillo y su relieve."""
 
-    def nube(celdas):
+    def __init__(self, medidas, base):
+        self.centro_z = (medidas.barbilla + medidas.ojo.z) / 2 + 0.018
+        eje = (np.arange(LADO) + 0.5) / LADO - 0.5
+        self.X, Z = np.meshgrid(eje * ANCHO, eje * ANCHO + self.centro_z)
+        self.A = np.abs(self.X).astype(np.float32)
+        self.Z = Z.astype(np.float32)
+        self.azar = np.random.default_rng(12)
+        self.color = np.broadcast_to(base, (LADO, LADO, 3)).astype(np.float32).copy()
+        self.brillo = np.full((LADO, LADO), 0.54, np.float32)
+        self.relieve = np.full((LADO, LADO), 0.5, np.float32)
+
+    def nube(self, celdas):
         """Ruido suave entre -1 y 1."""
-        malla = azar.uniform(-1, 1, (celdas + 1, celdas + 1))
+        malla = self.azar.uniform(-1, 1, (celdas + 1, celdas + 1))
         q = np.linspace(0, celdas, LADO, endpoint=False)
         i, f = q.astype(int), q % 1
         f = f * f * (3 - 2 * f)
         filas = malla[i] * (1 - f)[:, None] + malla[i + 1] * f[:, None]
         return (filas[:, i] * (1 - f) + filas[:, i + 1] * f).astype(np.float32)
 
-    lienzo = np.broadcast_to(base, (LADO, LADO, 3)).astype(np.float32).copy()
-    brillo = np.full((LADO, LADO), 0.54, np.float32)
-    relieve = np.full((LADO, LADO), 0.5, np.float32)
-
-    def capa(mascara, *rgb):
+    def capa(self, mascara, *rgb):
         m = np.clip(mascara, 0, 1)[..., None]
-        lienzo[:] = lienzo * (1 - m) + lineal(*rgb) * m
+        self.color[:] = self.color * (1 - m) + lineal(*rgb) * m
 
+    def borde(self):
+        """Fuera del óvalo de la cara manda el tono de base, sin costura."""
+        A, Z, c = self.A, self.Z, self.centro_z
+        return suave(0.094, 0.070, A) * suave(c - 0.098, c - 0.080, Z) * suave(c + 0.098, c + 0.080, Z)
+
+
+SOMBRA, ROSA, LUZ = (188, 128, 114), (222, 142, 134), (252, 230, 221)
+
+
+def piel_viva(lienzo_cara, medidas):
+    """La piel sin ojos, cejas ni boca: manchas, rubor, volúmenes y nariz."""
+    Z, A = lienzo_cara.Z, lienzo_cara.A
+    nube, capa, lienzo = lienzo_cara.nube, lienzo_cara.capa, lienzo_cara.color
     # Piel viva: manchas grandes y pequeñas, no un color plano.
     irregular = 0.55 * nube(9) + 0.45 * nube(28)
     lienzo *= 1 + irregular[..., None] * np.array([0.020, 0.045, 0.050], np.float32)
     lienzo *= (1 + 0.018 * nube(150) + 0.016 * nube(420))[..., None]
     ojo, nariz, boca = medidas.ojo, medidas.nariz, medidas.boca
 
-    SOMBRA, ROSA, LUZ = (188, 128, 114), (222, 142, 134), (252, 230, 221)
     capa(0.40 * campana(A - 0.041, 0.017) * campana(Z - nariz - 0.012, 0.015), *ROSA)
     capa(0.08 * suave(0.052, 0.074, A) * suave(ojo.z + 0.03, ojo.z - 0.03, Z), *SOMBRA)  # Afina las mejillas.
     capa(0.35 * suave(0.045, 0.068, A) * suave(ojo.z + 0.02, ojo.z + 0.05, Z), *SOMBRA)  # Sienes.
@@ -348,6 +362,15 @@ def pintar(medidas, base):
     capa(0.80 * campana(A - 0.0068, 0.0032) * campana(Z - medidas.narina - 0.10 * (A - 0.0068), 0.0011), 74, 28, 30)
     # Hueco entre la ceja y el arranque de la nariz.
     capa(0.42 * campana(A - 0.0135, 0.0055) * campana(Z - ojo.z - 0.007, 0.009), *SOMBRA)
+
+
+def pintar(medidas, base):
+    """Lienzo de la cara del joven. Devuelve color, brillo y relieve."""
+    cara = Lienzo(medidas, base)
+    X, Z, A, nube, capa = cara.X, cara.Z, cara.A, cara.nube, cara.capa
+    lienzo, brillo, relieve = cara.color, cara.brillo, cara.relieve
+    piel_viva(cara, medidas)
+    ojo, nariz, boca = medidas.ojo, medidas.nariz, medidas.boca
 
     # Ojos.
     xs, alto, bajo = medidas.parpados()
@@ -418,9 +441,7 @@ def pintar(medidas, base):
     relieve += 0.10 * en_labio * grietas
     # Entre los labios la oclusión se come el color: ahí manda la pintura.
     hueco = 1 - 0.85 * campana(D, 0.0045) * suave(W * 1.15, W * 0.95, A)
-    # Fuera del óvalo de la cara manda el tono de base, sin costura.
-    borde = suave(0.094, 0.070, A) * suave(centro_z - 0.098, centro_z - 0.080, Z) * suave(centro_z + 0.098, centro_z + 0.080, Z)
-    return centro_z, lienzo, brillo, relieve, hueco, borde
+    return cara.centro_z, lienzo, brillo, relieve, hueco, cara.borde()
 
 
 def ordenar_uv(cuerpo):
@@ -460,8 +481,12 @@ def color_mejilla(cuerpo, imagen, boca):
     return lineal(*(np.median(muestras, 0) * 255))
 
 
-def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo):
-    """Compone la piel y la deja en tres texturas: color, relieve y brillo."""
+DESDOBLA = 0.8  # Cuánto avanza el lienzo por cada metro que la piel se va hacia atrás.
+
+
+def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, doblez=None, fuerza_relieve=0.55):
+    """Compone la piel y la deja en tres texturas: color, relieve y brillo.
+    Con `doblez` (x, y) el lienzo no se proyecta de frente más allá de ese punto: sigue la piel hacia la sien."""
     datos = cuerpo.data
     mat = datos.materials[0]
     nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links
@@ -479,7 +504,7 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo):
     arbol.balance()
     atributo = datos.color_attributes.new("zonas", "FLOAT_COLOR", "POINT")
     for w in datos.vertices:
-        frente = v.suave(0.10, 0.45, -w.normal.y) if w.co.z > medidas.barbilla - 0.004 else 0
+        frente = v.suave(*((-0.45, 0.0) if doblez else (0.10, 0.45)), -w.normal.y) if w.co.z > medidas.barbilla - 0.004 else 0
         cerca, _, lejos = arbol.find(w.co)
         bajo_pelo = (w.co - eje_pelo[0]).angle(eje_pelo[1]) < (cerca - eje_pelo[0]).angle(eje_pelo[1])
         raiz = (1 if bajo_pelo else v.suave(0.007, 0, lejos)) if w.co.z > medidas.nariz else 0
@@ -532,8 +557,14 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo):
     zonas = nodo("ShaderNodeSeparateColor", [(0, marca.outputs["Color"])])
     lugar = nodo("ShaderNodeTexCoord").outputs["Object"]
     p = nodo("ShaderNodeSeparateXYZ", [(0, lugar)])
+    a_lo_ancho = p.outputs[0]
+    if doblez:
+        lado = cuenta("ABSOLUTE", a_lo_ancho, 0)
+        cerca = nodo("ShaderNodeMapRange", [(0, lado), (1, doblez[0] - 0.012), (2, doblez[0])], interpolation_type="SMOOTHSTEP").outputs[0]
+        detras = cuenta("MULTIPLY", cuenta("MAXIMUM", cuenta("SUBTRACT", p.outputs[1], doblez[1]), 0), DESDOBLA)
+        a_lo_ancho = cuenta("MULTIPLY", cuenta("SIGN", a_lo_ancho, 0), cuenta("ADD", lado, cuenta("MULTIPLY", cerca, detras)))
     plano = nodo("ShaderNodeCombineXYZ", [
-        (0, cuenta("ADD", cuenta("DIVIDE", p.outputs[0], ANCHO), 0.5)),
+        (0, cuenta("ADD", cuenta("DIVIDE", a_lo_ancho, ANCHO), 0.5)),
         (1, cuenta("ADD", cuenta("DIVIDE", cuenta("SUBTRACT", p.outputs[2], centro_z), ANCHO), 0.5))]).outputs[0]
     pintura = nodo("ShaderNodeTexImage", [(0, plano)], image=lienzo_img("lienzo", lienzo, borde), extension="EXTEND")
     datos_cara = nodo("ShaderNodeTexImage", [(0, plano)], extension="EXTEND",
@@ -560,7 +591,7 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo):
     grano = nodo("ShaderNodeTexNoise", [("Vector", lugar), ("Scale", 420.0), ("Detail", 3.0)]).outputs[0]
     altura = cuenta("ADD", cuenta("MULTIPLY", poros, 0.5), cuenta("MULTIPLY", grano, 0.6))
     altura = cuenta("ADD", altura, cuenta("MULTIPLY", cuenta("MULTIPLY", canales.outputs[1], en_cara), 2.0))
-    bulto = nodo("ShaderNodeBump", [("Strength", 0.55), ("Distance", 0.00022), ("Height", altura)])
+    bulto = nodo("ShaderNodeBump", [("Strength", fuerza_relieve), ("Distance", 0.00022), ("Height", altura)])
     satinado = nodo("ShaderNodeMix", [(0, en_cara), (2, 0.56), (3, canales.outputs[0])], data_type="FLOAT").outputs[0]
 
     escena = bpy.context.scene

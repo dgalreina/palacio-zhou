@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { faceDirection, normalMap, texture, uv, vec2, vec3 } from 'three/tsl';
+import { faceDirection, normalMap, normalWorldGeometry, positionWorld, texture, uv, vec2, vec3 } from 'three/tsl';
 import { con } from './acabado';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
@@ -67,7 +67,7 @@ function peinar(material: THREE.MeshStandardMaterial) {
 }
 
 /** El mismo material, pero en su versión programable, que admite la luz del sitio. */
-function programable(material: THREE.MeshStandardMaterial) {
+function programable(material: THREE.MeshStandardMaterial, maquillada: boolean) {
   if (material instanceof THREE.MeshStandardNodeMaterial) return material;
   const nuevo =
     /body$/.test(material.name) && con('piel')
@@ -77,8 +77,11 @@ function programable(material: THREE.MeshStandardMaterial) {
         : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(nuevo, material);
   nuevo.name = material.name;
-  // La piel de la protagonista es la de serie, tan clara que al sol se quema.
-  if (nuevo instanceof MaterialPiel && !material.normalMap) nuevo.color.setRGB(0.72, 0.62, 0.58);
+  if (nuevo instanceof MaterialPiel) nuevo.empolvada = maquillada;
+  if (maquillada && material.name === 'ojo') {
+    // La sombra se mira un poco por delante del ojo: si no, el párpado lo corta a franjas.
+    nuevo.receivedShadowPositionNode = positionWorld.add(normalWorldGeometry.mul(0.03));
+  }
   return nuevo;
 }
 
@@ -88,7 +91,7 @@ export class Figura {
   private readonly puntas: THREE.Object3D[] = [];
   private readonly mechones: THREE.Object3D[] = [];
 
-  constructor(modelo: THREE.Object3D, ambiente: Ambiente) {
+  constructor(modelo: THREE.Object3D, ambiente: Ambiente, maquillada = false) {
     const pelo: THREE.Mesh[] = [];
     const hechos = new Map<THREE.Material, THREE.MeshStandardNodeMaterial>();
     modelo.traverse((o) => {
@@ -101,7 +104,7 @@ export class Figura {
         if (!material) {
           if (original.name === 'ropa' && original.normalMap) material = tejer(original);
           else if (original.name === 'melena' && original.normalMap) material = peinar(original);
-          else material = programable(original);
+          else material = programable(original, maquillada);
           material.envNode = ambiente.nodo;
           hechos.set(original, material);
         }
