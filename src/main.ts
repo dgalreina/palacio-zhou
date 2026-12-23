@@ -6,6 +6,7 @@ import { CAPA_SOL, claridadEn, crearEscena } from './escena';
 import { Jugadora } from './jugadora';
 import { Luces } from './luz';
 import { Personaje } from './personaje';
+import { Rayos } from './rayos';
 import { INICIO, personajes, piezas } from './plano';
 
 const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -15,7 +16,7 @@ renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 /** Exposición al sol y bajo techo: se adapta al entrar, como el ojo. */
-const EXPOSICION = { patio: 0.74, salon: 2 };
+const EXPOSICION = { patio: 0.74, salon: 1.7 };
 document.body.appendChild(renderer.domElement);
 iniciarEntrada(renderer.domElement);
 
@@ -36,7 +37,8 @@ jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
 const camara = new CamaraOrbital(bloques);
-const acabado = crearAcabado(renderer, escena, camara.camara);
+const rayos = new Rayos(escena);
+const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 
 function ajustarTamano() {
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -110,5 +112,6 @@ renderer.setAnimationLoop(() => {
   renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, pedida, 2.5, dt);
   jugadora.mostrar(camara.cercania > 0.9);
   luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
+  rayos.actualizar(camara.camara.position);
   acabado.render();
 });

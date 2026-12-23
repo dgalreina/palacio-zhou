@@ -4,19 +4,24 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 
+import type { Rayos } from './rayos';
+
 /** Solo en desarrollo: `?sin=contacto,brillo,piel` quita pasos para comparar y medir. */
 const quitados = import.meta.env.DEV ? (new URLSearchParams(location.search).get('sin') ?? '').split(',') : [];
 export const con = (paso: string) => !quitados.includes(paso);
 
-/** Lo que se hace sobre la imagen: sombras de contacto, resplandor y viñeta. */
-export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene, camara: THREE.PerspectiveCamera) {
+/** Lo que se hace sobre la imagen: sombras de contacto, rayos de sol, resplandor y viñeta. */
+export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene, camara: THREE.PerspectiveCamera, rayos: Rayos) {
   const tuberia = new THREE.RenderPipeline(renderer);
   const pase = pass(escena, camara);
   let color: THREE.Node<'vec3'> = pase.getTextureNode('output').rgb;
 
+  const profundidad = pase.getTextureNode('depth');
   if (con('contacto')) {
-    pase.setMRT(mrt({ output, normal: normalView }));
-    const profundidad = pase.getTextureNode('depth');
+    const salidas = mrt({ output, normal: normalView });
+    // Sin mezcla, lo transparente que no tiene relieve (el polvo) borraría el de detrás.
+    salidas.setBlendMode('normal', new THREE.BlendMode(THREE.NormalBlending));
+    pase.setMRT(salidas);
     const normal = pase.getTextureNode('normal');
     const contacto = ao(profundidad, normal, camara);
     contacto.resolutionScale = 0.5;
@@ -29,6 +34,7 @@ export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene
     const sombra = limpio.r;
     color = color.mul(mix(vec3(sombra), vec3(sombra.pow(0.75), sombra, sombra.pow(1.1)), 0.6));
   }
+  if (con('rayos')) color = color.add(rayos.luz(profundidad, camara));
   if (con('brillo')) color = color.add(bloom(vec4(color, 1), 0.22, 0.55, 0.9).rgb);
   if (con('vineta')) {
     const lejos = screenUV.sub(0.5).length();

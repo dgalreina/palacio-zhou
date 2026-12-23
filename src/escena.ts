@@ -4,7 +4,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { piezas, tejados, type Material, type Tejado } from './plano';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
-const SOL_DIRECCION = new THREE.Vector3(-30, 23, 30).normalize();
+export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
 const SOL_FUERZA = 4.6;
 const CIELO_FUERZA = 1.5;
 const MAPA_ESCALA = 1.6;
@@ -54,7 +54,7 @@ export async function crearEscena(): Promise<THREE.Scene> {
 }
 
 function crearSol() {
-  const sol = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.8, 0.57), SOL_FUERZA);
+  const sol = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.46), SOL_FUERZA);
   sol.target.position.set(6, 0, -9);
   sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 55);
   sol.castShadow = true;

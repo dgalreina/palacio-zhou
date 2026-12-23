@@ -1,0 +1,148 @@
+import * as THREE from 'three/webgpu';
+import {
+  float,
+  getViewPosition,
+  instancedBufferAttribute,
+  max,
+  min,
+  mrt,
+  positionView,
+  screenUV,
+  smoothstep,
+  time,
+  uniform,
+  uv,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { con } from './acabado';
+import { SOL_DIRECCION } from './escena';
+import { puertas, type Puerta } from './plano';
+
+/** Luz que devuelve cada metro de aire iluminado. */
+const AIRE = 0.019;
+const COLOR = new THREE.Color().setRGB(1, 0.76, 0.48);
+/** Metros que recorre un rayo dentro del salón antes de apagarse. */
+const ALCANCE = 9;
+const MOTAS_POR_METRO = 14;
+
+type Fila = THREE.Vector4;
+
+/**
+ * El sol que cruza una puerta llena un prisma inclinado. Tres filas llevan cualquier punto
+ * a sus medidas: a lo ancho y a lo alto de la puerta (de 0 a 1) y metros recorridos dentro.
+ */
+function prisma(p: Puerta): { filas: Fila[]; alto: number } {
+  const s = SOL_DIRECCION;
+  const fondo = p.eje === 'x' ? s.z : s.x;
+  // El alero tapa el sol de arriba.
+  const lejos = Math.abs(p.alero.hasta - p.cara) / Math.abs(fondo);
+  const alto = Math.min(p.alto, p.alero.y - lejos * s.y - p.y);
+  const metros = new THREE.Vector4(p.eje === 'x' ? 0 : -1 / s.x, 0, p.eje === 'x' ? -1 / s.z : 0, p.cara / fondo);
+  const ancho = metros.clone().multiplyScalar(p.eje === 'x' ? s.x : s.z);
+  ancho.add(new THREE.Vector4(p.eje === 'x' ? 1 : 0, 0, p.eje === 'x' ? 0 : 1, p.ancho / 2 - p.centro));
+  const arriba = metros.clone().multiplyScalar(s.y).add(new THREE.Vector4(0, 1, 0, -p.y));
+  return { filas: [ancho.divideScalar(p.ancho), arriba.divideScalar(alto), metros], alto };
+}
+
+const enEste = (x: number) => x > 15;
+
+/** Rayos de sol por las puertas y el polvo que flota en ellos. */
+export class Rayos {
+  private readonly salones = [false, true].map((este) => {
+    const suyas = puertas.filter((p) => enEste(p.eje === 'x' ? p.centro : p.cara) === este);
+    return { este, filas: suyas.flatMap((p) => prisma(p).filas), motas: this.crearMotas(suyas) };
+  });
+  private readonly filas = this.salones[0].filas.map((f) => uniform(f.clone()));
+
+  constructor(escena: THREE.Scene) {
+    if (con('rayos')) escena.add(...this.salones.map((s) => s.motas));
+  }
+
+  /** Luz que suma el aire entre la cámara y lo que se ve en cada punto de la pantalla. */
+  luz(profundidad: THREE.TextureNode, camara: THREE.PerspectiveCamera) {
+    const inversa = uniform(camara.projectionMatrixInverse);
+    const mundo = uniform(camara.matrixWorld);
+    const ojo = mundo.mul(vec4(0, 0, 0, 1)).xyz.toVar();
+    const vista = getViewPosition(screenUV, profundidad.r, inversa);
+    const hacia = mundo.mul(vec4(vista, 0)).xyz.toVar();
+    const largo = hacia.length().toVar();
+    // Lo que está cerca de la cámara se ve limpio: el polvo se nota con la distancia.
+    const limpio = float(2.2);
+    const rumbo = hacia.div(largo).toVar();
+    let total: THREE.Node<'float'> = float(0);
+    for (let i = 0; i < this.filas.length; i += 3) {
+      const [ancho, alto, metros] = this.filas.slice(i, i + 3);
+      let entra: THREE.Node<'float'> = limpio;
+      let sale: THREE.Node<'float'> = largo;
+      for (const [fila, tope] of [
+        [ancho, 1],
+        [alto, 1],
+        [metros, ALCANCE],
+      ] as const) {
+        const desde = fila.xyz.dot(ojo).add(fila.w);
+        const avance = fila.xyz.dot(rumbo);
+        const paso = avance.abs().max(1e-5).mul(avance.lessThan(0).select(float(-1), float(1)));
+        const a = desde.negate().div(paso);
+        const b = float(tope).sub(desde).div(paso);
+        entra = max(entra, min(a, b));
+        sale = min(sale, max(a, b));
+      }
+      const dentro = sale.sub(entra).max(0);
+      const medio = ojo.add(rumbo.mul(entra.add(sale).mul(0.5)));
+      const en = (f: (typeof this.filas)[number]) => f.xyz.dot(medio).add(f.w);
+      const borde = (x: THREE.Node<'float'>) => smoothstep(0, 0.16, min(x, x.oneMinus()));
+      const apaga = smoothstep(ALCANCE, 0, en(metros));
+      // Vetas dentro del rayo: el aire no es igual de denso en todas partes.
+      const vetas = en(ancho).mul(23).add(time.mul(0.05)).sin().mul(en(ancho).mul(9).sub(en(alto).mul(5)).sin()).mul(0.22).add(0.85);
+      total = total.add(dentro.mul(borde(en(ancho)).mul(0.6).add(0.4)).mul(borde(en(alto)).mul(0.6).add(0.4)).mul(apaga).mul(vetas));
+    }
+    // De cara al sol el polvo brilla mucho más que con el sol a la espalda.
+    const contra = rumbo.dot(vec3(...SOL_DIRECCION.toArray())).mul(0.5).add(0.5);
+    const fase = contra.pow(4).mul(1.6).add(0.45);
+    return vec3(COLOR.r, COLOR.g, COLOR.b).mul(total.mul(fase).mul(AIRE));
+  }
+
+  private crearMotas(suyas: Puerta[]) {
+    const sitios: number[] = [];
+    const azares: number[] = [];
+    for (const p of suyas) {
+      const { alto } = prisma(p);
+      const cuantas = Math.round(MOTAS_POR_METRO * p.ancho * Math.max(alto, 0) * 4);
+      for (let i = 0; i < cuantas; i++) {
+        const t = Math.random() ** 1.3 * 6;
+        const a = p.centro + (Math.random() - 0.5) * p.ancho;
+        const punto = new THREE.Vector3(p.eje === 'x' ? a : p.cara, p.y + Math.random() * alto, p.eje === 'x' ? p.cara : a);
+        punto.addScaledVector(SOL_DIRECCION, -t);
+        if (punto.y < p.y + 0.05) continue; // Ya ha tocado el suelo.
+        sitios.push(...punto);
+        azares.push(Math.random(), Math.random(), Math.random());
+      }
+    }
+    const material = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const sitio = instancedBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(sitios), 3)) as unknown as THREE.Node<'vec3'>;
+    const azar = instancedBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(azares), 3)) as unknown as THREE.Node<'vec3'>;
+    // Flotan despacio, cada una a su aire.
+    const lento = time.mul(azar.mul(0.12).add(0.06)).add(azar.mul(40));
+    material.positionNode = sitio.add(vec3(lento.x.sin(), lento.y.sin().mul(0.6), lento.z.cos()).mul(0.22));
+    material.scaleNode = azar.x.pow(3).mul(0.008).add(0.006);
+    const redonda = smoothstep(0.5, 0.1, uv().sub(0.5).length());
+    // Al girar enseñan más o menos cara: titilan.
+    const destello = time.mul(azar.z.mul(1.5).add(0.4)).add(azar.y.mul(60)).sin().mul(0.4).add(0.6);
+    // Pegadas a la cámara serían bolas: ahí se apagan.
+    const lejana = smoothstep(2, 4.5, positionView.z.negate());
+    material.colorNode = vec4(vec3(COLOR.r, COLOR.g, COLOR.b).mul(destello.mul(1.7)), redonda.mul(lejana));
+    // No tienen relieve: no deben tocar el de lo que hay detrás.
+    material.mrtNode = mrt({ normal: vec4(0) });
+    const motas = new THREE.Sprite(material);
+    motas.count = sitios.length / 3;
+    motas.frustumCulled = false;
+    return motas;
+  }
+
+  actualizar(camara: THREE.Vector3) {
+    const salon = this.salones[enEste(camara.x) ? 1 : 0];
+    salon.filas.forEach((f, i) => this.filas[i].value.copy(f));
+    for (const s of this.salones) s.motas.visible = s === salon;
+  }
+}

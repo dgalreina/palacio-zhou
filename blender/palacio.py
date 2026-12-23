@@ -22,12 +22,12 @@ from mathutils import Vector
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
 # Estos tres valores deben coincidir con los de src/escena.ts.
-SOL_DIRECCION = Vector((-30, 23, 30)).normalized()  # del suelo hacia el sol
+SOL_DIRECCION = Vector((-18, 12, 33)).normalized()  # del suelo hacia el sol
 SOL_FUERZA = 4.6
 CIELO_FUERZA = 1.5
 MAPA_ESCALA = 1.6  # valor de luz que corresponde al blanco del mapa
 
-SOL_COLOR = (1.0, 0.80, 0.57)
+SOL_COLOR = (1.0, 0.74, 0.46)
 
 # Metros que cubre cada repetición de la textura.
 TEXTURAS = {

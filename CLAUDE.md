@@ -45,7 +45,8 @@ src/plano.ts o blender/palacio.py hay que volver a generarlo todo:
   node blender/plano.mjs
   blender -b --python blender/palacio.py -- --salida public/modelos --muestras 160
 La luz de las personas está en src/luz.ts (rebotes fotografiados en cada sitio, foco con sombra y
-llamas del salón) y los efectos de imagen (sombras de contacto, resplandor, viñeta) en src/acabado.ts; cómo responden la piel y el pelo a la luz, en src/vivo.ts;
+llamas del salón) y los efectos de imagen (sombras de contacto, resplandor, viñeta) en src/acabado.ts; cómo responden la piel y el pelo a la luz, en src/vivo.ts; los rayos de sol por las puertas y el polvo, en
+src/rayos.ts;
 la calidad es la misma en móvil y PC, y solo baja la resolución si va lento.
 El sol y MAPA_ESCALA deben valer lo mismo en blender/palacio.py y src/escena.ts.
 Cada push a main publica la web en https://dgalreina.github.io/palacio-zhou/.

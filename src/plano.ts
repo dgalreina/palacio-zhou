@@ -24,7 +24,7 @@ interface Hueco {
   ancho: number;
 }
 
-export const INICIO = { x: 0, y: 0, z: 11 };
+export const INICIO = { x: 0, y: 0, z: 9 };
 
 /** Dónde está cada personaje. `giro` en radianes: 0 mira al sur (+Z). */
 export interface Puesto {
@@ -37,6 +37,16 @@ export interface Puesto {
 
 export const personajes: Puesto[] = [{ modelo: 'cortesano', x: 1.9, y: 1.2, z: -27.2, giro: -0.3 }];
 
+/** Vano de una puerta en un muro que corre a lo largo de `eje`; `alero`, hasta dónde sale el techo. */
+export interface Puerta extends Hueco {
+  eje: 'x' | 'z';
+  cara: number;
+  y: number;
+  alto: number;
+  alero: { hasta: number; y: number };
+}
+
+export const puertas: Puerta[] = [];
 export const piezas: Pieza[] = [];
 export const tejados: Tejado[] = [];
 
@@ -83,6 +93,11 @@ function bronce(forma: 'ding' | 'lampara', x: number, z: number, y: number) {
   });
 }
 
+/** Apunta por dónde puede entrar el sol. */
+function darLuz(eje: 'x' | 'z', cara: number, y: number, hasta: number, huecos: Hueco[]) {
+  for (const h of huecos) puertas.push({ ...h, eje, cara, y, alto: ALTO_PUERTA, alero: { hasta, y: y + ALTO_MURO } });
+}
+
 /** Muro a lo largo de `eje`, abierto en los huecos y con dintel sobre ellos. */
 function muro(eje: 'x' | 'z', [desde, hasta]: Rango, cara: number, y: number, huecos: Hueco[] = []) {
   const grueso: Rango = [cara - GROSOR / 2, cara + GROSOR / 2];
@@ -115,11 +130,13 @@ function salonPrincipal() {
       bloque('tierra', [centro - 1.75, centro + 1.75], [0, (i + 1) * CONTRAHUELLA], [z - HUELLA, z]);
     }
   }
-  muro('x', [-12, 12], -22, y, [
+  const huecos = [
     { centro: -6, ancho: 2.6 },
     { centro: 0, ancho: 4 },
     { centro: 6, ancho: 2.6 },
-  ]);
+  ];
+  muro('x', [-12, 12], -22, y, huecos);
+  darLuz('x', -22, y, -17, huecos);
   muro('x', [-12, 12], -32, y);
   muro('z', [-32, -22], -12, y);
   muro('z', [-32, -22], 12, y);
@@ -143,11 +160,13 @@ function salonEste() {
     const x = 18 - (peldanos - i) * HUELLA;
     bloque('tierra', [x, x + HUELLA], [0, (i + 1) * CONTRAHUELLA], [1, 5]);
   }
-  muro('z', [-5, 11], 21, y, [
+  const huecos = [
     { centro: -2, ancho: 2.2 },
     { centro: 3, ancho: 3.4 },
     { centro: 8, ancho: 2.2 },
-  ]);
+  ];
+  muro('z', [-5, 11], 21, y, huecos);
+  darLuz('z', 21, y, 17, huecos);
   muro('z', [-5, 11], 29, y);
   muro('x', [21, 29], -5, y);
   muro('x', [21, 29], 11, y);
