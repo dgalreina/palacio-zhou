@@ -5,7 +5,9 @@ import { piezas, tejados, type Material, type Tejado } from './plano';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
 export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
-const SOL_FUERZA = 4.6;
+/** El sol y cómo se ve desde dentro: el ojo, hecho a la penumbra, no lo aguantaría entero. */
+export const SOL_FUERZA = 4.6;
+export const SOL_DESDE_DENTRO = 2.9;
 const CIELO_FUERZA = 1.5;
 const MAPA_ESCALA = 1.6;
 
@@ -57,6 +59,7 @@ function crearSol() {
   const sol = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.46), SOL_FUERZA);
   sol.target.position.set(6, 0, -9);
   sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 55);
+  sol.name = 'sol';
   sol.castShadow = true;
   sol.shadow.mapSize.setScalar(4096);
   sol.shadow.normalBias = 0.05;

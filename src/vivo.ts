@@ -36,8 +36,12 @@ const PIEL_GRASA_RUGOSIDAD = 0.34;
 
 class LuzPiel extends THREE.PhysicalLightingModel {
   override direct(entrada: THREE.LightingModelDirectInput, builder: THREE.NodeBuilder) {
-    super.direct(entrada, builder);
-    const { direccion, luz, difusa, reflejo } = leer(entrada);
+    const { direccion, luz: entera, difusa, reflejo } = leer(entrada);
+    // Una luz de detrás solo rozaría el borde de la piel, y ahí deja puntos sueltos encendidos.
+    const detras = smoothstep(0.1, -0.3, positionViewDirection.dot(direccion));
+    const borde = smoothstep(0.45, 0.1, normalView.dot(positionViewDirection));
+    const luz = entera.mul(detras.mul(borde).oneMinus()).toVar();
+    super.direct({ ...entrada, lightColor: luz }, builder);
     // La luz que entra y sale por otro sitio no distingue poros: se usa el relieve suavizado.
     const suave = mix(normalView, normalViewGeometry, 0.6).normalize() as Vec3;
     const cara = suave.dot(direccion);

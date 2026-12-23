@@ -2,8 +2,9 @@ import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
 import { CamaraOrbital } from './camara';
 import { iniciarEntrada } from './entrada';
-import { CAPA_SOL, claridadEn, crearEscena } from './escena';
+import { CAPA_SOL, claridadEn, crearEscena, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
+import { lustrar } from './lustre';
 import { Luces } from './luz';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
@@ -28,6 +29,7 @@ THREE.DefaultLoadingManager.onProgress = (_, hechos, total) => {
 };
 
 const escena = await crearEscena();
+const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
 const luces = new Luces(escena);
 const gente = personajes.map((puesto) => new Personaje(puesto, luces));
 for (const { grupo } of gente) escena.add(grupo);
@@ -73,6 +75,7 @@ async function prepararTodo() {
   const personas = [jugadora.grupo, ...gente.map((p) => p.grupo)];
   for (const p of personas) p.visible = false;
   luces.fotografiar(renderer);
+  lustrar(escena, luces.fotos);
   for (const p of personas) p.visible = true;
   escena.traverse((o) => o.layers.enable(CAPA_SOL));
   for (const p of gente) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
@@ -110,6 +113,7 @@ renderer.setAnimationLoop(() => {
   const sombra = THREE.MathUtils.clamp((1 - claridadEn(camara.camara.position)) / 0.55, 0, 1);
   const pedida = THREE.MathUtils.lerp(EXPOSICION.patio, EXPOSICION.salon, sombra);
   renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, pedida, 2.5, dt);
+  sol.intensity = THREE.MathUtils.damp(sol.intensity, THREE.MathUtils.lerp(SOL_FUERZA, SOL_DESDE_DENTRO, sombra), 2.5, dt);
   jugadora.mostrar(camara.cercania > 0.9);
   luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
   rayos.actualizar(camara.camara.position);
