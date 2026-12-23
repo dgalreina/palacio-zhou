@@ -12,6 +12,8 @@ const LUSTRE_NEGRO = 0.55;
 const DISTANCIA_MECHONES = 14;
 /** Repeticiones de la trama en la textura de la ropa: hilos de medio milímetro. */
 const TRAMA_REPITE = 170;
+/** Lo mismo en las telas de la protagonista, que se repiten: cuántas veces cabe la trama en cada una. */
+const TRAMA_TELAS: Record<string, readonly [number, number]> = { ropa: [TRAMA_REPITE, TRAMA_REPITE], seda: [80, 80], brocado: [70, 50] };
 const TRAMA_FUERZA = 0.55;
 let trama: THREE.DataTexture | undefined;
 /** Repeticiones de los poros en la textura de la piel: uno cada medio milímetro. */
@@ -108,7 +110,7 @@ function tejer(material: THREE.MeshStandardMaterial) {
   THREE.MeshStandardMaterial.prototype.copy.call(tejido, material);
   tejido.name = material.name;
   const pliegues = texture(material.normalMap!).xyz.mul(2).sub(1);
-  const hilos = texture(trama, uv().mul(TRAMA_REPITE)).xyz.mul(2).sub(1);
+  const hilos = texture(trama, uv().mul(vec2(...TRAMA_TELAS[material.name]!))).xyz.mul(2).sub(1);
   const suma = vec3(pliegues.xy.add(hilos.xy.mul(TRAMA_FUERZA)), pliegues.z).normalize();
   tejido.normalNode = normalMap(suma.mul(0.5).add(0.5), vec2(material.normalScale.x, material.normalScale.y));
   return tejido;
@@ -173,7 +175,7 @@ export class Figura {
         const original = o.material as THREE.MeshStandardMaterial;
         let material = hechos.get(original);
         if (!material) {
-          if (original.name === 'ropa' && original.normalMap) material = tejer(original);
+          if (original.name in TRAMA_TELAS && original.normalMap) material = tejer(original);
           else if (original.name === 'melena' && original.normalMap) material = peinar(original, maquillada);
           else material = programable(original, maquillada);
           material.envNode = ambiente.nodo;

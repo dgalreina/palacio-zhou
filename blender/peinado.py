@@ -452,7 +452,8 @@ def peinar(cuerpo, rig, nacimiento):
     base, casco = v.peinar(cuerpo, rig, hitos=nacimiento, eje_mono=MONO, repite=5, rugosidad=0.55, borde=0.07,
                            color=tuple(0.6 * c for c in NEGRO))
     for nombre in ("pelo-mono", "horquilla", "horquilla-remate"):
-        bpy.data.objects.remove(bpy.data.objects[nombre], do_unlink=True)
+        if nombre in bpy.data.objects:
+            bpy.data.objects.remove(bpy.data.objects[nombre], do_unlink=True)
     m = Melena(cuerpo)
     base = CENTRO + MONO * (m.radio(MONO) + 0.004)
     raya(m, rig)

@@ -5,7 +5,7 @@ import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
 import { Figura } from './figura';
 import { Ambiente, type Luces } from './luz';
-import { Melena } from './melena';
+import { Colgante, MANGAS, PELO } from './melena';
 
 const ANDAR = 2.2;
 const DEPRISA = 4.5;
@@ -20,7 +20,8 @@ export class Jugadora {
   /** Lo que se ve; se separa del grupo para suavizar los escalones. */
   private readonly modelo = new THREE.Group();
   private figura?: Figura;
-  private melena?: Melena;
+  /** La melena y las mangas, que se mueven con inercia. */
+  private colgantes: Colgante[] = [];
   private claridad = 1;
   private readonly ambiente: Ambiente;
   private mezclador?: THREE.AnimationMixer;
@@ -48,13 +49,13 @@ export class Jugadora {
     this.figura = new Figura(scene, this.ambiente, true);
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) {
-      clip.tracks = clip.tracks.filter((pista) => !/Melena\d/.test(pista.name)); // Esa la mueve la inercia.
+      clip.tracks = clip.tracks.filter((pista) => !/(Melena|Manga(Left|Right))\d/.test(pista.name)); // Esas las mueve la inercia.
       const accion = this.mezclador.clipAction(clip);
       accion.play().setEffectiveWeight(clip.name === 'Reposo' ? 1 : 0);
       this.acciones.set(clip.name, accion);
     }
     this.modelo.add(scene);
-    this.melena = new Melena(scene);
+    this.colgantes = [PELO, ...MANGAS].map((caida) => new Colgante(scene, caida));
   }
 
   /** Figura de emergencia, por si el modelo no carga. */
@@ -96,7 +97,7 @@ export class Jugadora {
       const diferencia = Math.atan2(Math.sin(rumbo - actual), Math.cos(rumbo - actual));
       this.grupo.rotation.y = actual + diferencia * (1 - Math.exp(-10 * dt));
     }
-    this.melena?.actualizar(dt);
+    for (const colgante of this.colgantes) colgante.actualizar(dt);
   }
 
   /** Mezcla reposo, andar y correr según la velocidad. */

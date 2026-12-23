@@ -3,13 +3,9 @@ import * as THREE from 'three/webgpu';
 /** Paso fijo de la simulación, en segundos. */
 const PASO = 1 / 90;
 const PASOS_MAXIMOS = 6;
-/** Lo que tira de cada punto hacia su sitio, arriba y en la punta (1/s²): poco es pelo suelto. */
-const FIRME = [170, 34] as const;
 /** Lo que frena el aire (1/s) y qué parte de la velocidad del cuerpo arrastra el aire consigo. */
 const FRENO = 4;
 const ARRASTRE = 0.88;
-/** Lo que puede apartarse cada tramo de su caída, arriba y en la punta (radianes). */
-const DOBLA = [0.3, 0.75] as const;
 /** Cuánto puede entrar un punto hacia la espalda, y separarse de lado, en metros. */
 const HUNDE = 0.004;
 const LADO = 0.13;
@@ -17,6 +13,26 @@ const LADO = 0.13;
 const ABRE = 1.7;
 /** Si de una imagen a otra salta más que esto, se recoloca sin columpiarse. */
 const SALTO = 1.2;
+
+export interface Caida {
+  /** Cómo se llaman sus huesos, con el número de cadena y el de tramo. */
+  huesos: RegExp;
+  /** Lo que tira de cada punto hacia su sitio, arriba y en la punta (1/s²): poco es muy suelto. */
+  firme: readonly [number, number];
+  /** Lo que puede apartarse cada tramo de su caída, arriba y en la punta (radianes). */
+  dobla: readonly [number, number];
+  /** Cuánto sigue colgando a plomo cuando gira aquello de lo que cuelga, de 0 a 1. */
+  aplomo: number;
+  /** Descansa en la espalda: ni la atraviesa ni se sale por el costado. */
+  espalda: boolean;
+}
+
+export const PELO: Caida = { huesos: /Melena(\d+)_(\d+)$/, firme: [170, 34], dobla: [0.3, 0.75], aplomo: 0, espalda: true };
+const MANGA = { firme: [210, 60], dobla: [0.35, 0.6], aplomo: 0.8, espalda: false } as const;
+export const MANGAS: readonly Caida[] = [
+  { huesos: /MangaLeft(\d+)_(\d+)$/, ...MANGA },
+  { huesos: /MangaRight(\d+)_(\d+)$/, ...MANGA },
+];
 
 interface Eslabon {
   /** El hueso que va de este punto al siguiente; la punta no tiene. */
@@ -41,21 +57,26 @@ const q2 = new THREE.Quaternion();
 const q3 = new THREE.Quaternion();
 
 /**
- * La melena suelta: cadenas de huesos que cuelgan del pecho y siguen al cuerpo con
- * inercia. Al girar o frenar cada mechón se queda atrás, se abre y vuelve a su sitio.
+ * Lo que cuelga suelto, la melena o una manga: cadenas de huesos que siguen al cuerpo con
+ * inercia. Al girar o frenar cada una se queda atrás, se abre y vuelve a su sitio.
  */
-export class Melena {
+export class Colgante {
   private readonly cadenas: Eslabon[][] = [];
   private readonly pecho?: THREE.Object3D;
   private resto = 0;
   private reloj = 0;
   private colocada = false;
+  /** Giro que tiene en reposo aquello de lo que cuelga, visto desde el modelo. */
+  private readonly plomo = new THREE.Quaternion();
 
-  constructor(private readonly modelo: THREE.Object3D) {
+  constructor(
+    private readonly modelo: THREE.Object3D,
+    private readonly caida: Caida,
+  ) {
     const huesos = new Map<string, THREE.Object3D>();
     modelo.updateWorldMatrix(true, true);
     modelo.traverse((o) => {
-      const [, cadena, tramo] = /Melena(\d+)_(\d+)$/.exec(o.name) ?? [];
+      const [, cadena, tramo] = caida.huesos.exec(o.name) ?? [];
       if (cadena) huesos.set(`${cadena}_${tramo}`, o);
     });
     this.pecho = huesos.get('0_0')?.parent ?? undefined;
@@ -75,8 +96,8 @@ export class Melena {
       cadena.push(this.eslabon(punta, cadena[n - 1]!.giro));
       cadena.forEach((e, i) => {
         e.largo = i > 0 ? e.sitio.distanceTo(cadena[i - 1]!.sitio) : 0;
-        e.dobla = THREE.MathUtils.lerp(...DOBLA, i / n);
-        e.firme = THREE.MathUtils.lerp(...FIRME, (i / n) ** 0.6);
+        e.dobla = THREE.MathUtils.lerp(...caida.dobla, i / n);
+        e.firme = THREE.MathUtils.lerp(...caida.firme, (i / n) ** 0.6);
       });
       this.cadenas.push(cadena);
     }
@@ -97,11 +118,19 @@ export class Melena {
     if (!this.pecho || dt <= 0) return;
     this.pecho.updateWorldMatrix(true, false);
     const raiz = this.cadenas[0]![0]!;
+    const giroModelo = this.modelo.getWorldQuaternion(q1);
+    // La primera vez el cuerpo está en reposo: así es como cuelga a plomo.
+    if (!this.colocada) this.plomo.copy(giroModelo).invert().multiply(this.pecho.getWorldQuaternion(q2));
+    const aPlomo = q2.copy(giroModelo).multiply(this.plomo);
     const salta = v1.copy(raiz.sitio).applyMatrix4(this.pecho.matrixWorld).distanceTo(raiz.meta) > SALTO;
     for (const cadena of this.cadenas) {
-      for (const e of cadena) {
+      for (const [i, e] of cadena.entries()) {
         e.metaPrevia.copy(e.meta);
         e.meta.copy(e.sitio).applyMatrix4(this.pecho.matrixWorld);
+        if (this.caida.aplomo && i > 0) {
+          v2.subVectors(e.sitio, cadena[0]!.sitio).applyQuaternion(aPlomo).add(cadena[0]!.meta);
+          e.meta.lerp(v2, this.caida.aplomo * Math.sqrt(i / (cadena.length - 1)));
+        }
         if (salta || !this.colocada) {
           e.metaPrevia.copy(e.meta);
           e.punto.copy(e.meta);
@@ -143,11 +172,13 @@ export class Melena {
         const vecina = this.cadenas[c - 1]?.[i];
         if (vecina) this.juntar(e, vecina);
         // Ni atraviesa la espalda ni se sale por el costado.
-        const dentro = e.punto.dot(atras) - meta.dot(atras) + HUNDE;
-        if (dentro < 0) e.punto.addScaledVector(atras, -dentro);
-        const fuera = e.punto.dot(lado) - meta.dot(lado);
-        if (Math.abs(fuera) > LADO) e.punto.addScaledVector(lado, Math.sign(fuera) * LADO - fuera);
-        // El pelo no se estira.
+        if (this.caida.espalda) {
+          const dentro = e.punto.dot(atras) - meta.dot(atras) + HUNDE;
+          if (dentro < 0) e.punto.addScaledVector(atras, -dentro);
+          const fuera = e.punto.dot(lado) - meta.dot(lado);
+          if (Math.abs(fuera) > LADO) e.punto.addScaledVector(lado, Math.sign(fuera) * LADO - fuera);
+        }
+        // No se estira.
         const arriba = cadena[i - 1]!.punto;
         e.punto.sub(arriba).normalize();
         const caida = v3.lerpVectors(cadena[i - 1]!.metaPrevia, cadena[i - 1]!.meta, avance).subVectors(meta, v3).normalize();

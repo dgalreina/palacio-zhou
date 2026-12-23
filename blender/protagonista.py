@@ -19,6 +19,7 @@ import animacion
 import facciones
 import maquillaje
 import peinado
+import ropa
 import rostro
 import vestuario
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
@@ -43,11 +44,22 @@ FENOTIPO = {
 RASGOS = {
     "head-oval": 0.4,
     "nose-point-width-decr": 0.3,
-    "torso-scale-horiz-decr": 0.35,
+    # Cuerpo esbelto, de hombros estrechos y caídos: el volumen lo pone la ropa.
+    "torso-scale-horiz-decr": 0.45,
+    "measure-shoulder-dist-decr": 0.55,
+    "torso-vshape-decr": 0.35,
+    "measure-neck-circ-decr": 0.35,
+    "measure-upperarm-circ-decr": 0.4,
+    "measure-wrist-circ-decr": 0.4,
 }
 LADOS = {
     "eye-scale-incr": 0.7,
     "ear-wing-decr": 0.6,
+    "upperarm-shoulder-muscle-decr": 0.7,
+    "hand-scale-decr": 0.25,
+    "hand-fingers-diameter-decr": 0.35,
+    "hand-fingers-length-incr": 0.15,
+    "hand-fingers-distance-decr": 0.8,
 }
 TONO = (230, 184, 162)  # Piel clara, empolvada.
 
@@ -315,14 +327,14 @@ def main():
     fijar_forma(cuerpo)
     rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     arreglar_materiales()
-    vestuario.vestir(cuerpo, rig)
+    ropa.vestir(cuerpo, rig)
     vestuario.recortar_cuerpo(cuerpo, rig)
     poner_cara(cuerpo, rig)
     for o in bpy.data.objects:  # Al unirlas, las piezas sin color propio quedarían en negro.
         if o.type == "MESH" and "mechon" not in o.data.color_attributes and o != cuerpo:
             capa = o.data.color_attributes.new("mechon", "FLOAT_COLOR", "POINT")
             capa.data.foreach_set("color", np.ones(len(o.data.vertices) * 4, np.float32))
-    juntar("vestuario", ("tunica", "faja", "zapato", "colgante", "pelo", "horquilla"))
+    juntar("vestuario", ("tunica", "falda", "gasa", "medallon", "forro", "cuello", "faja", "joya", "zapato", "pelo", "horquilla"))
     acciones = animacion.animar(rig)
     altura = max(v.co.z for v in cuerpo.data.vertices)
     print(f"ALTURA {altura:.3f} m")
