@@ -86,8 +86,8 @@ export class Luces {
     this.actualizar(new THREE.Vector3(), 1, 0);
   }
 
-  /** Fotografía los sitios. Antes hay que esconder a la gente. */
-  fotografiar(renderer: THREE.WebGPURenderer) {
+  /** Fotografía los sitios, con un respiro entre uno y otro. Antes hay que esconder a la gente. */
+  async fotografiar(renderer: THREE.WebGPURenderer, respiro: () => Promise<void>) {
     // Las luces propias ya dan directamente a las personas: en la foto contarían dos veces.
     const propias = [this.foco, ...this.llamas];
     for (const l of propias) l.visible = false;
@@ -95,6 +95,7 @@ export class Luces {
       this.camaras[s].position.copy(SITIOS[s]);
       this.camaras[s].update(renderer, this.escena);
       this.fotos[s].needsPMREMUpdate = true;
+      await respiro();
     }
     for (const l of propias) l.visible = true;
   }

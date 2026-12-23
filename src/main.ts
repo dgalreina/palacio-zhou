@@ -23,9 +23,10 @@ iniciarEntrada(renderer.domElement);
 
 const carga = document.getElementById('carga')!;
 const barra = document.getElementById('barra') as HTMLProgressElement;
+const avanzar = (hasta: number) => (barra.value = Math.max(barra.value, hasta));
 THREE.DefaultLoadingManager.onProgress = (_, hechos, total) => {
   // El total crece según se descubren archivos; la barra nunca va hacia atrás.
-  barra.value = Math.max(barra.value, (0.9 * hechos) / total);
+  avanzar((0.6 * hechos) / total);
 };
 
 const escena = await crearEscena();
@@ -69,12 +70,30 @@ function cuidarFluidez(dt: number) {
   imagenes = tiempo = 0;
 }
 
+/** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
+const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
+
+/** Espera a que la tarjeta gráfica acabe lo que tiene encargado: dibujar solo se lo encarga. */
+async function graficaLibre() {
+  const { device, gl } = renderer.backend as unknown as { device?: GPUDevice; gl?: WebGL2RenderingContext };
+  if (device) return device.queue.onSubmittedWorkDone();
+  const aviso = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!gl || !aviso) return;
+  gl.flush();
+  const tope = performance.now() + 30_000;
+  while (gl.clientWaitSync(aviso, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < tope) await respiro();
+  gl.deleteSync(aviso);
+}
+
 /** Dibuja una vez todo el palacio, también lo que no se ve, para que nada aparezca tarde ni dé tirones. */
 async function prepararTodo() {
   await Promise.all([renderer.init(), jugadora.lista, ...gente.map((p) => p.lista)]);
   const personas = [jugadora.grupo, ...gente.map((p) => p.grupo)];
   for (const p of personas) p.visible = false;
-  luces.fotografiar(renderer);
+  avanzar(0.62);
+  await respiro();
+  await luces.fotografiar(renderer, respiro);
+  avanzar(0.7);
   lustrar(escena, luces.fotos);
   for (const p of personas) p.visible = true;
   escena.traverse((o) => o.layers.enable(CAPA_SOL));
@@ -85,11 +104,39 @@ async function prepararTodo() {
     o.frustumCulled = false;
   });
   camara.actualizar(jugadora.grupo.position, 0);
+  await respiro();
+  await acabado.preparar();
+  avanzar(0.85);
+  await respiro();
   acabado.render();
+  await graficaLibre();
+  avanzar(0.92);
+  await respiro();
   for (const o of ocultables) o.frustumCulled = true;
 }
 await prepararTodo().catch((error) => console.error('No se pudo preparar todo por adelantado', error));
-carga.remove();
+
+/**
+ * La pantalla de carga se queda hasta que el juego se mueve de verdad: la primera vez, la
+ * tarjeta gráfica sigue preparándose después de dibujar, y se vería todo en negro.
+ */
+const FLUIDAS = 4;
+const ESPERA_MAXIMA = 40_000;
+const empieza = performance.now();
+let seguidas = 0;
+let ultima = empieza;
+function abrirPuertas() {
+  const ahora = performance.now();
+  seguidas = ahora - ultima < 200 ? seguidas + 1 : 0;
+  ultima = ahora;
+  avanzar(0.92 + 0.02 * seguidas);
+  if (seguidas < FLUIDAS && ahora - empieza < ESPERA_MAXIMA) return;
+  carga.classList.add('abierta');
+  carga.addEventListener('transitionend', () => carga.remove());
+  setTimeout(() => carga.remove(), 1500); // Por si no hay transición.
+  cargando = false;
+}
+let cargando = true;
 
 const vista = new THREE.Frustum();
 const proyeccion = new THREE.Matrix4();
@@ -98,7 +145,7 @@ renderer.setAnimationLoop(() => {
   reloj.update();
   // Tope para que una pausa larga (pestaña oculta) no provoque un salto.
   const dt = Math.min(reloj.getDelta(), 0.1);
-  cuidarFluidez(reloj.getDelta());
+  if (!cargando) cuidarFluidez(reloj.getDelta());
   jugadora.actualizar(camara.giro, dt);
   camara.actualizar(jugadora.grupo.position, dt);
   camara.camara.updateMatrixWorld();
@@ -118,4 +165,5 @@ renderer.setAnimationLoop(() => {
   luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
   rayos.actualizar(camara.camara.position);
   acabado.render();
+  if (cargando) abrirPuertas();
 });

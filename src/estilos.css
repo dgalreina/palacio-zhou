@@ -12,6 +12,7 @@ body {
 
 #carga {
   position: fixed;
+  z-index: 10; /* Por encima del mando táctil. */
   inset: 0;
   display: grid;
   place-content: center;
@@ -19,6 +20,24 @@ body {
   background: #000;
   color: #d8c3a0;
   font: 1.1rem Georgia, serif;
+  transition: opacity 0.7s ease-out;
+}
+
+#carga.abierta {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Late aunque la página esté ocupada: que se vea que sigue viva. */
+#carga p {
+  animation: latir 1.8s ease-in-out infinite alternate;
+  will-change: opacity;
+}
+
+@keyframes latir {
+  to {
+    opacity: 0.45;
+  }
 }
 
 #carga progress {

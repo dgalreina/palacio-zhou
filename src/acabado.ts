@@ -29,7 +29,7 @@ export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene
     contacto.thickness.value = 0.6;
     contacto.scale.value = 1;
     contacto.samples.value = 12;
-    const limpio = denoise(contacto.getTextureNode(), { depth: profundidad, normal, camera: camara });
+    const limpio = !con('limpieza') ? contacto.getTextureNode() : denoise(contacto.getTextureNode(), { depth: profundidad, normal, camera: camara });
     // La sombra de contacto conserva algo del color, como los rebotes de verdad.
     const sombra = limpio.r;
     color = color.mul(mix(vec3(sombra), vec3(sombra.pow(0.75), sombra, sombra.pow(1.1)), 0.6));
@@ -41,5 +41,9 @@ export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene
     color = color.mul(mix(float(1), float(0.72), smoothstep(0.35, 0.8, lejos)));
   }
   tuberia.outputNode = vec4(color, 1);
-  return tuberia;
+  return {
+    render: () => tuberia.render(),
+    /** Prepara los materiales de la escena sin parar la página. */
+    preparar: () => pase.compileAsync(renderer),
+  };
 }
