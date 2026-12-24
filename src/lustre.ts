@@ -13,6 +13,7 @@ import {
 } from 'three/tsl';
 import { con } from './acabado';
 import type { Luces } from './luz';
+import { TRONO } from './plano';
 
 /** Lo pulido del palacio: rugosidad del reflejo y cuánto refleja de frente. */
 const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
@@ -20,6 +21,8 @@ const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
   negro: { rugoso: 0.24, fuerza: 0.03 },
   bronce: { rugoso: 0.3, fuerza: 1 },
   oro: { rugoso: 0.28, fuerza: 1 },
+  herraje: { rugoso: 0.34, fuerza: 1 },
+  friso: { rugoso: 0.3, fuerza: 0.03 },
 };
 
 /**
@@ -46,8 +49,8 @@ function pulir(original: THREE.MeshStandardMaterial, { rugoso, fuerza }: { rugos
   material.name = original.name;
   const foto = (t: THREE.Texture) => pmremTexture(t, reflectVector, float(rugoso)).rgb;
   // Cada pieza refleja el sitio donde está: el patio o su salón.
-  const enPrincipal = smoothstep(-20.5, -22.5, positionWorld.z);
-  const enEste = smoothstep(19.5, 21.5, positionWorld.x);
+  const enPrincipal = smoothstep(TRONO.z + 1.5, TRONO.z - 0.5, positionWorld.z).mul(positionWorld.y.greaterThan(TRONO.y).select(1, 0));
+  const enEste = smoothstep(19.5, 21.5, positionWorld.x).mul(smoothstep(-12, -10, positionWorld.z));
   const reflejo = mix(mix(foto(fotos.patio), foto(fotos.principal), enPrincipal), foto(fotos.este), enEste);
   const rasante = normalView.dot(positionViewDirection).clamp().oneMinus().pow(5);
   if (fuerza === 1) {

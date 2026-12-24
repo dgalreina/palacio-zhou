@@ -8,3 +8,5 @@ Texturas de Poly Haven (polyhaven.com), licencia CC0, teñidas para este proyect
 - laca: wood_table_worn
 - losas: rock_tile_floor
 - teja: gravel_concrete_03
+
+Las de herraje y friso son propias: las dibuja pinturas.py.

@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { luminance, mix, pmremTexture, uniform, vec3 } from 'three/tsl';
-import { piezas } from './plano';
+import { enSalonEste, piezas, TRONO } from './plano';
 
 /** Sitios desde los que se fotografía la luz que recibe la gente. */
 const SITIOS = {
   patio: new THREE.Vector3(3, 1.6, 0),
-  principal: new THREE.Vector3(0.5, 2.7, -26),
+  principal: new THREE.Vector3(0.5, TRONO.y + 1.5, TRONO.z - 4),
   este: new THREE.Vector3(24, 2.3, 3),
 };
 type Sitio = keyof typeof SITIOS;
@@ -13,7 +13,7 @@ const LADO_FOTO = 256;
 
 /** Los dos salones: el foco entra alto, desde las puertas, y cruza hasta el fondo. */
 const FOCOS: Record<Exclude<Sitio, 'patio'>, { desde: THREE.Vector3; hacia: THREE.Vector3 }> = {
-  principal: { desde: new THREE.Vector3(-2.9, 4.5, -23), hacia: new THREE.Vector3(1.6, 1.4, -28) },
+  principal: { desde: new THREE.Vector3(-2.9, TRONO.y + 3.3, TRONO.z - 1), hacia: new THREE.Vector3(1.6, TRONO.y + 0.2, TRONO.z - 6) },
   este: { desde: new THREE.Vector3(21.6, 5, 0.2), hacia: new THREE.Vector3(26, 1, 4) },
 };
 const FOCO_FUERZA = 22;
@@ -22,7 +22,7 @@ const REBOTE_COLOR = 0.45;
 const LLAMA_FUERZA = 4;
 const LLAMA_ALTURA = 1.38;
 
-const salonDe = (x: number) => (x > 15 ? 'este' : 'principal');
+const salonDe = (p: THREE.Vector3) => (enSalonEste(p.x, p.z) ? 'este' : 'principal');
 
 /** Luz que rodea a alguien: mezcla de la del patio y la del salón que tenga más cerca. */
 export class Ambiente {
@@ -42,7 +42,7 @@ export class Ambiente {
 
   /** `claridad`: 1 al aire libre y menos cuanto más dentro. */
   situar(p: THREE.Vector3, claridad: number) {
-    const foto = this.fotos[salonDe(p.x)];
+    const foto = this.fotos[salonDe(p)];
     if (this.dentro.value !== foto) this.dentro.value = foto;
     this.bajoTecho.value = THREE.MathUtils.clamp((1 - claridad) / 0.55, 0, 1);
   }
@@ -102,7 +102,7 @@ export class Luces {
 
   /** `claridad`: la del sitio de la protagonista. Al aire libre la sombra del salón no cambia. */
   actualizar(p: THREE.Vector3, claridad: number, dt: number) {
-    const salon = salonDe(p.x);
+    const salon = salonDe(p);
     const cambia = salon !== this.salon;
     this.salon = salon;
     this.foco.shadow.autoUpdate = claridad < 0.98;
@@ -110,7 +110,7 @@ export class Luces {
     this.foco.position.copy(FOCOS[salon].desde);
     this.foco.target.position.copy(FOCOS[salon].hacia);
     this.tiempo += dt;
-    const cercanas = this.soportes.filter((q) => salonDe(q.x) === salon);
+    const cercanas = this.soportes.filter((q) => salonDe(q) === salon);
     this.llamas.forEach((llama, i) => {
       llama.position.copy(cercanas[i]);
       const t = this.tiempo * 1.7 + i * 5;

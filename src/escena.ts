@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { cargarModelo, cargarTextura } from './modelos';
-import { tejados } from './plano';
+import { RECINTO, tejados } from './plano';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
 export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
@@ -43,10 +43,12 @@ async function levantarPalacio(escena: THREE.Scene) {
   escena.add(palacio.scene, crearLejania(palacio.scene, cielo));
 }
 
+const ALTURA_PALACIO = Math.max(...tejados.map((t) => t.y + t.alto)) + 1;
+
 function crearSol() {
   const sol = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.46), SOL_FUERZA);
   sol.target.position.set(6, 0, -9);
-  sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 55);
+  sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 90);
   sol.name = 'sol';
   sol.castShadow = true;
   sol.shadow.mapSize.setScalar(4096);
@@ -55,10 +57,23 @@ function crearSol() {
   sol.shadow.radius = 2;
   const sombra = sol.shadow.camera;
   sombra.layers.set(CAPA_SOL);
-  sombra.left = sombra.bottom = -42;
-  sombra.right = sombra.top = 42;
-  sombra.near = 1;
-  sombra.far = 110;
+  // Se ajusta a lo que ocupa el palacio visto desde el sol: así no se malgasta detalle.
+  sol.updateMatrixWorld();
+  sol.target.updateMatrixWorld();
+  sol.shadow.updateMatrices(sol);
+  const caja = new THREE.Box3();
+  const { x0, x1, z0, z1 } = RECINTO;
+  for (const x of [x0 - 1, x1 + 1]) {
+    for (const z of [z0 - 1, z1 + 1]) {
+      for (const y of [0, ALTURA_PALACIO]) caja.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(sombra.matrixWorldInverse));
+    }
+  }
+  sombra.left = caja.min.x;
+  sombra.right = caja.max.x;
+  sombra.bottom = caja.min.y;
+  sombra.top = caja.max.y;
+  sombra.near = -caja.max.z;
+  sombra.far = -caja.min.z;
   return [sol, sol.target];
 }
 
