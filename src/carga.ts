@@ -28,6 +28,8 @@ export const compatible = direccion.has('compatible');
 
 let paso = 'Descargando el palacio';
 let abierta = false;
+/** Fallo del que no se vuelve: la pantalla se queda puesta. */
+let rota = false;
 let vigia = 0;
 
 function leerMarca(): string | null {
@@ -50,7 +52,7 @@ function marcar(valor: string | null) {
 
 /** Avanza la barra, que nunca va hacia atrás, y dice qué se está haciendo. */
 export function avanzar(hasta: number, texto = paso, detalle = '') {
-  if (abierta) return;
+  if (abierta || rota) return;
   if (texto !== paso) marcar(texto); // Desde aquí trabaja la gráfica: es donde un móvil justo se cierra.
   paso = texto;
   barra.value = Math.max(barra.value, hasta);
@@ -68,7 +70,7 @@ function vigilar() {
 }
 
 function avisar(mensaje: string, tecnico: string) {
-  if (abierta) return;
+  if (abierta && !rota) return;
   $('mensaje').textContent = mensaje;
   $('tecnico').textContent = `${tecnico}\n${navigator.userAgent}`;
   $('fallo').hidden = false;
@@ -77,7 +79,7 @@ function avisar(mensaje: string, tecnico: string) {
 const visto = new Set<unknown>();
 /** Enseña un error. Si aun así el juego consigue abrirse, el aviso se va con la pantalla. */
 export function fallar(error: unknown, mensaje = 'Algo ha fallado al abrir el juego.') {
-  if (visto.has(error)) return;
+  if (visto.has(error) || rota) return;
   visto.add(error);
   console.error(mensaje, error);
   clearTimeout(vigia);
@@ -85,13 +87,25 @@ export function fallar(error: unknown, mensaje = 'Algo ha fallado al abrir el ju
   avisar(mensaje, `Paso: ${paso}\n${causa}`);
 }
 
+/** Lo mismo, pero el juego ya no puede seguir. Si estaba abierto, vuelve la pantalla con el aviso. */
+export function romper(error: Error, mensaje: string) {
+  if (rota) return;
+  visto.add(error);
+  rota = true;
+  clearTimeout(vigia);
+  if (abierta) for (const id of ['tanto', 'barra', 'fase', 'detalle']) $(id).hidden = true;
+  pantalla.hidden = false;
+  pantalla.classList.remove('abierta');
+  avisar(mensaje, `Paso: ${abierta ? 'jugando' : paso}\n${error.message}`);
+}
+
 export function abrir() {
+  if (rota) return;
   abierta = true;
   clearTimeout(vigia);
   marcar(null);
   pantalla.classList.add('abierta');
-  pantalla.addEventListener('transitionend', () => pantalla.remove());
-  setTimeout(() => pantalla.remove(), 1500); // Por si no hay transición.
+  setTimeout(() => (pantalla.hidden = !rota), 1000); // Cuando acaba de desvanecerse.
   if (compatible) anunciarModo();
 }
 

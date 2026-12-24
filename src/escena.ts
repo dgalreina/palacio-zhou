@@ -96,11 +96,14 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE
 function crearLejania(palacio: THREE.Object3D, cielo: THREE.Texture) {
   let mapa: THREE.Texture | null = null;
   palacio.traverse((o) => {
-    if (o instanceof THREE.Mesh && o.material.name === 'tierra') mapa = o.material.map.clone();
+    if (o instanceof THREE.Mesh && o.material.name === 'tierra') mapa = o.material.map;
   });
-  if (mapa) (mapa as THREE.Texture).repeat.set(230, 230);
+  // La tierra se repite por la malla y no por la textura: así vale la misma que la del patio.
+  const plano = new THREE.PlaneGeometry(600, 600);
+  const uv = plano.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 230, uv.getY(i) * 230);
   const suelo = new THREE.Mesh(
-    new THREE.PlaneGeometry(600, 600),
+    plano,
     new THREE.MeshStandardMaterial({
       map: mapa,
       color: 0xc8c0a0,

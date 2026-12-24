@@ -1,13 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
 import { CamaraOrbital } from './camara';
-import { abrir, avanzar, compatible, fallar } from './carga';
+import { abrir, avanzar, compatible, fallar, romper } from './carga';
 import { iniciarEntrada } from './entrada';
 import { CAPA_SOL, claridadEn, crearEscena, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
-import { soltarDescompresor } from './modelos';
+import { cargarCon, soltarDescompresor } from './modelos';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { INICIO, personajes, piezas } from './plano';
@@ -26,12 +26,20 @@ iniciarEntrada(renderer.domElement);
 const alPerderse = renderer.onDeviceLost;
 renderer.onDeviceLost = (info) => {
   alPerderse.call(renderer, info);
-  fallar(new Error(`${info.api}: ${info.message}`), 'La tarjeta gráfica se ha parado, seguramente por falta de memoria. Cierra otras páginas y prueba el modo compatible.');
+  renderer.setAnimationLoop(null);
+  romper(new Error(`${info.api}: ${info.message}`), 'La tarjeta gráfica se ha parado, seguramente por falta de memoria. Vuelve a intentarlo y, si se repite, cierra otras páginas o prueba el modo compatible.');
+};
+const alFallar = renderer.onError;
+renderer.onError = (info) => {
+  alFallar.call(renderer, info);
+  const { type, message } = info as unknown as { type: string; message: string };
+  fallar(new Error(`${type}: ${message}`), 'La tarjeta gráfica ha dado un error.');
 };
 await renderer.init().catch((error) => {
   fallar(error, 'Este navegador no puede mostrar gráficos 3D. Prueba a abrir la página en Safari o Chrome.');
   throw error;
 });
+cargarCon(renderer);
 
 const { escena, lista: palacio } = crearEscena();
 const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
