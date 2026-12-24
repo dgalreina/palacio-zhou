@@ -223,6 +223,7 @@ def materiales():
     gasa = v.material("gasa", None, 0.55, (0.84, 0.77, 0.75))
     gasa.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.30
     salida["gasa"] = gasa
+    salida["hilo"] = v.material("hilo", None, 0.55, (0.90, 0.85, 0.80))  # Costuras y dobladillo de la gasa.
     salida["cuentas"] = v.material("cuentas", None, 0.28, (1, 1, 1))  # El color de cada una va en sus vértices.
     for mat in salida.values():  # El color de cada vértice (sombra y tono) multiplica al de la tela.
         nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links

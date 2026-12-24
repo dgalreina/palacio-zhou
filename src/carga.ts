@@ -23,8 +23,8 @@ const barra = $<HTMLProgressElement>('barra');
 
 const direccion = new URLSearchParams(location.search);
 const cortada = leerMarca();
-/** Modo compatible: con WebGL y menos resolución. Lo pide un botón, o el corte de la carga anterior. */
-export const compatible = direccion.has('compatible') || cortada !== null;
+/** Modo compatible: con WebGL y menos resolución. Solo si se pide con su botón. */
+export const compatible = direccion.has('compatible');
 
 let paso = 'Descargando el palacio';
 let abierta = false;
@@ -92,6 +92,20 @@ export function abrir() {
   pantalla.classList.add('abierta');
   pantalla.addEventListener('transitionend', () => pantalla.remove());
   setTimeout(() => pantalla.remove(), 1500); // Por si no hay transición.
+  if (compatible) anunciarModo();
+}
+
+/** Un letrero mientras dure el modo compatible; al tocarlo se vuelve al normal. */
+function anunciarModo() {
+  const letrero = document.createElement('button');
+  letrero.id = 'modo';
+  letrero.type = 'button';
+  letrero.textContent = 'Modo compatible · volver al normal';
+  letrero.onclick = () => {
+    direccion.delete('compatible');
+    location.href = `${location.pathname}?${direccion}`;
+  };
+  document.body.append(letrero);
 }
 
 // --- Descargas ----------------------------------------------------------------
@@ -158,20 +172,30 @@ export const archivo = (nombre: Archivo) => descargas.get(nombre)!;
 
 // --- Arranque -----------------------------------------------------------------
 
-export function empezar() {
+/** Empieza a cargar. Si la última vez se cortó, antes pregunta cómo seguir, y devuelve false. */
+export function empezar(): boolean {
   window.addEventListener('error', (e) => e.message && fallar(e.error ?? e.message));
   window.addEventListener('unhandledrejection', (e) => fallar(e.reason));
-  $('reintentar').onclick = () => location.reload();
+  $('reintentar').onclick = () => {
+    marcar(null);
+    location.reload();
+  };
   $('compatible').onclick = () => {
+    marcar(null);
     direccion.set('compatible', '');
     location.search = direccion.toString();
   };
-  $('compatible').hidden = direccion.has('compatible');
-  if (cortada) $('nota').textContent = `La última vez se cortó en «${cortada}». Probando el modo compatible.`;
+  $('compatible').hidden = compatible;
+  if (cortada) {
+    $('fase').textContent = '';
+    avisar(`La última vez la carga se quedó a medias.${compatible ? '' : ' Puedes volver a intentarlo o probar el modo compatible.'}`, `Paso: ${cortada}`);
+    return false;
+  }
   avanzar(0);
   for (const m of MODELOS) {
     const descarga = descargar(m);
     descarga.catch(() => {}); // Ya se ha enseñado; quien lo espera también se entera.
     descargas.set(m, descarga);
   }
+  return true;
 }

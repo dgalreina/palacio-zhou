@@ -325,12 +325,14 @@ def pesos_tunica(x, t):
 def pesos_falda(p):
     """De la cadera a las piernas; cerca del bajo la tela sigue más al muslo que a la espinilla."""
     t = (FALDA_ALTA - p.z) / FALDA_ALTA
+    # Nunca más de cuatro huesos por punto, que es el máximo: si hay que descartar alguno, la tela da un pellizco.
+    # Por eso la cadera deja de mandar antes de llegar al ruedo, y cada espinilla empieza donde acaba el otro muslo.
     pierna = 0.82 * v.suave(0.06, 0.62, t)
+    pierna += (1 - pierna) * v.suave(0.56, 0.35, p.z)
     izquierda = v.suave(-0.13, 0.13, p.x)
     rodilla = 0.55 * v.suave(0.45, 0.80, t)
     tronco = v.suave(1.00, 1.10, p.z)
-    # Cada espinilla solo manda en su mitad: así nunca hacen falta más de cuatro huesos, que es el máximo.
-    zurda, diestra = pierna * rodilla * max(2 * izquierda - 1, 0), pierna * rodilla * max(1 - 2 * izquierda, 0)
+    zurda, diestra = (pierna * rodilla * v.suave(0.10, 0.27, lado) for lado in (p.x, -p.x))
     # El bajo roza el suelo y se queda algo atrás, sobre todo por la espalda.
     a = math.atan2(p.x, CENTRO_Y - p.y) / (2 * math.pi) % 1
     roza = v.suave(0.34, 0.03, p.z) * (0.25 + 0.45 * v.suave(0.2, 0.9, (1 - math.cos(2 * math.pi * a)) / 2))
@@ -441,6 +443,13 @@ def falda(nombre, rig, cuerpo, obstaculos, mat, holgura, bajo, vuelo, columnas=1
     return o
 
 
+def en_orden(a, r):
+    """El contorno, ordenado por su ángulo y repetido a los lados, para leerlo en cualquier rumbo."""
+    a, r = np.concatenate([a - 2 * np.pi, a, a + 2 * np.pi]), np.tile(r, 3)
+    k = np.argsort(a)
+    return a[k], r[k]
+
+
 def velo(roja, rig, mat, columnas=128, acorta=0.072):
     """La gasa: sigue los pliegues de la falda, algo separada, y se mueve punto a punto con ella, para que nunca la atraviese."""
     p = np.array([w.co for w in roja.data.vertices])
@@ -461,15 +470,36 @@ def velo(roja, rig, mat, columnas=128, acorta=0.072):
     # Más ligera que la seda: hacia el bajo flota por fuera de todos los pliegues, y en los lados se ve sola.
     x, y = ceñida[..., 0], ceñida[..., 1] - CENTRO_Y
     rumbo, r = np.unwrap(np.arctan2(x, -y), axis=1), np.hypot(x, y)
-    suelta = ceñida.copy()
+    # Donde la seda se dobla sobre sí misma, la gasa pasa por encima sin doblarse: tres capas juntas harían un parche blanco.
+    vuelta = 2 * np.pi * np.arange(-columnas, 2 * columnas) / columnas
+    seguido = np.stack([np.concatenate([q - 2 * np.pi, q, q + 2 * np.pi]) for q in rumbo * np.sign(rumbo[0, -1] - rumbo[0, 0])])
+    seguido = (np.maximum.accumulate(seguido, 1) + np.minimum.accumulate(seguido[:, ::-1], 1)[:, ::-1]) / 2
+    for _ in range(12):
+        seguido[:, 1:-1] = (seguido[:, :-2] + 2 * seguido[:, 1:-1] + seguido[:, 2:]) / 4
+    llano = (0.85 * seguido + 0.15 * (vuelta + seguido.mean(1, keepdims=True) - vuelta.mean()))[:, columnas:2 * columnas] * np.sign(rumbo[0, -1] - rumbo[0, 0])
+    topes = np.zeros((filas, columnas))
     for i in range(filas):
-        lejos = np.abs((rumbo[i][:, None] - rumbo[i][None] + np.pi) % (2 * np.pi) - np.pi)
+        lejos = np.abs((llano[i][:, None] - rumbo[i][None] + np.pi) % (2 * np.pi) - np.pi)
         ancho = 0.05 + 0.17 * t[i, 0]
         tope = np.where(lejos < ancho, r[i][None], 0).max(1)
         peso = np.exp(-((lejos / ancho) ** 2) * 3)
-        tope = np.maximum((peso * tope[None]).sum(1) / peso.sum(1), r[i] + 0.004) + t[i, 0] ** 1.5 * (0.022 + 0.010 * np.sin(5 * a[0] + 1.2 + 1.5 * t[i, 0]))
-        suelta[i, :, 0], suelta[i, :, 1] = np.sin(rumbo[i]) * tope, CENTRO_Y - np.cos(rumbo[i]) * tope
+        fuera = np.max([np.interp(llano[i] + k, *en_orden(rumbo[i], r[i])) for k in np.linspace(-0.07, 0.07, 7)], axis=0)
+        topes[i] = np.maximum((peso * tope[None]).sum(1) / peso.sum(1), fuera + 0.004 + 0.008 * t[i, 0])
+    # Un salto de un punto a otro haría un pellizco por el que asomaría la seda: se ensancha y se alisa.
+    for lado in (0, 1):
+        q = np.pad(topes, 1, mode="edge") if lado == 0 else np.pad(topes, ((0, 0), (1, 1)), mode="wrap")
+        topes = np.maximum.reduce([q[:-2, 1:-1], q[1:-1, 1:-1], q[2:, 1:-1]] if lado == 0 else [q[:, :-2], q[:, 1:-1], q[:, 2:]])
+    for _ in range(4):
+        topes = (np.roll(topes, 1, 1) + 2 * topes + np.roll(topes, -1, 1)) / 4
+        topes[1:-1] = (topes[:-2] + 2 * topes[1:-1] + topes[2:]) / 4
+    topes += t**1.5 * (0.022 + 0.010 * np.sin(5 * a + 1.2 + 1.5 * t))
+    suelta = np.stack([np.sin(llano) * topes, CENTRO_Y - np.cos(llano) * topes, ceñida[..., 2]], 2)
     capa = ceñida + (suelta - ceñida) * np.array([v.suave(0.12, 0.55, q) for q in t[:, 0]])[:, None, None]
+    lisa = capa.copy()
+    for _ in range(6):
+        lisa = (np.roll(lisa, 1, 1) + 2 * lisa + np.roll(lisa, -1, 1)) / 4
+        lisa[1:-1] = (lisa[:-2] + 2 * lisa[1:-1] + lisa[2:]) / 4
+    capa += (lisa - capa) * np.array([v.suave(0.25, 0.60, q) for q in t[:, 0]])[:, None, None]
 
     puntos = []
     for i in range(filas):
@@ -508,7 +538,7 @@ def abrir_bajo(roja, columnas=128, desde=0.50):
     r, a = np.hypot(x, y), np.arctan2(x, -y)
     media = lambda q, ancho: sum(np.roll(q, k) for k in range(-ancho, ancho + 1)) / (2 * ancho + 1)
     amplio = media(r, 9)
-    pliegue = 0.048 * np.tanh(1.7 * (media(r, 3) - amplio) / 0.048) + 0.010 * np.sin(11 * a + 0.8)
+    pliegue = 0.048 * np.tanh(1.7 * (media(r, 5) - amplio) / 0.048) + 0.010 * np.sin(11 * a + 0.8)
     abre = 0.055 + 0.125 * np.array([v.suave(0.15, 1.0, q) for q in (1 - np.cos(a)) / 2])
     fuera = np.stack([np.sin(a), -np.cos(a), np.zeros(columnas)], 1)
     fin = fuera * (amplio + abre + pliegue)[:, None] + (0, CENTRO_Y, 0)
@@ -559,10 +589,10 @@ def costuras(gasa, rig, mats, columnas=128):
             a, lado = i * columnas + g * 16, i * columnas + (g * 16 + 1) % columnas
             de = (p[lado] - p[a]).normalized()
             tira.append([p[a] + de * 0.0022 * k + n[a] * 0.0012 for k in (-1, 0, 1)])
-        piezas.append(puesta(f"gasa-costura{g}", rig, tira, uv, False, mats["brocado"], copia))
+        piezas.append(puesta(f"gasa-costura{g}", rig, tira, uv, False, mats["hilo"], copia))
     fin = (filas - 1) * columnas
     bajo = [[p[fin + j % columnas].lerp(p[fin - columnas + j % columnas], 0.14 * k) + n[fin + j % columnas] * 0.0010 for k in range(3)] for j in range(columnas + 1)]
-    return piezas + [puesta("gasa-bajo", rig, bajo, uv, False, mats["brocado"], copia)]
+    return piezas + [puesta("gasa-bajo", rig, bajo, uv, False, mats["hilo"], copia)]
 
 
 def cuatro(reparto):
