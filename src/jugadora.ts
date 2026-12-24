@@ -1,18 +1,16 @@
 import * as THREE from 'three/webgpu';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Arrastre } from './arrastre';
 import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
 import { Figura } from './figura';
 import { Ambiente, type Luces } from './luz';
+import { cargarModelo } from './modelos';
 import { Colgante, MANGAS, PELO } from './melena';
 
 const ANDAR = 2.2;
 const DEPRISA = 4.5;
 const RADIO = 0.3;
 const GRAVEDAD = 12;
-const MODELO = `${import.meta.env.BASE_URL}modelos/protagonista.glb`;
 
 /** La protagonista. El origen del grupo está en los pies y mira hacia +Z. */
 export class Jugadora {
@@ -39,16 +37,11 @@ export class Jugadora {
   ) {
     this.ambiente = new Ambiente(luces.fotos);
     this.grupo.add(this.modelo);
-    this.lista = this.cargar().catch((error) => {
-      console.error('No se pudo cargar la protagonista', error);
-      this.ponerManiqui();
-    });
+    this.lista = this.cargar();
   }
 
   private async cargar() {
-    const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
-    const { scene, animations } = await new GLTFLoader().setDRACOLoader(draco).loadAsync(MODELO);
-    draco.dispose();
+    const { scene, animations } = await cargarModelo('protagonista.glb');
     this.figura = new Figura(scene, this.ambiente, true);
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) {
@@ -68,22 +61,6 @@ export class Jugadora {
     for (const colgante of this.colgantes) colgante.actualizar(1 / 60);
     vestirse?.stop();
     reposo?.setEffectiveWeight(1);
-  }
-
-  /** Figura de emergencia, por si el modelo no carga. */
-  private ponerManiqui() {
-    const tela = new THREE.MeshStandardMaterial({ color: 0x8b1e1e });
-    const piel = new THREE.MeshStandardMaterial({ color: 0xd8a983 });
-    const cuerpo = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.8, 12, 32), tela);
-    cuerpo.position.y = 0.68;
-    const cabeza = new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), piel);
-    cabeza.position.y = 1.5;
-    // La nariz deja ver hacia dónde mira.
-    const nariz = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.12, 12), piel);
-    nariz.position.set(0, 1.5, 0.18);
-    nariz.rotation.x = Math.PI / 2;
-    this.modelo.add(cuerpo, cabeza, nariz);
-    this.modelo.traverse((o) => (o.castShadow = o.receiveShadow = true));
   }
 
   actualizar(giroCamara: number, dt: number) {

@@ -43,7 +43,17 @@ export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene
   tuberia.outputNode = vec4(color, 1);
   return {
     render: () => tuberia.render(),
-    /** Prepara los materiales de la escena sin parar la página. */
-    preparar: () => pase.compileAsync(renderer),
+    /** Prepara los materiales de la escena sin parar la página. `avance` va de 0 a 1. */
+    preparar: async (avance: (parte: number) => void) => {
+      // El pase no deja mirar cómo va: se le pasa el aviso al dibujante mientras dura.
+      const original = renderer.compileAsync;
+      renderer.compileAsync = (que, camara, donde) =>
+        original.call(renderer, que, camara, donde, (e: ProgressEvent) => avance(e.loaded / e.total));
+      try {
+        await pase.compileAsync(renderer);
+      } finally {
+        renderer.compileAsync = original;
+      }
+    },
   };
 }

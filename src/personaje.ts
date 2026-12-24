@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Bloque } from './colisiones';
 import { Figura } from './figura';
 import { claridadEn } from './escena';
 import { Ambiente, type Luces } from './luz';
+import type { Archivo } from './carga';
+import { cargarModelo } from './modelos';
 import type { Puesto } from './plano';
 
 const RADIO = 0.28;
@@ -47,14 +47,11 @@ export class Personaje {
     };
     const ambiente = new Ambiente(luces.fotos);
     ambiente.situar(this.grupo.position, claridadEn(this.grupo.position));
-    this.lista = this.cargar(modelo, ambiente).catch((error) => console.error(`No se pudo cargar ${modelo}`, error));
+    this.lista = this.cargar(modelo, ambiente);
   }
 
   private async cargar(modelo: string, ambiente: Ambiente) {
-    const ruta = `${import.meta.env.BASE_URL}modelos/${modelo}.glb`;
-    const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
-    const { scene, animations } = await new GLTFLoader().setDRACOLoader(draco).loadAsync(ruta);
-    draco.dispose();
+    const { scene, animations } = await cargarModelo(`${modelo}.glb` as Archivo);
     this.figura = new Figura(scene, ambiente);
     for (const nombre of ['mixamorigNeck', 'mixamorigHead']) {
       const hueso = scene.getObjectByName(nombre);

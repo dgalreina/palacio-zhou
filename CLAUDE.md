@@ -52,5 +52,7 @@ La luz de las personas está en src/luz.ts (rebotes fotografiados en cada sitio,
 llamas del salón) y los efectos de imagen (sombras de contacto, resplandor, viñeta) en src/acabado.ts; cómo responden la piel y el pelo a la luz, en src/vivo.ts; los rayos de sol por las puertas y el polvo, en
 src/rayos.ts; los reflejos de la laca y los metales, en src/lustre.ts;
 la calidad es la misma en móvil y PC, y solo baja la resolución si va lento.
+La carga está en src/carga.ts (descargas a la vez con reintentos, tanto por ciento, errores en pantalla y modo
+compatible, `?compatible`: WebGL y resolución 1); arranca en src/inicio.ts, antes de que llegue el resto del juego.
 El sol y MAPA_ESCALA deben valer lo mismo en blender/palacio.py y src/escena.ts.
 Cada push a main publica la web en https://dgalreina.github.io/palacio-zhou/.

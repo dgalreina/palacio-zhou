@@ -6,12 +6,34 @@
     <link rel="icon" href="data:," />
     <title>Palacio Zhou</title>
     <link rel="stylesheet" href="/src/estilos.css" />
+    <script>
+      // Por si no llega ni el programa que enseña los errores, o el navegador es muy antiguo.
+      window.addEventListener('error', function (e) {
+        if (e.target && e.target.tagName === 'SCRIPT') {
+          document.getElementById('fase').textContent = 'No se ha podido descargar el juego. Comprueba la conexión y recarga la página.';
+        }
+      }, true);
+    </script>
+    <script nomodule>
+      window.addEventListener('load', function () {
+        document.getElementById('fase').textContent = 'Este navegador es demasiado antiguo para el juego. Actualízalo o prueba con otro.';
+      });
+    </script>
   </head>
   <body>
     <div id="carga">
-      <p>Abriendo las puertas del palacio…</p>
+      <p id="tanto">0 %</p>
       <progress id="barra" max="1" value="0" aria-label="Carga"></progress>
+      <p id="fase">Abriendo las puertas del palacio…</p>
+      <p id="detalle"></p>
+      <p id="nota"></p>
+      <div id="fallo" role="alert" hidden>
+        <p id="mensaje"></p>
+        <button id="reintentar" type="button">Reintentar</button>
+        <button id="compatible" type="button">Modo compatible</button>
+        <pre id="tecnico"></pre>
+      </div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/inicio.ts"></script>
   </body>
 </html>

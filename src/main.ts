@@ -1,17 +1,19 @@
 import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
 import { CamaraOrbital } from './camara';
+import { abrir, avanzar, compatible, fallar } from './carga';
 import { iniciarEntrada } from './entrada';
 import { CAPA_SOL, claridadEn, crearEscena, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
+import { soltarDescompresor } from './modelos';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { INICIO, personajes, piezas } from './plano';
 
-const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
-let resolucion = Math.min(window.devicePixelRatio, 2);
+const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: compatible });
+let resolucion = Math.min(window.devicePixelRatio, compatible ? 1 : 2);
 renderer.setPixelRatio(resolucion);
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -21,15 +23,17 @@ const EXPOSICION = { patio: 0.74, salon: 1.7 };
 document.body.appendChild(renderer.domElement);
 iniciarEntrada(renderer.domElement);
 
-const carga = document.getElementById('carga')!;
-const barra = document.getElementById('barra') as HTMLProgressElement;
-const avanzar = (hasta: number) => (barra.value = Math.max(barra.value, hasta));
-THREE.DefaultLoadingManager.onProgress = (_, hechos, total) => {
-  // El total crece según se descubren archivos; la barra nunca va hacia atrás.
-  avanzar((0.6 * hechos) / total);
+const alPerderse = renderer.onDeviceLost;
+renderer.onDeviceLost = (info) => {
+  alPerderse.call(renderer, info);
+  fallar(new Error(`${info.api}: ${info.message}`), 'La tarjeta gráfica se ha parado, seguramente por falta de memoria. Cierra otras páginas y prueba el modo compatible.');
 };
+await renderer.init().catch((error) => {
+  fallar(error, 'Este navegador no puede mostrar gráficos 3D. Prueba a abrir la página en Safari o Chrome.');
+  throw error;
+});
 
-const escena = await crearEscena();
+const { escena, lista: palacio } = crearEscena();
 const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
 const luces = new Luces(escena);
 const gente = personajes.map((puesto) => new Personaje(puesto, luces));
@@ -76,7 +80,7 @@ const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => s
 /** Espera a que la tarjeta gráfica acabe lo que tiene encargado: dibujar solo se lo encarga. */
 async function graficaLibre() {
   const { device, gl } = renderer.backend as unknown as { device?: GPUDevice; gl?: WebGL2RenderingContext };
-  if (device) return device.queue.onSubmittedWorkDone();
+  if (device) return Promise.race([device.queue.onSubmittedWorkDone(), new Promise<void>((sigue) => setTimeout(sigue, 30_000))]);
   const aviso = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   if (!gl || !aviso) return;
   gl.flush();
@@ -85,15 +89,19 @@ async function graficaLibre() {
   gl.deleteSync(aviso);
 }
 
+/** Cuántas cosas nuevas se dibujan de golpe durante la carga. Con WebGPU ya vienen preparadas: todas. */
+const TANDA = (renderer.backend as unknown as { device?: GPUDevice }).device ? Infinity : 4;
+
 /** Dibuja una vez todo el palacio, también lo que no se ve, para que nada aparezca tarde ni dé tirones. */
 async function prepararTodo() {
-  await Promise.all([renderer.init(), jugadora.lista, ...gente.map((p) => p.lista)]);
+  await Promise.all([palacio, jugadora.lista, ...gente.map((p) => p.lista)]);
+  soltarDescompresor();
   const personas = [jugadora.grupo, ...gente.map((p) => p.grupo)];
   for (const p of personas) p.visible = false;
-  avanzar(0.62);
+  avanzar(0.62, 'Encendiendo las lámparas');
   await respiro();
   await luces.fotografiar(renderer, respiro);
-  avanzar(0.7);
+  avanzar(0.68, 'Tejiendo sedas y puliendo la laca');
   lustrar(escena, luces.fotos);
   for (const p of personas) p.visible = true;
   escena.traverse((o) => o.layers.enable(CAPA_SOL));
@@ -105,16 +113,25 @@ async function prepararTodo() {
   });
   camara.actualizar(jugadora.grupo.position, 0);
   await respiro();
-  await acabado.preparar();
-  avanzar(0.85);
+  await acabado.preparar((parte) => avanzar(0.68 + 0.2 * parte));
+  avanzar(0.88, 'Colocando a la corte');
   await respiro();
-  acabado.render();
-  await graficaLibre();
-  avanzar(0.92);
+  // La primera vez que se dibuja cada cosa cuesta: de pocas en pocas, la página no se queda parada.
+  const mallas: THREE.Object3D[] = [];
+  escena.traverseVisible((o) => o instanceof THREE.Mesh && mallas.push(o));
+  for (const m of mallas) m.visible = false;
+  for (let i = 0; i < mallas.length; i += TANDA) {
+    for (const m of mallas.slice(i, i + TANDA)) m.visible = true;
+    acabado.render();
+    await graficaLibre();
+    avanzar(0.88 + 0.06 * Math.min(1, (i + TANDA) / mallas.length));
+    await respiro();
+  }
+  avanzar(0.94, 'Abriendo las puertas');
   await respiro();
   for (const o of ocultables) o.frustumCulled = true;
 }
-await prepararTodo().catch((error) => console.error('No se pudo preparar todo por adelantado', error));
+await prepararTodo();
 
 /**
  * La pantalla de carga se queda hasta que el juego se mueve de verdad: la primera vez, la
@@ -129,11 +146,9 @@ function abrirPuertas() {
   const ahora = performance.now();
   seguidas = ahora - ultima < 200 ? seguidas + 1 : 0;
   ultima = ahora;
-  avanzar(0.92 + 0.02 * seguidas);
+  avanzar(0.94 + 0.015 * seguidas);
   if (seguidas < FLUIDAS && ahora - empieza < ESPERA_MAXIMA) return;
-  carga.classList.add('abierta');
-  carga.addEventListener('transitionend', () => carga.remove());
-  setTimeout(() => carga.remove(), 1500); // Por si no hay transición.
+  abrir();
   cargando = false;
 }
 let cargando = true;

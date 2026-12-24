@@ -1,0 +1,177 @@
+/**
+ * La pantalla de carga: descarga todo a la vez, dice qué está haciendo y por qué tanto por
+ * ciento va, y si algo falla lo enseña en vez de quedarse parada.
+ */
+
+const MODELOS = ['palacio.glb', 'protagonista.glb', 'cortesano.glb', 'palacio-luz.webp', 'cielo.webp'] as const;
+export type Archivo = (typeof MODELOS)[number];
+
+/** Parte de la barra que se lleva la descarga. */
+const DESCARGA = 0.6;
+/** Sin recibir nada durante este tiempo, se vuelve a pedir el archivo. */
+const SILENCIO = 20_000;
+const INTENTOS = 3;
+/** Sin avanzar durante este tiempo, se avisa y se ofrece otra salida. */
+const PACIENCIA = 30_000;
+/** Se apunta por dónde va la carga: si el móvil cierra la página, al volver se sabe. */
+const MARCA = 'palacio-zhou:carga';
+const MARCA_VALE = 10 * 60_000;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const pantalla = $('carga');
+const barra = $<HTMLProgressElement>('barra');
+
+const direccion = new URLSearchParams(location.search);
+const cortada = leerMarca();
+/** Modo compatible: con WebGL y menos resolución. Lo pide un botón, o el corte de la carga anterior. */
+export const compatible = direccion.has('compatible') || cortada !== null;
+
+let paso = 'Descargando el palacio';
+let abierta = false;
+let vigia = 0;
+
+function leerMarca(): string | null {
+  try {
+    const { paso, hora } = JSON.parse(localStorage.getItem(MARCA) ?? '{}');
+    return paso && Date.now() - hora < MARCA_VALE ? paso : null;
+  } catch {
+    return null; // Navegación privada, sin almacén.
+  }
+}
+
+function marcar(valor: string | null) {
+  try {
+    if (valor) localStorage.setItem(MARCA, JSON.stringify({ paso: valor, hora: Date.now() }));
+    else localStorage.removeItem(MARCA);
+  } catch {
+    // Sin almacén no se apunta, y ya está.
+  }
+}
+
+/** Avanza la barra, que nunca va hacia atrás, y dice qué se está haciendo. */
+export function avanzar(hasta: number, texto = paso, detalle = '') {
+  if (abierta) return;
+  if (texto !== paso) marcar(texto); // Desde aquí trabaja la gráfica: es donde un móvil justo se cierra.
+  paso = texto;
+  barra.value = Math.max(barra.value, hasta);
+  $('fase').textContent = `${paso}…`;
+  $('tanto').textContent = `${Math.floor(barra.value * 100)} %`;
+  $('detalle').textContent = detalle;
+  vigilar();
+}
+
+function vigilar() {
+  clearTimeout(vigia);
+  vigia = window.setTimeout(() => {
+    avisar('Está tardando más de lo normal. Puedes esperar un poco más o probar el modo compatible.', `Paso: ${paso}`);
+  }, PACIENCIA);
+}
+
+function avisar(mensaje: string, tecnico: string) {
+  if (abierta) return;
+  $('mensaje').textContent = mensaje;
+  $('tecnico').textContent = `${tecnico}\n${navigator.userAgent}`;
+  $('fallo').hidden = false;
+}
+
+const visto = new Set<unknown>();
+/** Enseña un error. Si aun así el juego consigue abrirse, el aviso se va con la pantalla. */
+export function fallar(error: unknown, mensaje = 'Algo ha fallado al abrir el juego.') {
+  if (visto.has(error)) return;
+  visto.add(error);
+  console.error(mensaje, error);
+  clearTimeout(vigia);
+  const causa = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  avisar(mensaje, `Paso: ${paso}\n${causa}`);
+}
+
+export function abrir() {
+  abierta = true;
+  clearTimeout(vigia);
+  marcar(null);
+  pantalla.classList.add('abierta');
+  pantalla.addEventListener('transitionend', () => pantalla.remove());
+  setTimeout(() => pantalla.remove(), 1500); // Por si no hay transición.
+}
+
+// --- Descargas ----------------------------------------------------------------
+
+const recibido = new Map<Archivo, number>();
+const total = MODELOS.reduce((suma, m) => suma + __PESOS__[m], 0);
+const megas = (bytes: number) => (bytes / 1e6).toFixed(1).replace('.', ',');
+
+function contar(archivo: Archivo, bytes: number) {
+  recibido.set(archivo, Math.min(bytes, __PESOS__[archivo]));
+  const llevo = [...recibido.values()].reduce((a, b) => a + b, 0);
+  if (paso === 'Descargando el palacio') avanzar((DESCARGA * llevo) / total, paso, `${megas(llevo)} de ${megas(total)} MB`);
+  if (llevo === total) avanzar(DESCARGA, 'Levantando los salones');
+}
+
+async function intentar(archivo: Archivo): Promise<Blob> {
+  const corte = new AbortController();
+  let silencio = 0;
+  const escuchar = () => {
+    clearTimeout(silencio);
+    silencio = window.setTimeout(() => corte.abort(), SILENCIO);
+  };
+  try {
+    escuchar();
+    const respuesta = await fetch(`${import.meta.env.BASE_URL}modelos/${archivo}`, { signal: corte.signal });
+    if (!respuesta.ok) throw new Error(`${archivo}: el servidor responde ${respuesta.status}`);
+    if (!respuesta.body) return await respuesta.blob();
+    const lector = respuesta.body.getReader();
+    const trozos: Uint8Array<ArrayBuffer>[] = [];
+    let bytes = 0;
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      escuchar();
+      trozos.push(value);
+      contar(archivo, (bytes += value.length));
+    }
+    return new Blob(trozos);
+  } finally {
+    clearTimeout(silencio);
+  }
+}
+
+async function descargar(archivo: Archivo): Promise<Blob> {
+  for (let intento = 1; ; intento++) {
+    try {
+      const datos = await intentar(archivo);
+      contar(archivo, __PESOS__[archivo]);
+      return datos;
+    } catch (error) {
+      if (intento === INTENTOS) {
+        const final = new Error(`${archivo}: ${error}`);
+        fallar(final, 'No se ha podido descargar el juego. Comprueba la conexión y vuelve a intentarlo.');
+        throw final;
+      }
+      await new Promise((sigue) => setTimeout(sigue, 1000 * intento));
+    }
+  }
+}
+
+const descargas = new Map<Archivo, Promise<Blob>>();
+/** El archivo, que se está bajando desde que se abrió la página. */
+export const archivo = (nombre: Archivo) => descargas.get(nombre)!;
+
+// --- Arranque -----------------------------------------------------------------
+
+export function empezar() {
+  window.addEventListener('error', (e) => e.message && fallar(e.error ?? e.message));
+  window.addEventListener('unhandledrejection', (e) => fallar(e.reason));
+  $('reintentar').onclick = () => location.reload();
+  $('compatible').onclick = () => {
+    direccion.set('compatible', '');
+    location.search = direccion.toString();
+  };
+  $('compatible').hidden = direccion.has('compatible');
+  if (cortada) $('nota').textContent = `La última vez se cortó en «${cortada}». Probando el modo compatible.`;
+  avanzar(0);
+  for (const m of MODELOS) {
+    const descarga = descargar(m);
+    descarga.catch(() => {}); // Ya se ha enseñado; quien lo espera también se entera.
+    descargas.set(m, descarga);
+  }
+}
