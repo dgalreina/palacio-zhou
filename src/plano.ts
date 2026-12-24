@@ -1,5 +1,5 @@
 import type { Bloque } from './colisiones';
-import { CAMINO, PATIO } from './terreno.ts';
+import { CAMINO, PATIO, terreno } from './terreno.ts';
 
 // Plano del palacio nº 1 de Xianyang (Qin), según la reconstrucción de Yang Hongxun, en metros.
 // Son dos mitades en espejo unidas por un puente: aquí se describe la del oeste, que es la excavada.
@@ -930,7 +930,40 @@ puente();
 
 const espejo = <T extends { x0: number; x1: number }>(p: T): T => ({ ...p, x0: -p.x1, x1: -p.x0 });
 
-export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo)];
+// --- Árboles -----------------------------------------------------------------------
+
+export type Especie = 'sofora' | 'sauce' | 'cipres';
+export interface Arbol {
+  especie: Especie;
+  x: number;
+  z: number;
+  giro: number;
+  talla: number;
+  /** Cuál de sus dos formas. */
+  variante: number;
+}
+
+const plantar = (especie: Especie, sitios: [x: number, z: number, talla?: number][]): Arbol[] =>
+  sitios.map(([x, z, talla = 1], i) => ({ especie, x, z, talla, giro: (i * 2.4) % 6.28, variante: i % 2 }));
+
+/** El sitio es inventado: no van en espejo, y ninguno tapa la vista del palacio desde el camino. */
+export const arboles: Arbol[] = [
+  // Viejas y grandes, en el patio.
+  ...plantar('sofora', [[-17, 9], [31, 5, 1.08], [-47, 3, 1.05], [68, 8], [-73, -4, 0.92]]),
+  // Junto al agua del foso, a un lado y a otro.
+  ...plantar('sauce', [[17, 33.5], [-31, 21.5, 0.92], [-19, 34, 0.95], [-44, 33.8, 1.05], [44, 21.8, 0.95], [33, 34, 1.05], [-66, 34.5], [57, 33.6], [-78, 21, 0.9], [79, 34.2]]),
+  // En fila al pie de los muros.
+  ...plantar('cipres', [-46, -35, -24, -13, -2, 9].flatMap((z, i): [number, number, number][] => [[-81.5, z, 0.9 + ((i * 7) % 5) * 0.05], [81.5, z + 1, 0.92 + ((i * 3) % 5) * 0.05]])),
+];
+
+/** El tronco no se atraviesa; la cámara sí puede pasar por él. */
+const tronco = ({ x, z, talla }: Arbol): Pieza => {
+  const r = 0.36 * talla;
+  const y = terreno(x, z);
+  return { forma: 'oculta', x0: x - r, x1: x + r, z0: z - r, z1: z + r, y0: y - 0.5, y1: y + 3, dejaVer: true };
+};
+
+export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...arboles.map(tronco)];
 export const cubiertas = [...techado, ...techado.map(espejo)];
 export const puertas: Puerta[] = [...sol, ...sol.map((p) => ({ ...p, centro: -p.centro }))];
 /** Las rampas, con los candiles de su pared. */

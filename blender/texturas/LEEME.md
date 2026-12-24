@@ -8,4 +8,4 @@ Texturas de Poly Haven (polyhaven.com), licencia CC0, teñidas para este proyect
 - laca: wood_table_worn
 - losas: rock_tile_floor
 
-Las demás son propias: las dibuja pinturas.py, y mural, murales.py.
+Las demás son propias: las dibuja pinturas.py, mural, murales.py, y las cortezas (corteza y fibra), hojas.py.

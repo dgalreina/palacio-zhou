@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
+import { podarArboles } from './arboles';
 import { CamaraOrbital } from './camara';
 import { abrir, avanzar, compatible, fallar, romper } from './carga';
 import { iniciarEntrada } from './entrada';
@@ -174,6 +175,7 @@ renderer.setAnimationLoop(() => {
   luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
   rayos.actualizar(camara.camara.position);
   guardarMuebles(escena, camara.camara.position);
+  podarArboles(escena, camara.camara.position);
   acabado.render();
   if (cargando) abrirPuertas();
 });

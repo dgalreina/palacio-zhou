@@ -25,6 +25,7 @@ const FOCOS: Record<Exclude<Sitio, 'patio'>, ReturnType<typeof foco>> = {
   esteAlto: foco(-CENTRO_SALON.x, SALON_ALTO.y0),
 };
 const FOCO_FUERZA = 22;
+const VEGETACION = ['arboles', 'arboleda', 'mies', 'hierba'];
 const RELLENO = 0.75;
 const REBOTE_COLOR = 0.45;
 const LLAMA_FUERZA = 4;
@@ -102,14 +103,16 @@ export class Luces {
   async fotografiar(renderer: THREE.WebGPURenderer, respiro: () => Promise<void>) {
     // Las luces propias ya dan directamente a las personas: en la foto contarían dos veces.
     const propias = [this.foco, ...this.llamas];
-    for (const l of propias) l.visible = false;
+    // Las hojas y las espigas son miles, y en estas fotos, que solo sirven de luz, no se notan: harían esperar de más.
+    const plantas = VEGETACION.flatMap((n) => this.escena.getObjectByName(n) ?? []);
+    for (const o of [...propias, ...plantas]) o.visible = false;
     for (const s of Object.keys(SITIOS) as Sitio[]) {
       this.camaras[s].position.copy(SITIOS[s]);
       this.camaras[s].update(renderer, this.escena);
       this.fotos[s].needsPMREMUpdate = true;
       await respiro();
     }
-    for (const l of propias) l.visible = true;
+    for (const o of [...propias, ...plantas]) o.visible = true;
   }
 
   /** `claridad`: la del sitio de la protagonista. Al aire libre la sombra del salón no cambia. */

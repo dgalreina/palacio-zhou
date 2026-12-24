@@ -10,6 +10,9 @@ import type { Rayos } from './rayos';
 const quitados = import.meta.env.DEV ? (new URLSearchParams(location.search).get('sin') ?? '').split(',') : [];
 export const con = (paso: string) => !quitados.includes(paso);
 
+/** Lo que mide la normal de lo que apenas quiere sombra de contacto; lo demás mide 1. */
+export const HOJAS_NORMAL = 0.5;
+
 /** Lo que se hace sobre la imagen: sombras de contacto, rayos de sol, resplandor y viñeta. */
 export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene, camara: THREE.PerspectiveCamera, rayos: Rayos) {
   const tuberia = new THREE.RenderPipeline(renderer);
@@ -31,7 +34,9 @@ export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene
     contacto.samples.value = 12;
     const limpio = !con('limpieza') ? contacto.getTextureNode() : denoise(contacto.getTextureNode(), { depth: profundidad, normal, camera: camara });
     // La sombra de contacto conserva algo del color, como los rebotes de verdad.
-    const sombra = limpio.r;
+    // Entre las hojas todo son huecos y la copa saldría negra: ellas la piden suave acortando su normal.
+    const cuanta = smoothstep(HOJAS_NORMAL, 0.9, normal.rgb.length()).mul(0.72).add(0.28);
+    const sombra = mix(float(1), limpio.r, cuanta);
     color = color.mul(mix(vec3(sombra), vec3(sombra.pow(0.75), sombra, sombra.pow(1.1)), 0.6));
   }
   if (con('rayos')) color = color.add(rayos.luz(profundidad, camara));

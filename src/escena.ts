@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { float, Fn, materialColor, mx_noise_float, positionWorld, smoothstep, texture, vec2 } from 'three/tsl';
-import { crearCampo, crearHierba, vestirTierra } from './campo';
+import { plantarArboles } from './arboles';
+import { crearCampo, crearHierba, crearMies, vestirTierra } from './campo';
 import { cargarModelo, cargarTextura } from './modelos';
 import { ALTURA, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
 import { CAMINO } from './terreno.ts';
@@ -11,6 +12,8 @@ export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
 export const SOL_FUERZA = 4.6;
 export const SOL_DESDE_DENTRO = 2.9;
 const CIELO_FUERZA = 1.5;
+/** Hasta dónde llega la sombra más allá del patio: la otra orilla del foso, con sus sauces. */
+const ORILLA = 11;
 const MAPA_ESCALA = 1.6;
 
 /** Capa de lo que puede dar sombra al sol. Quien vive bajo techo no está en ella. */
@@ -39,14 +42,19 @@ export function crearEscena(): { escena: THREE.Scene; lista: Promise<void> } {
 }
 
 async function levantarPalacio(escena: THREE.Scene) {
-  const [cielo, luz, palacio] = await Promise.all([
-    cargarTextura('cielo.webp'),
+  const cielos = cargarTextura('cielo.webp').then((cielo) => {
+    cielo.mapping = THREE.EquirectangularReflectionMapping;
+    cielo.colorSpace = THREE.SRGBColorSpace;
+    return cielo;
+  });
+  const [cielo, luz, palacio, arboles, mies] = await Promise.all([
+    cielos,
     cargarTextura('palacio-luz.webp'),
     cargarModelo('palacio.glb'),
+    cielos.then((cielo) => plantarArboles(cielo, CIELO_FUERZA)),
+    cargarTextura('mies.webp'),
   ]);
 
-  cielo.mapping = THREE.EquirectangularReflectionMapping;
-  cielo.colorSpace = THREE.SRGBColorSpace;
   escena.background = cielo;
   escena.backgroundIntensity = CIELO_FUERZA;
 
@@ -61,7 +69,7 @@ async function levantarPalacio(escena: THREE.Scene) {
   enderezarSuelos(reflejo);
   // El camino pasa justo por el eje y va entero.
   reflejo.getObjectByName('camino')?.removeFromParent();
-  escena.add(palacio.scene, reflejo, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearHierba(templado, CIELO_FUERZA));
+  escena.add(palacio.scene, reflejo, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearHierba(templado, CIELO_FUERZA), crearMies(mies, templado, CIELO_FUERZA), ...arboles);
 }
 
 /**
@@ -107,7 +115,7 @@ function crearSol() {
   const caja = new THREE.Box3();
   const { x0, x1, z0, z1 } = RECINTO;
   for (const x of [x0 - 1, x1 + 1]) {
-    for (const z of [z0 - 1, z1 + 1]) {
+    for (const z of [z0 - 1, z1 + ORILLA]) {
       for (const y of [-CAMINO.hondo, ALTURA]) caja.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(sombra.matrixWorldInverse));
     }
   }
@@ -115,7 +123,8 @@ function crearSol() {
   sombra.right = caja.max.x;
   sombra.bottom = caja.min.y;
   sombra.top = caja.max.y;
-  sombra.near = -caja.max.z;
+  // Lo que quede entre el sol y el palacio también da sombra.
+  sombra.near = 1;
   sombra.far = -caja.min.z;
   return [sol, sol.target];
 }

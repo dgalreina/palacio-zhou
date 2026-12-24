@@ -1,5 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, materialColor, max, mix, mx_noise_float, positionLocal, positionWorld, smoothstep, step, time, transformNormalToView, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, float, materialColor, max, mix, mrt, mx_noise_float, normalView, positionLocal, positionWorld, smoothstep, step, texture, time, transformNormalToView, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { HOJAS_NORMAL } from './acabado';
+import { dado } from './azar';
+import { SOL_DIRECCION } from './escena';
 import { CAMINO, hierba, PATIO, terreno } from './terreno.ts';
 
 // La tierra: el color del patio y del campo, y las matas de hierba seca.
@@ -108,19 +111,9 @@ function luzDelPatio(patio: THREE.Mesh, cuantos: number) {
 
 // --- Las matas ---------------------------------------------------------------------------
 
-const MATAS = 15000;
+const MATAS = 27000;
 /** Lado de cada parcela: las que no se ven no se dibujan. */
 const PARCELA = 45;
-
-/** Azar que sale siempre igual. */
-function dado(semilla: number) {
-  return () => {
-    semilla = (semilla + 0x6d2b79f5) | 0;
-    let t = Math.imul(semilla ^ (semilla >>> 15), 1 | semilla);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Una mata de hojas finas que se abren y se doblan. */
 function mata(azar: () => number) {
@@ -172,10 +165,10 @@ export function crearHierba(cielo: THREE.Texture, fuerza: number) {
   const arriba = new THREE.Vector3(0, 1, 0);
   for (let puestas = 0; puestas < MATAS; ) {
     // Más cuanto más cerca del camino, que es de donde se mira.
-    const x = (azar() < 0.5 ? -1 : 1) * 2 + (azar() * 2 - 1) * (azar() < 0.55 ? 34 : 98);
-    const z = azar() < 0.88 ? PATIO.z1 - 9 + azar() ** 1.3 * 55 : PATIO.z0 + azar() * 90;
+    const x = (azar() * 2 - 1) * (azar() < 0.35 ? 34 : 100);
+    const z = azar() < 0.93 ? PATIO.z1 - 8 + azar() * 14.5 : PATIO.z0 + azar() * 90;
     const corro = Math.sin(x * 0.9 + Math.sin(z * 0.7) * 2) * Math.sin(z * 0.8 + Math.sin(x * 0.5) * 2);
-    if (azar() > hierba(x, z) ** 1.5 * (0.35 + 0.9 * corro)) continue;
+    if (azar() > hierba(x, z) ** 1.5 * (0.6 + 0.6 * corro)) continue;
     puestas++;
     const tamano = (0.22 + azar() ** 2 * 0.55 + 0.12 * corro) * (0.5 + 0.5 * hierba(x, z));
     talla.set(tamano * 1.15, tamano, tamano * 1.15);
@@ -191,6 +184,111 @@ export function crearHierba(cielo: THREE.Texture, fuerza: number) {
     matrices.forEach((m, i) => malla.setMatrixAt(i, m));
     malla.computeBoundingSphere();
     malla.receiveShadow = true;
+    grupo.add(malla);
+  }
+  return grupo;
+}
+
+// --- El mijo -----------------------------------------------------------------------------
+
+/** Cada lámina es una franja de cañas, en metros. */
+const MIES = { ancho: 2.3, alto: 1.3 };
+const PASTO = { ancho: 0.8, alto: 0.72 };
+const PASTOS = 9000;
+/** De cerca y desde arriba se vería que son láminas: solo en la orilla de allá. En la de aquí hay matas. */
+const ORILLA = 30;
+/** El campo empieza pasado el foso y sus sauces. */
+const LINDE = { sur: 36, lados: PATIO.x + 8 };
+
+/** ¿En qué parcela cae? Entre una y otra queda un paso. */
+function parcela(x: number, z: number) {
+  const [a, b] = [Math.abs(x) - 4, z - LINDE.sur];
+  const paso = (d: number, lado: number) => ((d % lado) + lado) % lado < 1.6;
+  if (a < 0 || (a > 2 && paso(a, 47)) || (b > 2 && paso(b, 39))) return null;
+  const n = Math.sin(Math.floor(a / 47) * 12.9 + Math.sign(x) * 5.3 + Math.floor(b / 39) * 78.2) * 43758.5;
+  return n - Math.floor(n);
+}
+
+/** Campos de mijo maduro y hierba alta en la orilla, en láminas que se tapan unas a otras: denso a la vista y barato. */
+export function crearMies(dibujo: THREE.Texture, cielo: THREE.Texture, fuerza: number) {
+  const azar = dado(23);
+  dibujo.colorSpace = THREE.SRGBColorSpace;
+  dibujo.wrapS = THREE.RepeatWrapping;
+  dibujo.anisotropy = 4;
+  const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1, envMap: cielo, envMapIntensity: fuerza, alphaTest: 0.4 });
+  material.alphaToCoverage = true;
+  const alto = uv().y;
+  const corre = attribute('corre', 'float') as unknown as THREE.Node<'float'>;
+  const pasto = attribute('pasto', 'float') as unknown as THREE.Node<'float'>;
+  // El mijo es la mitad de arriba del dibujo y la hierba, la de abajo; sin llegar al borde, para que no se mezclen.
+  const lee = texture(dibujo, vec2(uv().x.mul(pasto.mul(-0.5).add(1)).add(corre), alto.mul(0.49).add(0.004).add(pasto.oneMinus().mul(0.5))));
+  // Las rachas cruzan el campo en olas.
+  const q = positionWorld;
+  const ola = mx_noise_float(vec3(q.x.mul(0.07).add(time.mul(0.4)), q.z.mul(0.07).sub(time.mul(0.15)), time.mul(0.08)));
+  const mece = alto.mul(alto).mul(pasto.mul(-0.55).add(1)).mul(ola.add(0.2).mul(0.42).add(time.mul(2.3).add(q.x.mul(1.7)).add(q.z.mul(2.1)).sin().mul(0.03)));
+  material.positionNode = positionLocal.add(vec3(mece, mece.abs().mul(-0.25), mece.mul(-0.4)));
+  material.normalNode = transformNormalToView(vec3(0, 1, 0));
+  const nivel = uv().mul(1024).dFdx().length().max(uv().mul(1024).dFdy().length()).log2().clamp(0, 6);
+  const maduro = attribute('maduro', 'float') as unknown as THREE.Node<'float'>;
+  const tono = mix(vec3(0.8, 1.04, 0.72), vec3(0.98, 1.06, 0.7), maduro).mul(mx_noise_float(q.xz.mul(0.16)).mul(0.2).add(1)).mul(ola.mul(alto).mul(0.3).add(1));
+  material.colorNode = vec4(lee.rgb.mul(tono), lee.a.mul(nivel.mul(0.25).add(1)).clamp());
+  // A contraluz las espigas se encienden.
+  const haciaSol = q.sub(cameraPosition).normalize().dot(vec3(...SOL_DIRECCION.toArray())).clamp().pow(2);
+  material.emissiveNode = lee.rgb.mul(tono).mul(vec3(0.85, 0.72, 0.26)).mul(alto).mul(haciaSol.mul(0.5).add(0.08));
+  material.mrtNode = mrt({ normal: normalView.mul(HOJAS_NORMAL) });
+
+  type Lamina = { matriz: THREE.Matrix4; maduro: number };
+  const parcelas = new Map<string, Lamina[]>();
+  const arriba = new THREE.Vector3(0, 1, 0);
+  const poner = (que: 'mijo' | 'pasto', x: number, z: number, giro: number, ancho: number, alta: number, maduro: number) => {
+    const matriz = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, terreno(x, z), z),
+      new THREE.Quaternion().setFromAxisAngle(arriba, giro + (azar() < 0.5 ? Math.PI : 0)),
+      new THREE.Vector3(ancho, alta, 1),
+    );
+    const clave = `${que},${Math.floor(x / 60)},${Math.floor(z / 60)}`;
+    if (!parcelas.has(clave)) parcelas.set(clave, []);
+    parcelas.get(clave)!.push({ matriz, maduro: THREE.MathUtils.clamp(maduro, 0, 1) });
+  };
+  const sembrar = (x: number, z: number, ancho: number) => {
+    const cual = parcela(x, z);
+    if (cual === null) return;
+    poner('mijo', x, z, (azar() - 0.5) * 1.3, ancho, 0.86 + cual * 0.2 + (azar() - 0.5) * 0.16, cual + (azar() - 0.5) * 0.3);
+  };
+  // Al sur, hileras cada vez más separadas: de lejos unas tapan los huecos de otras.
+  for (let z = LINDE.sur, paso = 0.55; z < 190; z += paso, paso = Math.min(3, paso * 1.022)) {
+    const ancho = 1 + (z - LINDE.sur) * 0.008;
+    for (let x = -LINDE.lados - 60; x < LINDE.lados + 60; x += MIES.ancho * ancho * 0.85) sembrar(x + azar(), z + (azar() - 0.5) * paso, ancho);
+  }
+  // A los lados solo se ve desde la terraza, por encima del muro.
+  for (const lado of [-1, 1]) {
+    for (let z = PATIO.z0; z < LINDE.sur; z += 1.5) {
+      for (let x = LINDE.lados; x < 170; x += MIES.ancho) sembrar(lado * (x + azar()), z + azar(), 1.25);
+    }
+  }
+  // Hierba alta entre el foso y el mijo.
+  for (let puestas = 0; puestas < PASTOS; ) {
+    const x = (azar() * 2 - 1) * (PATIO.x + 30);
+    const z = ORILLA + azar() * (LINDE.sur + 0.8 - ORILLA);
+    const espesa = hierba(x, z) ** 2 * (Math.sin(x * 0.5 + Math.sin(z * 0.6) * 2) * 0.3 + 0.7);
+    if (azar() > espesa || Math.abs(x) < 3.2) continue;
+    puestas++;
+    poner('pasto', x, z, azar() * Math.PI, 0.8 + azar() * 0.5, (0.45 + azar() * 0.75) * (0.4 + 0.6 * espesa), azar());
+  }
+  const lamina = ({ ancho, alto }: typeof MIES) => new THREE.PlaneGeometry(ancho, alto, 1, 3).translate(0, alto / 2 - 0.04, 0);
+  const formas = { mijo: lamina(MIES), pasto: lamina(PASTO) };
+  const grupo = new THREE.Group();
+  grupo.name = 'mies';
+  for (const [clave, laminas] of parcelas) {
+    const que = clave.split(',')[0] as keyof typeof formas;
+    const suya = formas[que].clone();
+    suya.setAttribute('pasto', new THREE.InstancedBufferAttribute(new Float32Array(laminas.length).fill(que === 'pasto' ? 1 : 0), 1));
+    suya.setAttribute('maduro', new THREE.InstancedBufferAttribute(new Float32Array(laminas.map((l) => l.maduro)), 1));
+    suya.setAttribute('corre', new THREE.InstancedBufferAttribute(new Float32Array(laminas.map(() => azar())), 1));
+    const malla = new THREE.InstancedMesh(suya, material, laminas.length);
+    malla.receiveShadow = que === 'pasto';
+    laminas.forEach((l, i) => malla.setMatrixAt(i, l.matriz));
+    malla.computeBoundingSphere();
     grupo.add(malla);
   }
   return grupo;
