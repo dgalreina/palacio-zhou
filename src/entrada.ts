@@ -35,34 +35,56 @@ function moverArrastre(e: PointerEvent) {
   }
 }
 
+/**
+ * El joystick no se fía de los avisos de «dedo levantado», que en el iPhone a veces se pierden y lo dejaban
+ * pillado: cada evento táctil trae la lista de dedos que hay de verdad en la pantalla, y manda esa lista.
+ */
+function seguirDedos(lienzo: HTMLCanvasElement) {
+  const revisar = (e: TouchEvent) => {
+    // Que el navegador no se quede el gesto para ampliar o desplazar la página.
+    if (e.target === lienzo && e.cancelable) e.preventDefault();
+    const dedos = [...e.touches];
+    if (e.type === 'touchstart' && !dedos.some((d) => joystick.esDedo(d.identifier))) {
+      const pulgar = [...e.changedTouches].find((d) => d.target === lienzo && joystick.alcanza(d.clientX, d.clientY));
+      if (pulgar) joystick.empezar(pulgar.identifier, pulgar.clientX, pulgar.clientY);
+    }
+    const pulgar = dedos.find((d) => joystick.esDedo(d.identifier));
+    if (pulgar) joystick.mover(pulgar.clientX, pulgar.clientY);
+    else joystick.soltar();
+    // Sin dedos en la pantalla, tampoco puede quedar ninguno moviendo la cámara.
+    if (!dedos.length) arrastres.clear();
+  };
+  for (const tipo of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
+    window.addEventListener(tipo, revisar, { capture: true, passive: false });
+  }
+}
+
+function soltarTodo() {
+  teclas.clear();
+  arrastres.clear();
+  joystick.soltar();
+}
+
 export function iniciarEntrada(lienzo: HTMLCanvasElement) {
+  seguirDedos(lienzo);
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     teclas.add(e.code);
   });
   window.addEventListener('keyup', (e) => teclas.delete(e.code));
-  window.addEventListener('blur', () => {
-    teclas.clear();
-    arrastres.clear();
-    joystick.soltar();
-  });
+  window.addEventListener('blur', soltarTodo);
+  document.addEventListener('visibilitychange', () => document.hidden && soltarTodo());
 
   lienzo.addEventListener('contextmenu', (e) => e.preventDefault());
   lienzo.addEventListener('pointerdown', (e) => {
     lienzo.setPointerCapture(e.pointerId);
     // Todo lo que no sea el joystick mueve la cámara; con dos dedos, se pellizca.
-    if (e.pointerType === 'touch' && joystick.agarrar(e.pointerId, e.clientX, e.clientY)) return;
+    if (e.pointerType === 'touch' && joystick.alcanza(e.clientX, e.clientY)) return;
     arrastres.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
-  lienzo.addEventListener('pointermove', (e) => {
-    if (joystick.esDedo(e.pointerId)) joystick.mover(e.clientX, e.clientY);
-    else moverArrastre(e);
-  });
+  lienzo.addEventListener('pointermove', moverArrastre);
   // Se dispara al soltar y también si el sistema cancela el gesto.
-  lienzo.addEventListener('lostpointercapture', (e) => {
-    if (joystick.esDedo(e.pointerId)) joystick.soltar();
-    arrastres.delete(e.pointerId);
-  });
+  lienzo.addEventListener('lostpointercapture', (e) => arrastres.delete(e.pointerId));
   lienzo.addEventListener(
     'wheel',
     (e) => {

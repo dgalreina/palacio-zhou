@@ -28,26 +28,23 @@ export class Joystick {
     document.body.appendChild(this.base);
   }
 
-  get libre() {
-    return this.dedo === null;
-  }
-
   esDedo(id: number) {
     return this.dedo === id;
   }
 
-  /** Lo agarra si el dedo se ha apoyado encima; si no, no hace nada. */
-  agarrar(id: number, x: number, y: number) {
+  /** Si ese punto de la pantalla cae en el joystick. */
+  alcanza(x: number, y: number) {
     const { left, top, width, height } = this.base.getBoundingClientRect();
-    const centroX = left + width / 2;
-    const centroY = top + height / 2;
-    if (!this.libre || !width || Math.hypot(x - centroX, y - centroY) > RADIO * AGARRE) return false;
+    return width > 0 && Math.hypot(x - left - width / 2, y - top - height / 2) <= RADIO * AGARRE;
+  }
+
+  empezar(id: number, x: number, y: number) {
+    const { left, top, width, height } = this.base.getBoundingClientRect();
     this.dedo = id;
-    this.centroX = centroX;
-    this.centroY = centroY;
+    this.centroX = left + width / 2;
+    this.centroY = top + height / 2;
     this.base.classList.add('activo');
     this.mover(x, y);
-    return true;
   }
 
   mover(x: number, y: number) {
