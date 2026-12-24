@@ -17,7 +17,7 @@ import {
 } from 'three/tsl';
 import { con } from './acabado';
 import { SOL_DIRECCION } from './escena';
-import { enSalonEste, puertas, type Puerta } from './plano';
+import { enMitadEste, puertas, type Puerta } from './plano';
 
 /** Luz que devuelve cada metro de aire iluminado. */
 const AIRE = 0.019;
@@ -48,7 +48,7 @@ function prisma(p: Puerta): { filas: Fila[]; alto: number } {
 /** Rayos de sol por las puertas y el polvo que flota en ellos. */
 export class Rayos {
   private readonly salones = [false, true].map((este) => {
-    const suyas = puertas.filter((p) => enSalonEste(...(p.eje === 'x' ? ([p.centro, p.cara] as const) : ([p.cara, p.centro] as const))) === este);
+    const suyas = puertas.filter((p) => enMitadEste(p.eje === 'x' ? p.centro : p.cara) === este);
     return { este, filas: suyas.flatMap((p) => prisma(p).filas), motas: this.crearMotas(suyas) };
   });
   private readonly filas = this.salones[0].filas.map((f) => uniform(f.clone()));
@@ -139,7 +139,7 @@ export class Rayos {
   }
 
   actualizar(camara: THREE.Vector3) {
-    const salon = this.salones[enSalonEste(camara.x, camara.z) ? 1 : 0];
+    const salon = this.salones[enMitadEste(camara.x) ? 1 : 0];
     salon.filas.forEach((f, i) => this.filas[i].value.copy(f));
     for (const s of this.salones) s.motas.visible = s === salon;
   }

@@ -1,20 +1,20 @@
 import * as THREE from 'three/webgpu';
 import { luminance, mix, pmremTexture, uniform, vec3 } from 'three/tsl';
-import { enSalonEste, piezas, TRONO } from './plano';
+import { CENTRO_SALON, enMitadEste, piezas, SALON } from './plano';
 
 /** Sitios desde los que se fotografía la luz que recibe la gente. */
 const SITIOS = {
-  patio: new THREE.Vector3(3, 1.6, 0),
-  principal: new THREE.Vector3(0.5, TRONO.y + 1.5, TRONO.z - 4),
-  este: new THREE.Vector3(24, 2.3, 3),
+  patio: new THREE.Vector3(4, 1.6, -8),
+  oeste: new THREE.Vector3(CENTRO_SALON.x + 1.2, SALON.y0 + 1.5, CENTRO_SALON.z + 1.2),
+  este: new THREE.Vector3(-CENTRO_SALON.x - 1.2, SALON.y0 + 1.5, CENTRO_SALON.z + 1.2),
 };
 type Sitio = keyof typeof SITIOS;
 const LADO_FOTO = 256;
 
 /** Los dos salones: el foco entra alto, desde las puertas, y cruza hasta el fondo. */
 const FOCOS: Record<Exclude<Sitio, 'patio'>, { desde: THREE.Vector3; hacia: THREE.Vector3 }> = {
-  principal: { desde: new THREE.Vector3(-2.9, TRONO.y + 3.3, TRONO.z - 1), hacia: new THREE.Vector3(1.6, TRONO.y + 0.2, TRONO.z - 6) },
-  este: { desde: new THREE.Vector3(21.6, 5, 0.2), hacia: new THREE.Vector3(26, 1, 4) },
+  oeste: { desde: new THREE.Vector3(CENTRO_SALON.x - 2.6, SALON.y0 + 3.1, SALON.z1 - 0.5), hacia: new THREE.Vector3(CENTRO_SALON.x + 1.8, SALON.y0 + 0.2, SALON.z1 - 5.6) },
+  este: { desde: new THREE.Vector3(-CENTRO_SALON.x - 2.6, SALON.y0 + 3.1, SALON.z1 - 0.5), hacia: new THREE.Vector3(-CENTRO_SALON.x + 1.8, SALON.y0 + 0.2, SALON.z1 - 5.6) },
 };
 const FOCO_FUERZA = 22;
 const RELLENO = 0.75;
@@ -22,7 +22,7 @@ const REBOTE_COLOR = 0.45;
 const LLAMA_FUERZA = 4;
 const LLAMA_ALTURA = 1.38;
 
-const salonDe = (p: THREE.Vector3) => (enSalonEste(p.x, p.z) ? 'este' : 'principal');
+const salonDe = (p: THREE.Vector3) => (enMitadEste(p.x) ? 'este' : 'oeste');
 
 /** Luz que rodea a alguien: mezcla de la del patio y la del salón que tenga más cerca. */
 export class Ambiente {
@@ -33,7 +33,7 @@ export class Ambiente {
 
   constructor(private readonly fotos: Record<Sitio, THREE.Texture>) {
     this.fuera = pmremTexture(fotos.patio);
-    this.dentro = pmremTexture(fotos.principal);
+    this.dentro = pmremTexture(fotos.oeste);
     // Bajo techo se rebaja: con más, la cara queda plana.
     // Y se le quita parte del naranja de las paredes, como hace el ojo: si no, la ropa gris sale marrón.
     const rebote = this.dentro.rgb.mul(RELLENO);
@@ -66,9 +66,9 @@ export class Luces {
   constructor(private readonly escena: THREE.Scene) {
     const camara = () =>
       new THREE.CubeCamera(0.1, 300, new THREE.CubeRenderTarget(LADO_FOTO, { type: THREE.HalfFloatType }));
-    this.camaras = { patio: camara(), principal: camara(), este: camara() };
+    this.camaras = { patio: camara(), oeste: camara(), este: camara() };
     const foto = (s: Sitio) => this.camaras[s].renderTarget.texture;
-    this.fotos = { patio: foto('patio'), principal: foto('principal'), este: foto('este') };
+    this.fotos = { patio: foto('patio'), oeste: foto('oeste'), este: foto('este') };
 
     this.foco.castShadow = true;
     this.foco.shadow.mapSize.setScalar(2048);

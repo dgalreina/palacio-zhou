@@ -5,6 +5,8 @@ Uso: python blender/texturas/pinturas.py   (necesita Pillow y numpy)
 - herraje: bronce con serpientes entrelazadas en ángulos, como los forros de viga
   («gang») hallados en el palacio de Yongcheng.
 - friso: laca negra con volutas de nube en bermellón y ocre, para las vigas a la vista.
+- cantos: guijarros de río, para la franja donde cae el agua de los tejados.
+- cinabrio: el suelo rojo del salón, como el que se halló en Xianyang.
 """
 import math
 import os
@@ -121,5 +123,48 @@ def friso(ancho=1024, alto=256, periodos=4):
     guardar("friso", a, a.mean(2), 0.8)
 
 
-herraje()
-friso()
+def cantos(lado=768, celdas=17):
+    azar = np.random.default_rng(3)
+    centros = (np.stack(np.meshgrid(np.arange(celdas), np.arange(celdas)), 2) + 0.5 + (azar.random((celdas, celdas, 2)) - 0.5) * 0.62) / celdas
+    giro, largo, tono = azar.random((celdas, celdas)) * math.pi, 1 + azar.random((celdas, celdas)) * 0.5, azar.random((celdas, celdas))
+    calido = azar.random((celdas, celdas))
+    y, x = np.mgrid[0:lado, 0:lado] / lado
+    ix, iy = (x * celdas).astype(int), (y * celdas).astype(int)
+    cerca, segundo, quien = np.full((lado, lado), 9.0), np.full((lado, lado), 9.0), np.zeros((lado, lado, 2), int)
+    for dj in range(-2, 3):
+        for di in range(-2, 3):
+            i, j = ix + di, iy + dj
+            a, b = i % celdas, j % celdas
+            dx, dy = x - centros[b, a, 0] - (i - a) / celdas, y - centros[b, a, 1] - (j - b) / celdas
+            c, s, l = np.cos(giro[b, a]), np.sin(giro[b, a]), largo[b, a]
+            d = np.hypot((dx * c + dy * s) / l, (dy * c - dx * s) * l) * celdas
+            gana = d < cerca
+            segundo = np.where(gana, cerca, np.minimum(segundo, d))
+            quien[gana] = np.stack([b, a], 2)[gana]
+            cerca = np.where(gana, d, cerca)
+    canto = np.clip((segundo - cerca - 0.07) / 0.4, 0, 1)
+    relieve = np.sqrt(1 - (1 - canto) ** 2)
+    t, k = tono[quien[..., 0], quien[..., 1]], calido[quien[..., 0], quien[..., 1]]
+    piedra = (0.30 + 0.34 * t)[..., None] * (np.array([0.95, 1.0, 1.02]) * (1 - k[..., None]) + np.array([1.14, 1.0, 0.82]) * k[..., None])
+    grano = nube(lado, lado, 24, 5)[..., None]
+    tierra = np.array([0.24, 0.19, 0.13])
+    color = tierra + (piedra * (0.82 + 0.36 * grano) - tierra) * np.clip(relieve * 1.5, 0, 1)[..., None]
+    guardar("cantos", color, relieve, 7)
+
+
+def cinabrio():
+    """El suelo de tierra bruñida, teñido de rojo y gastado."""
+    suelo = np.asarray(Image.open(os.path.join(AQUI, "suelo-color.jpg")).convert("RGB")) / 255
+    luz = suelo.mean(2, keepdims=True) / suelo.mean()
+    alto, ancho = luz.shape[:2]
+    gasto = np.clip((nube(alto, ancho, 4, 11) - 0.52) * 2.6, 0, 1)[..., None] * 0.35
+    rojo = np.array([0.50, 0.235, 0.17]) * luz ** 0.8 * (0.84 + 0.32 * nube(alto, ancho, 7, 12)[..., None])
+    Image.fromarray((np.clip(rojo * (1 - gasto) + suelo * 0.8 * gasto, 0, 1) * 255).astype(np.uint8)).save(os.path.join(AQUI, "cinabrio-color.jpg"), quality=90)
+    Image.open(os.path.join(AQUI, "suelo-normal.jpg")).save(os.path.join(AQUI, "cinabrio-normal.jpg"), quality=92)
+
+
+if __name__ == "__main__":
+    herraje()
+    friso()
+    cantos()
+    cinabrio()

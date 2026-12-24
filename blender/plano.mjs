@@ -1,6 +1,6 @@
-// Vuelca src/plano.ts a JSON para que lo lea blender/palacio.py.
+// Vuelca a JSON la mitad oeste de src/plano.ts para que la lea blender/palacio.py.
 import { writeFileSync } from 'node:fs';
-import { escaleras, piezas, RECINTO, tejados } from '../src/plano.ts';
+import { mitad, RECINTO } from '../src/plano.ts';
 
-writeFileSync(new URL('./plano.json', import.meta.url), JSON.stringify({ piezas, tejados, escaleras, recinto: RECINTO }, null, 1));
-console.log(`${piezas.length} piezas, ${tejados.length} tejados`);
+writeFileSync(new URL('./plano.json', import.meta.url), JSON.stringify({ ...mitad, recinto: { ...RECINTO, x1: 0 } }, null, 1));
+console.log(`${mitad.piezas.length} piezas, ${mitad.tejados.length} tejados, ${mitad.faldones.length} faldones`);

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { cargarModelo, cargarTextura } from './modelos';
-import { RECINTO, tejados } from './plano';
+import { ALTURA, cubiertas, RECINTO } from './plano';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
 export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
@@ -40,18 +40,20 @@ async function levantarPalacio(escena: THREE.Scene) {
   luz.colorSpace = THREE.SRGBColorSpace;
   luz.channel = 1;
   vestirPalacio(palacio.scene, luz, cielo);
-  escena.add(palacio.scene, crearLejania(palacio.scene, cielo));
+  // La mitad del este es la del oeste en un espejo.
+  const reflejo = palacio.scene.clone();
+  reflejo.scale.x = -1;
+  escena.add(palacio.scene, reflejo, crearLejania(palacio.scene, cielo));
 }
-
-const ALTURA_PALACIO = Math.max(...tejados.map((t) => t.y + t.alto)) + 1;
 
 function crearSol() {
   const sol = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.46), SOL_FUERZA);
-  sol.target.position.set(6, 0, -9);
-  sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 90);
+  sol.target.position.set(0, 0, (RECINTO.z0 + RECINTO.z1) / 2);
+  sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 160);
   sol.name = 'sol';
   sol.castShadow = true;
-  sol.shadow.mapSize.setScalar(4096);
+  // Visto desde el sol, el palacio es muy largo y bajo: la sombra también.
+  sol.shadow.mapSize.set(8192, 2048);
   sol.shadow.normalBias = 0.05;
   sol.shadow.bias = -0.0004;
   sol.shadow.radius = 2;
@@ -65,7 +67,7 @@ function crearSol() {
   const { x0, x1, z0, z1 } = RECINTO;
   for (const x of [x0 - 1, x1 + 1]) {
     for (const z of [z0 - 1, z1 + 1]) {
-      for (const y of [0, ALTURA_PALACIO]) caja.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(sombra.matrixWorldInverse));
+      for (const y of [0, ALTURA]) caja.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(sombra.matrixWorldInverse));
     }
   }
   sombra.left = caja.min.x;
@@ -138,7 +140,8 @@ function crearLejania(palacio: THREE.Object3D, cielo: THREE.Texture) {
 /** Cuánta luz del cielo llega a un punto: 1 en el patio y poca bajo techo. */
 export function claridadEn(p: THREE.Vector3) {
   let claridad = 1;
-  for (const t of tejados) {
+  for (const t of cubiertas) {
+    if (p.y > t.y) continue; // Está por encima de ese techo.
     const dentro = Math.min(p.x - t.x0, t.x1 - p.x, p.z - t.z0, t.z1 - p.z);
     claridad = Math.min(claridad, 1 - 0.55 * THREE.MathUtils.smoothstep(dentro, -1, 6));
   }

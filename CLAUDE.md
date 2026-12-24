@@ -45,9 +45,10 @@ La ropa se cose con los antebrazos adelantados (`MANOS_SUELTAS`, en blender/anim
 En el salón principal hay un joven de la corte de unos 25 años, de melena castaña, con túnica gris cruzada sobre otra blanca, fajín y manto azul grisáceo abierto; la cara se esculpe y se pinta en blender/rostro.py, con las cejas sacadas de la foto en blender/cejas.png, el bigote fino y la perilla (pelo de verdad sobre sombra pintada) salen de blender/barba.py, la ropa se simula, se pliega y se pinta en blender/telas.py y sus bordados de oro y nubes salen de blender/bordado.py (src/personaje.ts lo anima y hace que
 siga a la protagonista con la mirada; su sitio está en `personajes`, en src/plano.ts):
   blender -b --python blender/cortesano.py -- --glb public/modelos/cortesano.glb
-El palacio se levanta sobre tres terrazas de tierra apisonada (`TERRAZAS`, en src/plano.ts; el salón del trono queda a 7,4 m), con galerías contra cada escalón, dos escalinatas y tejado de doble alero.
-Sigue datos de excavaciones y textos (terrazas de Houma, bronces de viga de Yongcheng, columnas rojas del Zuozhuan); las imágenes de OpenAI solo sirven de ambiente. El bronce y el friso pintado de las vigas los dibuja blender/texturas/pinturas.py.
-El escenario se embellece por pasos, con visto bueno entre uno y otro: 1, el palacio (hecho); 2, el patio; 3, luz y lejanía; 4, el salón por dentro.
+El palacio copia el nº 1 de Xianyang (Qin), según los planos de excavación y la reconstrucción de Yang Hongxun: terraza en L de 4,9 m con galerías alrededor, salón principal arriba, cuartos y porches abajo, y un puente entre dos mitades. Son hipótesis los tejados, el puente y la mitad este, que es la oeste en espejo.
+En src/plano.ts las medidas van en `u` (hacia el este) y `v` (hacia el norte) desde la esquina de la terraza. Solo se modela y se ilumina la mitad oeste (`mitad`); src/escena.ts añade la otra reflejada.
+El bronce, el friso de las vigas, los cantos de río y el suelo rojo los dibuja blender/texturas/pinturas.py; las imágenes de OpenAI solo sirven de ambiente.
+El escenario se hace por pasos, con visto bueno entre uno y otro: 1, las dos mitades por fuera, con terraza y puente (hecho); 2, el salón por dentro, con sus dos alturas y la rampa; 3, el terreno: camino hundido, árboles y campo. El piso alto y los demás cuartos están cerrados hasta el paso 2.
 También están hechos el palacio con materiales y la luz (parte de la fase 2). La luz
 indirecta va calculada en public/modelos/palacio-luz.webp, así que tras cambiar
 src/plano.ts o blender/palacio.py hay que volver a generarlo todo:

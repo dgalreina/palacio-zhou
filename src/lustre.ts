@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
+  abs,
   float,
   materialColor,
   mix,
@@ -13,7 +14,7 @@ import {
 } from 'three/tsl';
 import { con } from './acabado';
 import type { Luces } from './luz';
-import { TRONO } from './plano';
+import { CENTRO_SALON, SALON } from './plano';
 
 /** Lo pulido del palacio: rugosidad del reflejo y cuánto refleja de frente. */
 const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
@@ -48,10 +49,12 @@ function pulir(original: THREE.MeshStandardMaterial, { rugoso, fuerza }: { rugos
   THREE.MeshStandardMaterial.prototype.copy.call(material, original);
   material.name = original.name;
   const foto = (t: THREE.Texture) => pmremTexture(t, reflectVector, float(rugoso)).rgb;
-  // Cada pieza refleja el sitio donde está: el patio o su salón.
-  const enPrincipal = smoothstep(TRONO.z + 1.5, TRONO.z - 0.5, positionWorld.z).mul(positionWorld.y.greaterThan(TRONO.y).select(1, 0));
-  const enEste = smoothstep(19.5, 21.5, positionWorld.x).mul(smoothstep(-12, -10, positionWorld.z));
-  const reflejo = mix(mix(foto(fotos.patio), foto(fotos.principal), enPrincipal), foto(fotos.este), enEste);
+  // Cada pieza refleja el sitio donde está: el aire libre o su salón, que es el mismo en las dos mitades.
+  const lejos = (medida: THREE.Node<'float'>, centro: number, medio: number) => smoothstep(medio + 0.6, medio, abs(medida.sub(centro)));
+  const dentro = lejos(abs(positionWorld.x), Math.abs(CENTRO_SALON.x), (SALON.x1 - SALON.x0) / 2)
+    .mul(lejos(positionWorld.z, CENTRO_SALON.z, (SALON.z1 - SALON.z0) / 2))
+    .mul(lejos(positionWorld.y, (SALON.y0 + SALON.y1) / 2, (SALON.y1 - SALON.y0) / 2 + 0.05));
+  const reflejo = mix(foto(fotos.patio), mix(foto(fotos.oeste), foto(fotos.este), positionWorld.x.greaterThan(0).select(1, 0)), dentro);
   const rasante = normalView.dot(positionViewDirection).clamp().oneMinus().pow(5);
   if (fuerza === 1) {
     // Metal: todo lo que se ve de él es reflejo, teñido de su color.
