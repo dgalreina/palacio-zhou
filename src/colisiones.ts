@@ -1,4 +1,4 @@
-import { terreno } from './terreno.ts';
+import { limitar, terreno } from './terreno.ts';
 
 /** Bloque macizo alineado con los ejes, en metros. */
 export interface Bloque {
@@ -72,6 +72,7 @@ export function desplazar(
     // Dos pasadas: en una esquina, salir de un muro puede meterla en el otro.
     separar(bloques, p, radio);
     separar(bloques, p, radio);
+    limitar(p);
     p.y = Math.max(p.y, alturaSuelo(bloques, p));
   }
 }

@@ -2,9 +2,10 @@ import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
 import { podarArboles } from './arboles';
 import { CamaraOrbital } from './camara';
+import { paso } from './campo';
 import { abrir, avanzar, compatible, fallar, romper } from './carga';
 import { iniciarEntrada } from './entrada';
-import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
+import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
@@ -124,6 +125,7 @@ async function prepararTodo() {
   for (const o of ocultables) o.frustumCulled = true;
 }
 await prepararTodo();
+const montes = escena.getObjectByName('montes')!;
 
 /**
  * La pantalla de carga se queda hasta que el juego se mueve de verdad: la primera vez, la
@@ -176,6 +178,9 @@ renderer.setAnimationLoop(() => {
   rayos.actualizar(camara.camara.position);
   guardarMuebles(escena, camara.camara.position);
   podarArboles(escena, camara.camara.position);
+  seguirSombra(sol, jugadora.grupo.position.z);
+  paso.value.copy(jugadora.grupo.position);
+  montes.position.set(camara.camara.position.x, camara.camara.position.y - 2, camara.camara.position.z);
   acabado.render();
   if (cargando) abrirPuertas();
 });

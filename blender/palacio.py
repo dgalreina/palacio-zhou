@@ -1132,12 +1132,6 @@ def construir(plano):
                 fuera.caja("bronce", (x[0], x[1]), (h - 0.06, h + 0.06), (z[1] - 0.05, z[1] + 0.005))
             base.caja("madera", (x[0] - 0.4, x[1]), (3.2, 3.5), (z[0], z[1] + 0.2))
             base.caja("madera", (x[0] - 0.4, x[0]), (0, 3.2), (z[0], z[1] + 0.15))
-        elif forma == "barrera":
-            # Media barrera: un poste y dos travesaños que siguen hasta el espejo.
-            base.caja("madera", (x[0] - 0.1, x[0] + 0.12), (-0.3, 1.42), (cz - 0.11, cz + 0.11), sin=("y-",))
-            fuera.caja("bronce", (x[0] - 0.13, x[0] + 0.15), (1.36, 1.46), (cz - 0.14, cz + 0.14))
-            for h, g in ((0.95, 0.075), (0.45, 0.055)):
-                base.caja("madera", (x[0], 0), (h - g, h + g), (cz - g, cz + g), sin=("x-", "x+"))
 
     for s in plano["suelos"]:
         tierra.caja(s["material"], (s["x0"], s["x1"]), (s["y"] - 0.01, s["y"]), (s["z0"], s["z1"]), sin=("x-", "x+", "y-", "z-", "z+"))

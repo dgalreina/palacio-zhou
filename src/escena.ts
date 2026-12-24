@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { float, Fn, materialColor, mx_noise_float, positionWorld, smoothstep, texture, vec2 } from 'three/tsl';
 import { plantarArboles } from './arboles';
+import { crearMontes, crearRio } from './fondo';
 import { crearCampo, crearHierba, crearMies, vestirTierra } from './campo';
 import { cargarModelo, cargarTextura } from './modelos';
 import { ALTURA, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
-import { CAMINO } from './terreno.ts';
+import { CAMINO, CAMPO, RIO } from './terreno.ts';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
 export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
@@ -69,7 +70,7 @@ async function levantarPalacio(escena: THREE.Scene) {
   enderezarSuelos(reflejo);
   // El camino pasa justo por el eje y va entero.
   reflejo.getObjectByName('camino')?.removeFromParent();
-  escena.add(palacio.scene, reflejo, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearHierba(templado, CIELO_FUERZA), crearMies(mies, templado, CIELO_FUERZA), ...arboles);
+  escena.add(palacio.scene, reflejo, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearHierba(templado, CIELO_FUERZA), crearMies(mies, templado, CIELO_FUERZA), crearRio(cielo, CIELO_FUERZA), crearMontes(), ...arboles);
 }
 
 /**
@@ -95,10 +96,43 @@ const bordeLiso = Fn(({ depthTexture, shadowCoord, shadow }: { depthTexture: THR
   return suma.div(144);
 });
 
+/** Ajusta la sombra a lo que hay que ver, mirado desde el sol: así no se malgasta detalle. */
+function encuadrarSombra(sol: THREE.DirectionalLight, enElCampo: boolean) {
+  const sombra = sol.shadow.camera;
+  sol.updateMatrixWorld();
+  sol.target.updateMatrixWorld();
+  sol.shadow.updateMatrices(sol);
+  const caja = new THREE.Box3();
+  const { x0, x1, z0, z1 } = RECINTO;
+  const ancho = enElCampo ? CAMPO.x + 4 : x1 + 1;
+  const sur = enElCampo ? RIO.z - RIO.medio + 14 : z1 + ORILLA;
+  for (const x of [Math.min(x0 - 1, -ancho), ancho]) {
+    for (const y of [-CAMINO.hondo, ALTURA]) caja.expandByPoint(new THREE.Vector3(x, y, z0 - 1).applyMatrix4(sombra.matrixWorldInverse));
+    caja.expandByPoint(new THREE.Vector3(x, enElCampo ? RIO.agua : -CAMINO.hondo, sur).applyMatrix4(sombra.matrixWorldInverse));
+  }
+  sombra.left = caja.min.x;
+  sombra.right = caja.max.x;
+  sombra.bottom = caja.min.y;
+  sombra.top = caja.max.y;
+  // Lo que quede entre el sol y el palacio también da sombra.
+  sombra.near = 1;
+  sombra.far = -caja.min.z;
+  sombra.updateProjectionMatrix();
+}
+
+let enElCampo = false;
+/** Al salir al campo la sombra se estira hasta el río; en el palacio se queda con todo su detalle. */
+export function seguirSombra(sol: THREE.DirectionalLight, z: number) {
+  const fuera = z > (enElCampo ? 27 : 31);
+  if (fuera === enElCampo) return;
+  enElCampo = fuera;
+  encuadrarSombra(sol, fuera);
+}
+
 function crearSol() {
   const sol = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.46), SOL_FUERZA);
   sol.target.position.set(0, 0, (RECINTO.z0 + RECINTO.z1) / 2);
-  sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 160);
+  sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 330);
   sol.name = 'sol';
   sol.castShadow = true;
   // Visto desde el sol, el palacio es muy largo y bajo: la sombra también.
@@ -108,24 +142,7 @@ function crearSol() {
   (sol.shadow as unknown as { filterNode: unknown }).filterNode = bordeLiso;
   const sombra = sol.shadow.camera;
   sombra.layers.set(CAPA_SOL);
-  // Se ajusta a lo que ocupa el palacio visto desde el sol: así no se malgasta detalle.
-  sol.updateMatrixWorld();
-  sol.target.updateMatrixWorld();
-  sol.shadow.updateMatrices(sol);
-  const caja = new THREE.Box3();
-  const { x0, x1, z0, z1 } = RECINTO;
-  for (const x of [x0 - 1, x1 + 1]) {
-    for (const z of [z0 - 1, z1 + ORILLA]) {
-      for (const y of [-CAMINO.hondo, ALTURA]) caja.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(sombra.matrixWorldInverse));
-    }
-  }
-  sombra.left = caja.min.x;
-  sombra.right = caja.max.x;
-  sombra.bottom = caja.min.y;
-  sombra.top = caja.max.y;
-  // Lo que quede entre el sol y el palacio también da sombra.
-  sombra.near = 1;
-  sombra.far = -caja.min.z;
+  encuadrarSombra(sol, false);
   return [sol, sol.target];
 }
 

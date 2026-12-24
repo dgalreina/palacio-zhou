@@ -5,7 +5,7 @@ import { HOJAS_NORMAL } from './acabado';
 import { SOL_DIRECCION } from './escena';
 import { cargarModelo, cargarTextura } from './modelos';
 import { arboles, type Especie } from './plano';
-import { terreno } from './terreno.ts';
+import { CAMPO, terreno } from './terreno.ts';
 
 // Los árboles: los modela blender/arboles.py y las hojas las dibuja blender/texturas/hojas.py.
 
@@ -167,18 +167,19 @@ function arboleda(vivero: THREE.Object3D) {
   const azar = dado(19);
   const sitios = new Map<string, THREE.Matrix4[]>();
   const arriba = new THREE.Vector3(0, 1, 0);
-  for (let corro = 0; corro < 34; corro++) {
-    const rumbo = azar() * Math.PI * 2;
-    // Casi todos al sur, que es a donde se mira.
-    const alSur = corro % 4 !== 0;
-    const cx = alSur ? (azar() * 2 - 1) * 210 : Math.cos(rumbo) * (150 + azar() * 90);
-    const cz = alSur ? 78 + azar() * 170 : -20 + Math.sin(rumbo) * (130 + azar() * 90);
-    if (Math.abs(cx) < 14) continue;
+  for (let corro = 0; corro < 50; corro++) {
+    // Unos cierran el campo por los lados y otros están al otro lado del río o detrás del palacio.
+    const donde = corro % 5;
+    const lado = corro % 2 ? 1 : -1;
+    const cx = donde < 2 ? lado * (CAMPO.x + 22 + azar() * 45) : (azar() * 2 - 1) * 230;
+    const cz = donde < 2 ? 30 + azar() * 95 : donde < 4 ? 252 + azar() * 50 : -115 - azar() * 90;
     const especie = (['sofora', 'sauce', 'sofora', 'cipres'] as const)[Math.floor(azar() * 4)];
     for (let i = 2 + Math.floor(azar() * 5); i > 0; i--) {
       const x = cx + (azar() - 0.5) * 26;
       const z = cz + (azar() - 0.5) * 16;
-      const nombre = `${especie}-${i % 2}-lejos`;
+      // Por zonas, para no dibujar los que quedan a la espalda.
+      const zona = donde < 2 ? (lado > 0 ? 'este' : 'oeste') : donde < 4 ? (cx > 0 ? 'sureste' : 'suroeste') : 'norte';
+      const nombre = `${especie}-${i % 2}-lejos/${zona}`;
       const matriz = new THREE.Matrix4().compose(
         new THREE.Vector3(x, terreno(x, z) - 0.1, z),
         new THREE.Quaternion().setFromAxisAngle(arriba, azar() * 7),
@@ -189,11 +190,12 @@ function arboleda(vivero: THREE.Object3D) {
   }
   const mallas: THREE.InstancedMesh[] = [];
   for (const [nombre, matrices] of sitios) {
-    vivero.getObjectByName(nombre)!.traverse((o) => {
+    vivero.getObjectByName(nombre.split('/')[0])!.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const malla = new THREE.InstancedMesh(o.geometry, o.material, matrices.length);
       matrices.forEach((m, i) => malla.setMatrixAt(i, m));
       malla.computeBoundingSphere();
+      malla.receiveShadow = true;
       mallas.push(malla);
     });
   }

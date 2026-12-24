@@ -37,7 +37,6 @@ export type Forma =
   | 'citara'
   | 'recinto'
   | 'porton'
-  | 'barrera'
   | 'zocalo'
   /** Solo estorba: lo que se ve de ella lo ponen las fachadas, los suelos y los tejados. */
   | 'oculta';
@@ -235,7 +234,7 @@ export const SALON_ALTO = { y0: PISO_ALTO, y1: TECHO_ALTO, cumbre: TECHO_ALTO + 
 const CENTRO_U = (SALON_FUERA.u0 + SALON_FUERA.u1) / 2;
 export const CENTRO_SALON = { x: X(CENTRO_U), z: (SALON.z0 + SALON.z1) / 2 };
 
-/** Lo que abarca el recinto: tres muros, por su cara de dentro, y al sur un foso. */
+/** Lo que abarca el recinto: tres muros, por su cara de dentro, y al sur un foso, que se cruza andando. */
 export const RECINTO: Planta = { x0: -PATIO.x, x1: PATIO.x, z0: PATIO.z0, z1: PATIO.z1 };
 
 export const INICIO = { x: 0, y: 0, z: 18.5 };
@@ -908,9 +907,6 @@ function recinto() {
   pieza('recinto', [x0 - g, 0], [z0 - g, z0], alto);
   // Media puerta, cerrada: la otra media la pone el espejo.
   pieza('porton', [-2, 0], [z0, z0 + 0.15], [0, 3.2]);
-  // Al sur, el foso y una barrera de madera en el camino.
-  pieza('oculta', [x0 - g, -2.3], [z1 - 0.1, z1 + 0.6], [-1, 1.2], true);
-  pieza('barrera', [-2.3, 0], [z1 - 0.1, z1 + 0.1], [0, 1.1], true);
   // Caballones del camino hundido, que de paso son sus paredes.
   const { medio, hondo, bordillo } = CAMINO;
   pieza('oculta', [-medio - bordillo.ancho, -medio], [CAMINO.norte[0], CAMINO.sur[0]], [-hondo - 1, bordillo.alto]);
@@ -952,6 +948,10 @@ export const arboles: Arbol[] = [
   ...plantar('sofora', [[-17, 9], [31, 5, 1.08], [-47, 3, 1.05], [68, 8], [-73, -4, 0.92]]),
   // Junto al agua del foso, a un lado y a otro.
   ...plantar('sauce', [[17, 33.5], [-31, 21.5, 0.92], [-19, 34, 0.95], [-44, 33.8, 1.05], [44, 21.8, 0.95], [33, 34, 1.05], [-66, 34.5], [57, 33.6], [-78, 21, 0.9], [79, 34.2]]),
+  // En las lindes del campo y en la vega del río.
+  ...plantar('sofora', [[-52.5, 74, 1.1], [51, 113], [97, 75, 0.95]]),
+  ...plantar('sauce', [[-24, 131], [-68, 133, 1.08], [27, 132, 0.95], [71, 136, 1.05], [106, 133], [-108, 131, 0.95]]),
+  ...plantar('cipres', [[4.8, 74], [-4.8, 74, 0.95], [5, 114, 0.95], [-5, 114]]),
   // En fila al pie de los muros.
   ...plantar('cipres', [-46, -35, -24, -13, -2, 9].flatMap((z, i): [number, number, number][] => [[-81.5, z, 0.9 + ((i * 7) % 5) * 0.05], [81.5, z + 1, 0.92 + ((i * 3) % 5) * 0.05]])),
 ];

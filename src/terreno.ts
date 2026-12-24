@@ -37,13 +37,27 @@ function relieve(x: number, z: number) {
   return 0.17 * (ondas(x, z) + 0.5) * lejos * suave(-7, 1, z) * suave(PATIO.z1, PATIO.z1 - 5, z);
 }
 
+/** El río Wei, que pasa al sur de este a oeste. `agua` es la altura a la que corre. */
+export const RIO = { z: 188, medio: 46, agua: -4.7, hondo: 3.4 } as const;
+/** Por dónde va el centro del río a esa altura de su recorrido. */
+const curso = (x: number) => RIO.z + 9 * Math.sin(x * 0.011 + 0.6) + 3 * Math.sin(x * 0.034);
+/** Distancia al centro del río. */
+const alRio = (x: number, z: number) => Math.abs(z - curso(x) - 1.2 * Math.sin(x * 0.17) - 0.5 * Math.sin(x * 0.43));
+
+/** Lo que se puede andar por el campo: hasta el agua, y a los lados hasta las arboledas. */
+export const CAMPO = { x: 122 } as const;
+
 /** Fuera del recinto: llano junto a los muros y con lomas suaves a lo lejos. */
 function campo(x: number, z: number) {
   const lado = Math.abs(x);
   const lejos = Math.hypot(Math.max(0, lado - PATIO.x), Math.max(0, z - PATIO.z1 - 6, PATIO.z0 - z));
-  const lomas = (ondas(x * 0.12, z * 0.12) + 0.35) * 2.2 * suave(10, 140, lejos) + 0.12 * ondas(x, z) * suave(0, 8, lejos);
+  const rio = alRio(x, z);
+  // Hacia el río el campo baja: así se ve el agua desde la terraza.
+  const vega = 3 * suave(45, 125, z);
+  const lomas = (ondas(x * 0.12, z * 0.12) + 0.35) * (z > 0 ? 1 : 2.2) * suave(10, 140, lejos) * suave(RIO.medio + 4, RIO.medio + 45, rio) + 0.12 * ondas(x, z) * suave(0, 8, lejos);
+  const cauce = RIO.hondo * suave(RIO.medio + 6, RIO.medio - 5, rio);
   const foso = FOSO.hondo * suave(FOSO.medio, 0.7, Math.abs(z - FOSO.z)) * suave(FOSO.paso, FOSO.paso + 2.2, lado) * suave(130, 100, lado);
-  return lomas * suave(1.6, 7, lado) - foso;
+  return lomas * suave(1.6, 7, lado) - foso - cauce - vega;
 }
 
 /** Altura del suelo de tierra; lo construido va aparte, en `piezas`. */
@@ -59,4 +73,16 @@ export function hierba(x: number, z: number) {
   const camino = suave(2, 4.5, lado);
   if (lado > PATIO.x || z > PATIO.z1 || z < PATIO.z0) return camino;
   return Math.max(suave(PATIO.x - 9, PATIO.x, lado) * suave(-14, -4, z), suave(PATIO.z1 - 9, PATIO.z1, z), suave(PATIO.z0 + 6, PATIO.z0, z)) * camino;
+}
+
+/** Fuera del recinto no hay muros: la detienen el agua y, a los lados, las arboledas. */
+export function limitar(p: { x: number; z: number }) {
+  const { x: ancho, z0, z1 } = PATIO;
+  const fuera = z1 + 0.4;
+  p.x = Math.min(CAMPO.x, Math.max(-CAMPO.x, p.x));
+  // Por detrás de los muros no hay nada que ver.
+  if (Math.abs(p.x) > ancho + 0.4 && p.z < fuera) p.z = fuera;
+  if (p.z < z0) p.z = z0;
+  // Se para con los pies casi en el agua.
+  for (let i = 0; i < 40 && p.z > z1 + 60 && campo(p.x, p.z) < RIO.agua + 0.12; i++) p.z -= 0.05;
 }
