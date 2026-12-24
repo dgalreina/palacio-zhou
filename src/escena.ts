@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { float, materialColor, mx_noise_float, positionWorld, smoothstep } from 'three/tsl';
+import { float, Fn, materialColor, mx_noise_float, positionWorld, smoothstep, texture, vec2 } from 'three/tsl';
 import { cargarModelo, cargarTextura } from './modelos';
-import { ALTURA, cubiertas, RECINTO } from './plano';
+import { ALTURA, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
 export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
@@ -15,7 +15,7 @@ const MAPA_ESCALA = 1.6;
 export const CAPA_SOL = 1;
 
 /** Cuánta luz del cielo llega a lo que no está en el mapa de luz. */
-const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.55, armadura: 0.3 };
+const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.55, muebles: 0.55, armadura: 0.3 };
 
 const LACADOS = new Set(['laca', 'negro', 'friso', 'seda']);
 const TEJAS = new Set(['canal', 'cobija', 'disco']);
@@ -59,6 +59,29 @@ async function levantarPalacio(escena: THREE.Scene) {
   escena.add(palacio.scene, reflejo, crearLejania(palacio.scene, cielo));
 }
 
+/**
+ * Borde de las sombras del sol. El de serie reparte las muestras al azar en cada píxel y deja un
+ * punteado; este mira una rejilla de 5 por 5 en nueve lecturas (método de Ignacio Castaño) y sale liso.
+ */
+const bordeLiso = Fn(({ depthTexture, shadowCoord, shadow }: { depthTexture: THREE.DepthTexture; shadowCoord: THREE.Node<'vec3'>; shadow: THREE.LightShadow }) => {
+  const medida = vec2(shadow.mapSize.x, shadow.mapSize.y);
+  const p = shadowCoord.xy.mul(medida).toVar();
+  const base = p.add(0.5).floor().toVar();
+  const f = p.add(0.5).sub(base).toVar();
+  const origen = base.sub(0.5).toVar();
+  const pesos = [f.mul(-3).add(4), vec2(7), f.mul(3).add(1)].map((n) => n.toVar());
+  const sitios = [f.mul(-2).add(3).div(pesos[0]).sub(2), f.add(3).div(7), f.div(pesos[2]).add(2)].map((n) => n.toVar());
+  let suma: THREE.Node<'float'> = float(0);
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const uv = origen.add(vec2(sitios[i].x, sitios[j].y)).div(medida);
+      const luz = texture(depthTexture, uv).compare(shadowCoord.z) as unknown as THREE.Node<'float'>;
+      suma = suma.add(luz.mul(pesos[i].x.mul(pesos[j].y)));
+    }
+  }
+  return suma.div(144);
+});
+
 function crearSol() {
   const sol = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.46), SOL_FUERZA);
   sol.target.position.set(0, 0, (RECINTO.z0 + RECINTO.z1) / 2);
@@ -69,7 +92,7 @@ function crearSol() {
   sol.shadow.mapSize.set(8192, 2048);
   sol.shadow.normalBias = 0.05;
   sol.shadow.bias = -0.0004;
-  sol.shadow.radius = 2;
+  (sol.shadow as unknown as { filterNode: unknown }).filterNode = bordeLiso;
   const sombra = sol.shadow.camera;
   sombra.layers.set(CAPA_SOL);
   // Se ajusta a lo que ocupa el palacio visto desde el sol: así no se malgasta detalle.
@@ -158,13 +181,14 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE
         // Blender guarda luz reflejada (E/π) y Three.js espera la recibida (E).
         material.lightMapIntensity = MAPA_ESCALA * Math.PI;
       } else {
-        const lacado = grupo === 'alero' && LACADOS.has(original.name);
+        const bajoTecho = grupo === 'alero' || grupo === 'muebles';
+        const lacado = bajoTecho && LACADOS.has(original.name);
         material.envMap = lacado ? templado : cielo;
         material.envMapIntensity = CIELO_FUERZA * claridad;
         // Ahí no llega el azul del cielo, solo rebotes de la madera y las llamas.
         if (TEJAS.has(original.name)) material.color.multiply(BARRO);
         if (grupo === 'armadura') material.color.multiply(REBOTE_DE_MADERA);
-        if (grupo === 'alero') material.color.multiply(BAJO_EL_ALERO);
+        if (bajoTecho) material.color.multiply(BAJO_EL_ALERO);
       }
       if (VARIAN[original.name]) material = variar(material, VARIAN[original.name]);
       material.userData.cubierto = grupo !== 'exterior';
@@ -200,6 +224,23 @@ function crearLejania(palacio: THREE.Object3D, cielo: THREE.Texture) {
   suelo.position.y = -0.05;
   suelo.receiveShadow = true;
   return suelo;
+}
+
+/** Desde más lejos, por una puerta no se distinguen los muebles del salón. */
+const MUEBLES_LEJOS = 20;
+const cajaSalon = new THREE.Box3(new THREE.Vector3(SALON.x0, SALON.y0 - 1, SALON.z0), new THREE.Vector3(SALON.x1, SALON_ALTO.cumbre, SALON.z1));
+const enSuMitad = new THREE.Vector3();
+
+/** Los muebles de cada mitad solo se dibujan cerca de su salón: son muchos y casi siempre están tapados. */
+export function guardarMuebles(escena: THREE.Scene, camara: THREE.Vector3) {
+  for (const mitad of escena.children) {
+    const muebles = mitad.getObjectByName('muebles');
+    if (!muebles) continue;
+    enSuMitad.copy(camara);
+    enSuMitad.x *= mitad.scale.x;
+    // Desde el patio, abajo, el suelo de la terraza los tapa.
+    muebles.visible = camara.y > SALON.y0 - 1 && cajaSalon.distanceToPoint(enSuMitad) < MUEBLES_LEJOS;
+  }
 }
 
 // --- Luz ambiente de los personajes ------------------------------------------

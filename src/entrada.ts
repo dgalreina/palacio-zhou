@@ -50,13 +50,9 @@ export function iniciarEntrada(lienzo: HTMLCanvasElement) {
   lienzo.addEventListener('contextmenu', (e) => e.preventDefault());
   lienzo.addEventListener('pointerdown', (e) => {
     lienzo.setPointerCapture(e.pointerId);
-    const mitadIzquierda = e.clientX < window.innerWidth / 2;
-    // Si ya hay un dedo en la cámara, el segundo sirve para pellizcar.
-    if (e.pointerType === 'touch' && mitadIzquierda && joystick.libre && arrastres.size === 0) {
-      joystick.empezar(e.pointerId, e.clientX, e.clientY);
-    } else {
-      arrastres.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    }
+    // Todo lo que no sea el joystick mueve la cámara; con dos dedos, se pellizca.
+    if (e.pointerType === 'touch' && joystick.agarrar(e.pointerId, e.clientX, e.clientY)) return;
+    arrastres.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
   lienzo.addEventListener('pointermove', (e) => {
     if (joystick.esDedo(e.pointerId)) joystick.mover(e.clientX, e.clientY);
@@ -82,7 +78,7 @@ export function leerMovimiento() {
   return {
     lado: pulsada('KeyD', 'ArrowRight') - pulsada('KeyA', 'ArrowLeft') + joystick.lado,
     frente: pulsada('KeyW', 'ArrowUp') - pulsada('KeyS', 'ArrowDown') + joystick.frente,
-    deprisa: pulsada('ShiftLeft', 'ShiftRight') === 1 || joystick.aTope,
+    deprisa: pulsada('ShiftLeft', 'ShiftRight') === 1 || joystick.corre,
   };
 }
 

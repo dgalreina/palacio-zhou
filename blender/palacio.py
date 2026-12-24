@@ -645,6 +645,16 @@ def faldon(fuera, alero, f):
             r_ = [c[k] if k != i_ else p[k] for k in (0, 1)]
             for j in range(4):
                 barra(alero, "madera", en(p, r_, j / 4, 0.055), en(p, r_, (j + 1) / 4, 0.055), 0.08, 0.1)
+    for corte in f.get("cortes", ()):
+        # Donde empieza el techo plano, un tablero cierra el hueco hasta el tejado.
+        t_ = (corte - c[0]) / (d[0] - c[0])
+        if not 0.001 < t_ < 0.999:
+            continue
+        camino = [(corte, perfil(j / 8), a[1] + (c[1] - a[1]) * j / 8) for j in range(9)]
+        tapa = camino + [(corte, f["y"] - 0.15, c[1]), (corte, f["y"] - 0.15, a[1])]
+        uvs = [(q[2] / 1.3, q[1] / 1.3) for q in tapa]
+        alero.cara("madera", tapa, uvs)
+        alero.cara("madera", [(q[0] + 0.02, *q[1:]) for q in tapa][::-1], uvs[::-1])
     for k, (bajo, cima) in enumerate(((a, c), (b, d))):
         remate = f["remates"][k]
         if remate == "esquina" and k:
@@ -667,6 +677,8 @@ def faldon(fuera, alero, f):
     lejos = 1 if a[j] == fondo[1] else 0
     hondo = (fondo[0] + 0.06 * (1 - lejos), fondo[1] - 0.06 * lejos)
     for q in reparte(min(a[i], b[i]) + 0.12, max(a[i], b[i]) - 0.12, 0.45):
+        if f.get("cortes") and min(f["cortes"]) - 0.05 < q < max(f["cortes"]) + 0.05:
+            continue  # Ahí se ve el tejado: ya están sus pares, y sobre las escaleras darían en la cabeza.
         cabrio(alero, "z" if en_x else "x", q, hondo, f["y"] - 0.15)
 
 
@@ -1059,7 +1071,7 @@ def biombo(base, p):
 
 
 def construir(plano):
-    base, fuera, alero, tierra, dentro = (Obra(n) for n in ("estructura", "exterior", "alero", "terraza", "armadura"))
+    base, fuera, alero, tierra, dentro, enseres = (Obra(n) for n in ("estructura", "exterior", "alero", "terraza", "armadura", "muebles"))
     recinto = plano["recinto"]
     muros = [p for p in plano["piezas"] if p["forma"] == "muro"]
     for p in plano["piezas"]:
@@ -1071,7 +1083,7 @@ def construir(plano):
         elif forma == "ding":
             ding(fuera, cx, y[0], cz)
         elif forma == "lampara":
-            lampara(alero, cx, y[0], cz)
+            lampara(enseres, cx, y[0], cz)
         elif forma == "peldano":
             # Solo la huella y la cara que se ve al subir.
             peldano(tierra, x, y, z, "x-" if fondo > ancho else "z-" if z[0] < -40 else "z+")
@@ -1088,15 +1100,15 @@ def construir(plano):
         elif forma == "dintel":
             celosia(alero, p, next(m["y0"] for m in muros if abs(m["y1"] - y[1]) < 1e-6))
         elif forma == "hu":
-            hu(alero, cx, y[0], cz)
+            hu(enseres, cx, y[0], cz)
         elif forma == "estera":
             estera(base, p)
         elif forma == "mesa":
-            mesa(base, alero, p, round(cz * 10))
+            mesa(base, enseres, p, round(cz * 10))
         elif forma == "campanas":
-            campanas(base, alero, p)
+            campanas(base, enseres, p)
         elif forma == "citara":
-            citara(base, alero, p)
+            citara(base, enseres, p)
         elif forma == "biombo":
             biombo(base, p)
         elif forma == "estrado":
@@ -1140,12 +1152,12 @@ def construir(plano):
     for c in plano["candiles"]:
         candil(alero, c)
     for c in plano["cortinas"]:
-        cortina(alero, c)
+        cortina(enseres, c)
     for p in plano["doseles"]:
-        dosel(base, alero, p)
+        dosel(base, enseres, p)
     for v in plano["vigas"]:
         viga_pintada(alero, v["eje"], (v["desde"], v["hasta"]), (v["y0"], v["y1"]), (v["cara"] - 0.1, v["cara"] + 0.1), v["herrajes"])
-    return base, fuera, alero, tierra, dentro
+    return base, fuera, alero, tierra, dentro, enseres
 
 
 def patio(plano):
@@ -1398,7 +1410,7 @@ def main():
     with open(os.path.join(AQUI, "plano.json"), encoding="utf-8") as f:
         plano = json.load(f)
     mats = crear_materiales()
-    base, fuera, alero, tierra, dentro = (obra.objeto(mats) for obra in construir(plano))
+    base, fuera, alero, tierra, dentro, enseres = (obra.objeto(mats) for obra in construir(plano))
     suelo = patio(plano)
     suelo.data.materials.append(mats["tierra"])
     pintar(suelo, plano["recinto"])
@@ -1406,7 +1418,7 @@ def main():
     desplegar(con_mapa)
     # La otra mitad del palacio también da sombra y rebota la luz.
     reflejo = []
-    todo = (base, fuera, alero, tierra, dentro, suelo)
+    todo = (base, fuera, alero, tierra, dentro, enseres, suelo)
     for o in todo:
         q = bpy.data.objects.new(o.name + "-reflejo", o.data)
         q.scale.x = -1

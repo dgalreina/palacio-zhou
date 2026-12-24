@@ -59,7 +59,9 @@ src/plano.ts o blender/palacio.py hay que volver a generarlo todo:
 La luz de las personas está en src/luz.ts (rebotes fotografiados en cada sitio, foco con sombra y
 llamas del salón) y los efectos de imagen (sombras de contacto, resplandor, viñeta) en src/acabado.ts; cómo responden la piel y el pelo a la luz, en src/vivo.ts; los rayos de sol por las puertas y el polvo, en
 src/rayos.ts; los reflejos de la laca y los metales, en src/lustre.ts;
-la calidad es la misma en móvil y PC, y solo baja la resolución si va lento.
+la calidad es la misma en móvil y PC, y solo baja la resolución si va lento; src/nitidez.ts la recupera en cuanto puede (`?medir` enseña los números en pantalla). El borde de las sombras del sol es propio (`bordeLiso`, en src/escena.ts): el de serie deja un punteado.
+Los muebles del salón van en un grupo aparte (`muebles`) que solo se dibuja cerca. Sobre las escaleras de los porches no hay techo plano, se ve el tejado (`abierto`, en src/plano.ts): si no, la protagonista se quedaba atrapada arriba.
+El joystick táctil (src/joystick.ts) está fijo en su esquina: poco es andar, mucho es correr, y el resto de la pantalla mueve la cámara.
 La carga está en src/carga.ts (descargas a la vez con reintentos, tanto por ciento, errores en pantalla y modo
 compatible, `?compatible`: WebGL y resolución 1; solo si se elige, y con un letrero en el juego); arranca en src/inicio.ts, antes de que llegue el resto del juego.
 La pintura de la carga (public/intro, vertical y horizontal, de estilo Qing) la hizo OpenAI a partir de capturas; el 春秋, a pincel, también es suyo y se estampó aparte.

@@ -3,18 +3,18 @@ import { crearAcabado } from './acabado';
 import { CamaraOrbital } from './camara';
 import { abrir, avanzar, compatible, fallar, romper } from './carga';
 import { iniciarEntrada } from './entrada';
-import { CAPA_SOL, claridadEn, crearEscena, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
+import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
 import { cargarCon, soltarDescompresor } from './modelos';
+import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { INICIO, personajes, piezas } from './plano';
 
 const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: compatible });
-let resolucion = Math.min(window.devicePixelRatio, compatible ? 1 : 2);
-renderer.setPixelRatio(resolucion);
+const nitidez = new Nitidez(renderer, Math.min(window.devicePixelRatio, compatible ? 1 : 2));
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -64,23 +64,6 @@ ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
 if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente } });
-
-/** Si el equipo no da para 40 imágenes por segundo, se baja la resolución poco a poco. */
-const RESOLUCION_MINIMA = 0.7;
-let imagenes = 0;
-let tiempo = -1; // El primer segundo no cuenta.
-function cuidarFluidez(dt: number) {
-  if (dt > 0.25) return; // Pestaña oculta o un tirón suelto.
-  tiempo += dt;
-  if (tiempo <= 0) return;
-  imagenes++;
-  if (tiempo < 1.5) return;
-  if (imagenes / tiempo < 40 && resolucion > RESOLUCION_MINIMA) {
-    resolucion = Math.max(RESOLUCION_MINIMA, resolucion * 0.85);
-    renderer.setPixelRatio(resolucion);
-  }
-  imagenes = tiempo = 0;
-}
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -168,7 +151,7 @@ renderer.setAnimationLoop(() => {
   reloj.update();
   // Tope para que una pausa larga (pestaña oculta) no provoque un salto.
   const dt = Math.min(reloj.getDelta(), 0.1);
-  if (!cargando) cuidarFluidez(reloj.getDelta());
+  if (!cargando) nitidez.medir(reloj.getDelta());
   jugadora.actualizar(camara.giro, dt);
   camara.actualizar(jugadora.grupo.position, dt);
   camara.camara.updateMatrixWorld();
@@ -190,6 +173,7 @@ renderer.setAnimationLoop(() => {
   jugadora.mostrar(camara.cercania > 0.9);
   luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
   rayos.actualizar(camara.camara.position);
+  guardarMuebles(escena, camara.camara.position);
   acabado.render();
   if (cargando) abrirPuertas();
 });

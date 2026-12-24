@@ -88,6 +88,8 @@ export interface Faldon {
   alto: number;
   /** Se ve por debajo, desde los porches: lleva sus pares. */
   visto?: boolean;
+  /** Dónde acaba el techo plano y se ve el tejado por dentro: ahí se cierra con un tablero. */
+  cortes?: number[];
 }
 
 /** Dos paños de seda recogidos a los lados de una puerta; `cara` es la de la pared y `fuera`, hacia dónde mira. */
@@ -317,10 +319,12 @@ interface Alero {
   arriba: number;
   sitios?: number[];
   visto?: boolean;
+  /** Tramo, a lo largo de `u`, sin techo plano: se ve el tejado por dentro. */
+  abierto?: Rango;
 }
 
 /** Galería contra una pared: columnas, viga, techo y faldón de teja. */
-function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, columnas, vuelo, arriba, sitios, visto }: Alero) {
+function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, columnas, vuelo, arriba, sitios, visto, abierto }: Alero) {
   const n = normal(a, b);
   const d: Punto = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
   const alarga = (r: Remate, m: number) => (r === 'esquina' ? m : r === 'valle' ? -m : 0);
@@ -336,7 +340,20 @@ function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, column
   const [e0, e1] = linea(vuelo);
   const rango = (i: 0 | 1): Rango => [Math.min(a[i], b[i], e0[i], e1[i]), Math.max(a[i], b[i], e0[i], e1[i])];
   // En una esquina entrante el techo llega hasta la pared: las dos galerías se solapan sin verse.
-  bloque('techo', rango(0), [y + techo, y + techo + 0.15], rango(1));
+  if (!abierto) bloque('techo', rango(0), [y + techo, y + techo + 0.15], rango(1));
+  else {
+    const [u0, u1] = rango(0);
+    if (abierto[0] > u0) bloque('techo', [u0, abierto[0]], [y + techo, y + techo + 0.15], rango(1));
+    if (abierto[1] < u1) bloque('techo', [abierto[1], u1], [y + techo, y + techo + 0.15], rango(1));
+    // El faldón, a escalones, por debajo de sus pares (la curva es la de `faldon`, en blender/palacio.py).
+    const pasos = 8;
+    for (let k = 0; k < pasos; k++) {
+      const t = k / pasos;
+      const bajo = y + techo + 0.15 + (arriba - (y + techo + 0.15)) * (t - 0.1 * Math.sin(Math.PI * t)) - 0.16;
+      const [m0, m1] = [vuelo * (1 - t), vuelo * (1 - t - 1 / pasos)].map((m) => a[1] + n[1] * m);
+      bloque('oculta', abierto, [bajo, bajo + 0.3], [Math.min(m0, m1), Math.max(m0, m1)]);
+    }
+  }
   techado.push({ ...planta(rango(0), rango(1)), y: arriba });
   const juego = ([u, v]: Punto): Punto => [X(u), Z(v)];
   mitad.faldones.push({
@@ -347,6 +364,7 @@ function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, column
     y: y + techo + 0.15,
     alto: arriba - (y + techo + 0.15),
     ...(visto && { visto }),
+    ...(abierto && { cortes: abierto.map(X) }),
   });
 }
 
@@ -498,7 +516,11 @@ function terraza() {
     [[0, FONDO], [0, e1], ['esquina', 'recto']],
     [[0, e0], [0, 0], ['recto', 'esquina']],
   ];
-  for (const [a, b, r, sitios] of lados) alero(a, b, r, { ...g, sitios, visto: a[1] === b[1] && a[1] !== FONDO_ESTE });
+  for (const [a, b, r, sitios] of lados) {
+    // Ante los porches no hay techo plano: al bajar sus escaleras daría con la cabeza.
+    const abierto: Rango | undefined = a[1] !== b[1] ? undefined : a[1] === 0 ? [0, hastaU] : a[1] === FONDO ? [desdeN, hastaN] : undefined;
+    alero(a, b, r, { ...g, sitios, visto: !!abierto, abierto });
+  }
   // Paredes que se ven detrás; bajo los porches ya están las suyas.
   const frente = (a: Punto, b: Punto) => fachada(a, b, 0, g.techo);
   frente([hastaU, 0], [ANCHO, 0]);
