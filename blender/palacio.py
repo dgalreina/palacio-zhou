@@ -30,12 +30,15 @@ CIELO_FUERZA = 1.5
 MAPA_ESCALA = 1.6  # valor de luz que corresponde al blanco del mapa
 
 SOL_COLOR = (1.0, 0.74, 0.46)
+CANDIL = 0.5  # fuerza de los candiles de pared respecto a las lámparas de pie
 
 # Metros que cubre cada repetición de la textura.
 TEXTURAS = {
-    "tierra": (2.6, 0.95), "tapial": (2.4, 0.95), "revoque": (2.2, 0.9), "suelo": (2.4, 0.8),
-    "madera": (1.3, 0.7), "laca": (1.2, 0.42), "losas": (2.2, 0.85), "teja": (1.0, 0.8),
-    "piso": (3.6, 0.85), "cantos": (1.1, 0.75), "cinabrio": (3.0, 0.55), "herraje": (0.42, 0.4), "friso": (1.0, 0.4),
+    "tierra": (2.6, 0.95), "tapial": (2.4, 0.95), "revoque": (2.2, 0.9), "madera": (1.3, 0.7), "laca": (1.2, 0.42),
+    "losas": (2.2, 0.85), "ladrillo": (1.6, 0.72), "piedra": (1.0, 0.8), "peldano": (1.3, 0.7), "cantos": (1.1, 0.75),
+    "piso": (2.6, 0.85), "cinabrio": (2.6, 0.42), "herraje": (0.42, 0.4), "friso": (1.0, 0.4),
+    # Estas llevan sus UV a medida.
+    "placa": (1.0, 0.4), "canal": (1.0, 0.85), "cobija": (1.0, 0.8), "disco": (1.0, 0.8),
 }
 
 
@@ -138,20 +141,19 @@ def crear_materiales():
     for nombre, (_, rugosidad) in TEXTURAS.items():
         mat = bpy.data.materials.new(nombre)
         mat.use_nodes = True
-        archivo = "suelo" if nombre == "piso" else nombre  # El mismo dibujo, más grande, para las terrazas.
         nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links
         bsdf = nodos["Principled BSDF"]
         color = nodos.new("ShaderNodeTexImage")
-        color.image = bpy.data.images.load(os.path.join(AQUI, "texturas", f"{archivo}-color.jpg"), check_existing=True)
+        color.image = bpy.data.images.load(os.path.join(AQUI, "texturas", f"{nombre}-color.jpg"), check_existing=True)
         normal = nodos.new("ShaderNodeTexImage")
-        normal.image = bpy.data.images.load(os.path.join(AQUI, "texturas", f"{archivo}-normal.jpg"), check_existing=True)
+        normal.image = bpy.data.images.load(os.path.join(AQUI, "texturas", f"{nombre}-normal.jpg"), check_existing=True)
         normal.image.colorspace_settings.name = "Non-Color"
         mapa = nodos.new("ShaderNodeNormalMap")
         enlaces.new(color.outputs["Color"], bsdf.inputs["Base Color"])
         enlaces.new(normal.outputs["Color"], mapa.inputs["Color"])
         enlaces.new(mapa.outputs["Normal"], bsdf.inputs["Normal"])
         bsdf.inputs["Roughness"].default_value = rugosidad
-        bsdf.inputs["Metallic"].default_value = 0.6 if nombre == "herraje" else 0
+        bsdf.inputs["Metallic"].default_value = 0.6 if nombre in ("herraje", "placa") else 0
         mats[nombre] = mat
     for nombre, color, rugosidad, metal in (
         ("bronce", (0.20, 0.17, 0.10), 0.48, 0.75), ("negro", (0.02, 0.014, 0.012), 0.4, 0),
@@ -183,9 +185,21 @@ def gang(obra, eje, centro, alto, grueso, medio=0.17):
     """Forro de bronce de una viga, con dientes en punta a los dos lados, como los de Yongcheng."""
     e = 0.012
     y0, y1, g0, g1 = alto[0] - e, alto[1] + e, grueso[0] - e, grueso[1] + e
-    caja_eje(obra, "herraje", eje, (centro - medio, centro + medio), (y0, y1), (g0, g1))
-    paso, diente = TEXTURAS["herraje"][0], (y1 - y0) * 0.62
+    diente = (y1 - y0) * 0.62
+    # El dibujo, con su borde, ocupa justo la placa; los dientes y el canto usan la parte lisa de la textura.
+    liso = lambda u, v: (0.80 + 0.17 * u, v)
+    s0, s1 = centro - medio, centro + medio
+    abajo = [(s0, y0, g0), (s1, y0, g0), (s1, y0, g1), (s0, y0, g1)]
+    if eje == "z":
+        abajo = [(g, y, s) for s, y, g in abajo][::-1]
+    obra.cara("placa", abajo, [liso(0, 0), liso(1, 0), liso(1, 1), liso(0, 1)])
     for g, cara in ((g0, -1), (g1, 1)):
+        pts, uv = [(s0, y0), (s1, y0), (s1, y1), (s0, y1)], [(0, 0), (0.75, 0), (0.75, 1), (0, 1)]
+        tres = [(u, v, g) if eje == "x" else (g, v, u) for u, v in pts]
+        n = (Vector(tres[1]) - Vector(tres[0])).cross(Vector(tres[2]) - Vector(tres[0]))
+        if n[2 if eje == "x" else 0] * cara < 0:
+            tres, uv = tres[::-1], uv[::-1]
+        obra.cara("placa", tres, uv)
         for lado in (-1, 1):
             for k in range(3):
                 a, b = y0 + (y1 - y0) * k / 3, y0 + (y1 - y0) * (k + 1) / 3
@@ -194,14 +208,14 @@ def gang(obra, eje, centro, alto, grueso, medio=0.17):
                 tres = [(u, v, g) if eje == "x" else (g, v, u) for u, v in pts]
                 n = (Vector(tres[1]) - Vector(tres[0])).cross(Vector(tres[2]) - Vector(tres[0]))
                 if n[2 if eje == "x" else 0] * cara < 0:
-                    tres, pts = tres[::-1], pts[::-1]
-                obra.cara("herraje", tres, [(u / paso, v / paso) for u, v in pts])
+                    tres = tres[::-1]
+                obra.cara("placa", tres, [liso(0, 0), liso(0, 1), liso(1, 0.5)])
 
 
 def cinta(obra, eje, largo, alto, g, cara):
     """Franja pintada: el dibujo ocupa justo el alto y se repite a lo largo."""
     (a, b), (y0, y1) = largo, alto
-    paso = 4 * (y1 - y0)
+    paso = 8 * (y1 - y0)
     pts = [(a, y0), (b, y0), (b, y1), (a, y1)]
     tres = [(u, v, g) if eje == "x" else (g, v, u) for u, v in pts]
     uvs = [(u / paso, (v - y0) / (y1 - y0)) for u, v in pts]
@@ -231,15 +245,17 @@ def columna(base, alero, p):
     fina = r < 0.2
     # Las de las galerías van sin mapa de luz: son muchas y pequeñas.
     obra, lados = (alero, 14) if fina else (base, 20)
-    obra.torno("losas", (x, y0, z), [(r + 0.16, 0), (r + 0.15, 0.07), (r + 0.05, 0.13), (r - 0.05, 0.14)], lados)
+    obra.torno("piedra", (x, y0, z), [(r + 0.16, 0), (r + 0.15, 0.07), (r + 0.05, 0.13), (r - 0.05, 0.14)], lados)
     if fina:
         obra.torno("laca", (x, y0, z), [(r, 0.1), (r * 0.9, alto - 0.36)], lados)
         c = y1 - 0.40
         alero.torno("herraje", (x, y0, z), [(r + 0.012, alto - 0.62), (r + 0.012, alto - 0.42)], lados)
         alero.caja("negro", (x - 0.2, x + 0.2), (c, c + 0.1), (z - 0.2, z + 0.2))
         return
+    # El capitel y sus brazos quedan bajo las vigas que se cruzan encima.
+    viga = 0.34
+    alto, y1 = alto - viga, y1 - viga
     base.torno("laca", (x, y0, z), [(r, 0.1), (r * 1.01, 1.4), (r * 0.94, alto - 1.2), (r * 0.86, alto - 0.42)])
-    # Capitel y ménsula de madera.
     c = y1 - 0.42
     alero.caja("negro", (x - 0.24, x + 0.24), (c, c + 0.14), (z - 0.24, z + 0.24))
     for dx, dz in ((0.72, 0.085), (0.085, 0.72)):
@@ -280,6 +296,10 @@ def celosia(alero, p, suelo):
 
 def muro(base, alero, p):
     x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
+    if max(x[1] - x[0], z[1] - z[0]) < 0.6:
+        # Lo que queda entre una puerta y la esquina es solo un poste.
+        base.caja("madera", (x[0] - 0.03, x[1] + 0.03), y, (z[0] - 0.03, z[1] + 0.03), sin=("y-", "y+"))
+        return
     base.caja("revoque", x, y, z, sin=("y-", "y+"))
     # Postes de madera a la vista y zócalo.
     en_x = x[1] - x[0] > z[1] - z[0]
@@ -325,16 +345,18 @@ def tejas(fuera, eave0, eave1, dentro, t0, t1, alto, y, paso=0.29):
         q = Vector(eave0) + d * s + subida * (fondo * t)
         return (q.x, perfil(t) + h, q.y)
 
+    inicio, fin = min(0, c0), max(ancho, c1)
+    n = int((fin - inicio) / paso)
+    primera = inicio + (fin - inicio - n * paso) / 2  # Las canales del dibujo caen entre cobija y cobija.
     trozos = 8
     for k in range(trozos):
         t, u = k / trozos, (k + 1) / trozos
         pts = [punto(c0 * t, t), punto(ancho + (c1 - ancho) * t, t), punto(ancho + (c1 - ancho) * u, u), punto(c0 * u, u)]
-        cara_arriba(fuera, "teja", pts, [(p[0] * abs(d.x) + p[2] * abs(d.y), fondo * w) for p, w in zip(pts, (t, t, u, u))])
-    inicio, fin = min(0, c0), max(ancho, c1)
-    n = int((fin - inicio) / paso)
+        a_lo_largo = [c0 * t, ancho + (c1 - ancho) * t, ancho + (c1 - ancho) * u, c0 * u]
+        cara_arriba(fuera, "canal", pts, [((s - primera) / (4 * paso), fondo * w / 1.4) for s, w in zip(a_lo_largo, (t, t, u, u))])
     r = 0.078
     for k in range(n + 1):
-        s = inicio + (fin - inicio - n * paso) / 2 + k * paso
+        s = primera + k * paso
         # Donde el faldón entra en una esquina, la hilera nace más arriba; donde sale, muere antes.
         base = s / c0 if s < 0 else (s - ancho) / (c1 - ancho) if s > ancho else 0
         tope = min(1.0, s / c0 if c0 > 0.01 else 1, (ancho - s) / (ancho - c1) if ancho - c1 > 0.01 else 1)
@@ -342,6 +364,7 @@ def tejas(fuera, eave0, eave1, dentro, t0, t1, alto, y, paso=0.29):
         if largo < 0.15:
             continue
         m = max(1, round(largo / 1.05))
+        columna_, salto = k * 3 % 4, (k * 5 % 4) / 4  # Que no se repita la misma teja en la de al lado.
         for i in range(m):
             t, u = base + (tope - base) * i / m - 0.012, base + (tope - base) * (i + 1) / m
             seccion = [(-1, 0.0), (-0.62, 0.72), (0.62, 0.72), (1, 0.0)]
@@ -349,26 +372,26 @@ def tejas(fuera, eave0, eave1, dentro, t0, t1, alto, y, paso=0.29):
             abajo = [punto(s + a * r * 1.06, t, b * r * 1.1 + 0.018) for a, b in seccion]
             arriba = [punto(s + a * r * 0.94, u, b * r) for a, b in seccion]
             for q in range(3):
-                cara_arriba(fuera, "teja", [abajo[q], abajo[q + 1], arriba[q + 1], arriba[q]],
-                            [(q * 0.08 + k * 0.37, t * fondo), (q * 0.08 + 0.08 + k * 0.37, t * fondo),
-                             (q * 0.08 + 0.08 + k * 0.37, u * fondo), (q * 0.08 + k * 0.37, u * fondo)])
+                u0, u1 = (columna_ + 0.02 + 0.32 * q) / 4, (columna_ + 0.34 + 0.32 * q) / 4
+                v0, v1 = t * fondo / 1.4 + salto, u * fondo / 1.4 + salto
+                cara_arriba(fuera, "cobija", [abajo[q], abajo[q + 1], arriba[q + 1], arriba[q]], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], True)
         if base > 0:
             continue
         # Remate redondo del alero.
         centro = Vector(punto(s, -0.004, 0.012))
         dir3, up = Vector((d.x, 0, d.y)), Vector((0, 1, 0))
-        aro = [centro + (dir3 * math.cos(g) + up * math.sin(g)) * r * 1.15 for g in (2 * math.pi * j / 10 for j in range(10))]
+        aro = [centro + (dir3 * math.cos(g) + up * math.sin(g)) * r * 1.3 for g in (2 * math.pi * j / 12 for j in range(12))]
         hacia = -Vector((subida.x, 0, subida.y))
         if (aro[1] - aro[0]).cross(aro[2] - aro[0]).dot(hacia) < 0:
             aro.reverse()
-        fuera.cara("teja", [tuple(p) for p in aro], [(0.05 * j, 0) for j in range(10)])
+        fuera.cara("disco", [tuple(p) for p in aro], [(0.5 + (p - centro).dot(dir3) / (r * 2.6), 0.5 + (p - centro).dot(up) / (r * 2.6)) for p in aro])
 
 
-def cara_arriba(obra, material, pts, uvs):
+def cara_arriba(obra, material, pts, uvs, lisa=False):
     normal = (Vector(pts[1]) - Vector(pts[0])).cross(Vector(pts[2]) - Vector(pts[0]))
     if normal.y < 0:
         pts, uvs = pts[::-1], uvs[::-1]
-    obra.cara(material, pts, uvs)
+    obra.cara(material, pts, uvs, lisa)
 
 
 def viga_inclinada(obra, material, camino, ancho, alto):
@@ -380,13 +403,13 @@ def viga_inclinada(obra, material, camino, ancho, alto):
         s = [a - lado, a - lado * 0.8 + up, a + lado * 0.8 + up, a + lado]
         e = [b - lado, b - lado * 0.8 + up, b + lado * 0.8 + up, b + lado]
         for k in range(3):
-            cara_arriba(obra, material, [tuple(p) for p in (s[k], s[k + 1], e[k + 1], e[k])], [(0, 0), (0.2, 0), (0.2, (b - a).length), (0, (b - a).length)])
+            cara_arriba(obra, material, [tuple(p) for p in (s[k], s[k + 1], e[k + 1], e[k])], [(0.02, 0), (0.23, 0), (0.23, (b - a).length / 1.4), (0.02, (b - a).length / 1.4)])
         for tapa, giro in ((s, 1), (e, -1)):
             pts = [tuple(p) for p in tapa][::giro]
             obra.cara(material, pts, [(0, 0), (0, 0.2), (0.2, 0.2), (0.2, 0)])
 
 
-def tejado(fuera, alero, t):
+def tejado(fuera, alero, dentro, forro, t):
     """Tejado a cuatro aguas."""
     x0, x1, z0, z1, y, alto = (t[k] for k in ("x0", "x1", "z0", "z1", "y", "alto"))
     y += 0.02
@@ -409,12 +432,15 @@ def tejado(fuera, alero, t):
     perfil = lambda u: y + alto * (u - 0.10 * math.sin(math.pi * u))
     for e, c in esquinas:
         camino = [(e[0] + (c[0] - e[0]) * u, perfil(u), e[1] + (c[1] - e[1]) * u) for u in (k / 8 for k in range(9))]
-        viga_inclinada(fuera, "teja", camino, 0.26, 0.24)
+        viga_inclinada(fuera, "cobija", camino, 0.26, 0.24)
     d = Vector((b[0] - a[0], 0, b[1] - a[1])).normalized() * 0.35
-    viga_inclinada(fuera, "teja", [(a[0] - d.x, y + alto - 0.08, a[1] - d.z), (b[0] + d.x, y + alto - 0.08, b[1] + d.z)], 0.36, 0.5)
+    viga_inclinada(fuera, "cobija", [(a[0] - d.x, y + alto - 0.08, a[1] - d.z), (b[0] + d.x, y + alto - 0.08, b[1] + d.z)], 0.36, 0.5)
     for p, s in ((a, -1), (b, 1)):
         q = Vector((p[0], 0, p[1])) + d * s
-        fuera.caja("teja", (q.x - 0.2, q.x + 0.2), (y + alto + 0.3, y + alto + 0.72), (q.z - 0.2, q.z + 0.2))
+        fuera.caja("piedra", (q.x - 0.2, q.x + 0.2), (y + alto + 0.3, y + alto + 0.72), (q.z - 0.2, q.z + 0.2))
+
+    if t.get("abierto"):
+        armadura(dentro, forro, t, media)
 
     # Las varas que asoman bajo el alero, del muro al borde.
     mx0, mx1, mz0, mz1 = (t["apoyo"][k] for k in ("x0", "x1", "z0", "z1"))
@@ -428,6 +454,127 @@ def tejado(fuera, alero, t):
             cabrio(alero, "x", c, (mx1, x1 - 0.06), techo)
 
 
+def cara_hacia(obra, material, pts, hacia):
+    """Cara plana con textura a escala real que mira hacia `hacia`."""
+    v = [Vector(p) for p in pts]
+    n = (v[1] - v[0]).cross(v[2] - v[0]).normalized()
+    if n.dot(Vector(hacia)) < 0:
+        v, n = v[::-1], -n
+    paso = TEXTURAS.get(material, (1, 1))[0]
+    lado = Vector((0, 1, 0)).cross(n)
+    lado = lado.normalized() if lado.length > 0.05 else Vector((1, 0, 0))
+    arriba = n.cross(lado)
+    if material == "madera" and abs(n.y) < 0.98:
+        lado, arriba = arriba, lado  # Las tablas van a lo largo, no cuesta arriba.
+    obra.cara(material, [tuple(p) for p in v], [(p.dot(lado) / paso, p.dot(arriba) / paso) for p in v])
+
+
+def barra(obra, material, a, b, ancho, alto):
+    """Madero entre dos puntos, que cuelga por debajo de la línea que los une."""
+    a, b = Vector(a), Vector(b)
+    d = (b - a).normalized()
+    lado = d.cross(Vector((0, 1, 0)))
+    lado = (lado.normalized() if lado.length > 0.01 else Vector((1, 0, 0))) * ancho / 2
+    baja = d.cross(lado).normalized() * alto
+    if baja.y > 0 or (abs(baja.y) < 1e-6 and baja.z > 0):
+        baja = -baja
+    anillo = [-lado, lado, lado + baja, -lado + baja]
+    medio = baja / 2
+    paso, largo, v = TEXTURAS[material][0], (b - a).length, 0.0
+    for k in range(4):
+        p, q = anillo[k], anillo[(k + 1) % 4]
+        w = (q - p).length
+        pts = [a + p, b + p, b + q, a + q]
+        uv = [(v / paso, 0), (v / paso, largo / paso), ((v + w) / paso, largo / paso), ((v + w) / paso, 0)]
+        n = (pts[1] - pts[0]).cross(pts[2] - pts[0])
+        if n.dot((p + q) / 2 - medio) < 0:
+            pts, uv = pts[::-1], uv[::-1]
+        obra.cara(material, [tuple(x) for x in pts], uv)
+        v += w
+
+
+def armadura(vigas, forro, t, cumbre):
+    """Tejado visto desde dentro: forro de tablas, pares, correas y vigas escalonadas."""
+    x0, x1, z0, z1 = (t["abierto"][k] for k in ("x0", "x1", "z0", "z1"))
+    cx, cz, y0 = (x0 + x1) / 2, (z0 + z1) / 2, t["y"]
+    alto = t["alto"] * 0.85
+    mx, mz, r = (x1 - x0) / 2, (z1 - z0) / 2, cumbre
+    # A cada altura (de 0 a 1), lo que mide el hueco hacia cada lado.
+    punto = lambda sx, sz, h: (cx + sx * (r + (mx - r) * (1 - h)), y0 + alto * h, cz + sz * mz * (1 - h))
+    for s in (-1, 1):
+        cara_hacia(forro, "madera", [punto(-1, s, 0), punto(1, s, 0), punto(1, s, 1), punto(-1, s, 1)], (0, -1, 0))
+        cara_hacia(forro, "madera", [punto(s, -1, 0), punto(s, 1, 0), punto(s, 0, 1)], (0, -1, 0))
+        for x in reparte(-mx + 0.05, mx - 0.05, 0.62):
+            h = min(1, 1 - (abs(x) - r) / (mx - r)) if abs(x) > r else 1
+            if h > 0.04:
+                barra(vigas, "madera", (cx + x, y0 - 0.01, cz + s * mz), (cx + x, y0 + alto * h - 0.01, cz + s * mz * (1 - h)), 0.09, 0.11)
+        for z in reparte(-mz + 0.05, mz - 0.05, 0.62):
+            h = 1 - abs(z) / mz
+            if h > 0.04:
+                barra(vigas, "madera", (cx + s * mx, y0 - 0.01, cz + z), (cx + s * (r + (mx - r) * (1 - h)), y0 + alto * h - 0.01, cz + z), 0.09, 0.11)
+        for q in (-1, 1):
+            barra(vigas, "madera", punto(s, q, 0), punto(s, q, 1), 0.18, 0.2)
+    barra(vigas, "madera", punto(-1, 0, 1), punto(1, 0, 1), 0.22, 0.26)
+    # Correas a dos alturas, y las vigas y los pies derechos que las sostienen.
+    niveles = (1 / 3, 2 / 3)
+    baja = lambda p, d: (p[0], p[1] - d, p[2])
+    for h in niveles:
+        for s in (-1, 1):
+            barra(vigas, "madera", baja(punto(-1, s, h), 0.11), baja(punto(1, s, h), 0.11), 0.16, 0.18)
+            barra(vigas, "madera", baja(punto(s, -1, h), 0.11), baja(punto(s, 1, h), 0.11), 0.16, 0.18)
+    dx = r + (mx - r) / 3
+    for s in (-1, 1):
+        x = cx + s * dx
+        barra(vigas, "laca", (x, y0 + 0.02, z0), (x, y0 + 0.02, z1), 0.24, 0.3)
+        pie = y0 + 0.02
+        for h in niveles:
+            z, y = mz * (1 - h), y0 + alto * h - 0.29
+            barra(vigas, "laca", (x, y, cz - z - 0.25), (x, y, cz + z + 0.25), 0.2, 0.22)
+            for q in (-1, 1):
+                vigas.torno("laca", (x, pie, cz + q * z), [(0.09, 0), (0.09, y - 0.22 - pie)], 10)
+                vigas.caja("herraje", (x - 0.12, x + 0.12), (y - 0.3, y - 0.21), (cz + q * z - 0.12, cz + q * z + 0.12))
+            pie = y
+    vigas.torno("laca", (cx, y0 - 0.32, cz), [(0.13, 0), (0.11, alto + 0.1)], 12)
+
+
+def rampa(base, r):
+    """La rampa con sus paredes, su techo inclinado y los escalones que entran al piso alto."""
+    x0, x1, y0, y1, (t0, t1) = (r[k] for k in ("x0", "x1", "y0", "y1", "techo"))
+    pie, alto, fondo, entrada = r["pie"], r["alto"], r["fondo"], r["entrada"]
+    suelo = lambda z: y0 + (y1 - y0) * min(1, (pie - z) / (pie - alto))
+    techo = lambda z: t0 + (t1 - t0) * (entrada - z) / (entrada - fondo)
+    cara_hacia(base, "ladrillo", [(x0, y0, pie), (x1, y0, pie), (x1, y1, alto), (x0, y1, alto)], (0, 1, 0))
+    cara_hacia(base, "ladrillo", [(x0, y1, alto), (x1, y1, alto), (x1, y1, fondo), (x0, y1, fondo)], (0, 1, 0))
+    cara_hacia(base, "madera", [(x0, t0, entrada), (x1, t0, entrada), (x1, t1, fondo), (x0, t1, fondo)], (0, -1, 0))
+    for a, b in ((entrada, alto), (alto, fondo)):
+        for x, s in ((x0, 1), (x1 - 0.1, -1)):
+            if s < 0 and b == fondo:
+                continue  # Ahí están los escalones y la puerta.
+            cara_hacia(base, "revoque", [(x, suelo(a), a), (x, suelo(b), b), (x, techo(b), b), (x, techo(a), a)], (s, 0, 0))
+            for h, m, d in ((0.24, "madera", 0.24), (1.25, "laca", 0.14)):
+                barra(base, m, (x + s * 0.02, suelo(a) + h, a), (x + s * 0.02, suelo(b) + h, b), 0.08, d)
+    cara_hacia(base, "revoque", [(x0, y1, fondo), (x1, y1, fondo), (x1, t1, fondo), (x0, t1, fondo)], (0, 0, 1))
+    for z in reparte(fondo + 0.09, entrada - 0.09, 2.9):
+        base.caja("laca", (x0, x0 + 0.07), (suelo(z) - 0.05, techo(z)), (z - 0.09, z + 0.09), sin=("x-", "y-", "y+"))
+        base.caja("madera", (x0, x1), (techo(z) - 0.2, techo(z) + 0.05), (z - 0.09, z + 0.09), sin=("x-", "x+", "y+"))
+    e = r["escalones"]
+    for k in range(e["cuantos"]):
+        x = x1 - (e["cuantos"] - k) * e["huella"]
+        alza = (y1 + k * e["alza"], y1 + (k + 1) * e["alza"])
+        peldano(base, (x, x + e["huella"]), alza, (fondo, e["z1"]), "x-")
+        base.caja("piedra", (x, x1), alza, (fondo, e["z1"]), sin=("x-", "x+", "y-", "y+", "z-"))
+
+
+def candil(alero, c):
+    """Candil de bronce en una pared."""
+    x, y, z, sx, sz = c["x"], c["y"], c["z"], c["dx"], c["dz"]
+    lados = [tuple(sorted((p - 0.02 * (1 - abs(s)), p + s * 0.2 + 0.02 * (1 - abs(s))))) for p, s in ((x, sx), (z, sz))]
+    alero.caja("bronce", lados[0], (y - 0.05, y - 0.01), lados[1])
+    x, z = x + sx * 0.24, z + sz * 0.24
+    alero.torno("bronce", (x, y - 0.05, z), [(0.0, 0), (0.06, 0.01), (0.11, 0.06), (0.10, 0.06), (0.0, 0.03)], 12)
+    alero.torno("llama", (x, y, z), [(0.0, 0), (0.018, 0.03), (0.011, 0.07), (0.0, 0.12)], 8)
+
+
 def cabrio(alero, eje, c, largo, techo):
     if largo[1] - largo[0] > 0.3:
         caja_eje(alero, "madera", eje, largo, (techo - 0.11, techo + 0.01), (c - 0.045, c + 0.045), sin=("y+",))
@@ -437,8 +584,28 @@ def faldon(fuera, alero, f):
     """Tejado de una sola agua, de la línea `cima` al `borde`, con sus limas y remates."""
     (a, b), (c, d), y, alto = f["borde"], f["cima"], f["y"] + 0.02, f["alto"]
     tejas(fuera, a, b, f["dentro"], c, d, alto, y)
-    viga_inclinada(fuera, "teja", [(c[0], y + alto - 0.06, c[1]), (d[0], y + alto - 0.06, d[1])], 0.26, 0.24)
+    if c != d:
+        viga_inclinada(fuera, "cobija", [(c[0], y + alto - 0.06, c[1]), (d[0], y + alto - 0.06, d[1])], 0.26, 0.24)
     perfil = lambda u: y + alto * (u - 0.10 * math.sin(math.pi * u))
+    # Por debajo, tablas que siguen la curva, y otra de canto que cierra el alero.
+    en = lambda p, q, u, h: (p[0] + (q[0] - p[0]) * u, perfil(u) - h, p[1] + (q[1] - p[1]) * u)
+    for j in range(8):
+        u0, u1 = j / 8, (j + 1) / 8
+        pts = [en(a, c, u0, 0.06), en(b, d, u0, 0.06), en(b, d, u1, 0.06), en(a, c, u1, 0.06)]
+        cara_hacia(alero, "madera", pts if c != d or j < 7 else pts[:3], (0, -1, 0))
+    fuera_ = (-f["dentro"][0] * 0.03, -f["dentro"][1] * 0.03)
+    canto = [(p[0] + fuera_[0] * k, f["y"] + h, p[1] + fuera_[1] * k) for k, h, p in ((-1, -0.15, a), (-1, -0.15, b), (-1, 0.05, b), (-1, 0.05, a))]
+    cara_hacia(alero, "madera", canto, (fuera_[0], 0, fuera_[1]))
+    if f.get("visto"):
+        largo_ = math.dist(a, b)
+        i_ = 0 if abs(a[1] - b[1]) < 1e-6 else 1
+        for q in reparte(0.2, largo_ - 0.2, 0.6):
+            p = [a[k] + (b[k] - a[k]) * q / largo_ for k in (0, 1)]
+            if not min(c[i_], d[i_]) < p[i_] < max(c[i_], d[i_]):
+                continue
+            r_ = [c[k] if k != i_ else p[k] for k in (0, 1)]
+            for j in range(4):
+                barra(alero, "madera", en(p, r_, j / 4, 0.055), en(p, r_, (j + 1) / 4, 0.055), 0.08, 0.1)
     for k, (bajo, cima) in enumerate(((a, c), (b, d))):
         remate = f["remates"][k]
         if remate == "esquina" and k:
@@ -446,7 +613,7 @@ def faldon(fuera, alero, f):
         camino = [(bajo[0] + (cima[0] - bajo[0]) * u, perfil(u), bajo[1] + (cima[1] - bajo[1]) * u) for u in (j / 8 for j in range(9))]
         if remate == "valle":
             continue
-        viga_inclinada(fuera, "teja", camino, 0.26, 0.22)
+        viga_inclinada(fuera, "cobija", camino, 0.26, 0.22)
         if remate == "recto":
             # Extremo abierto: lo cierra un tablero.
             tapa = [(p[0], p[1] + 0.02, p[2]) for p in camino] + [(cima[0], f["y"] - 0.1, cima[1]), (bajo[0], f["y"] - 0.1, bajo[1])]
@@ -471,7 +638,12 @@ def fachada(base, alero, f):
     atras = ("z-" if fuera_ > 0 else "z+") if eje == "x" else ("x-" if fuera_ > 0 else "x+")
     caja_eje(base, "revoque", eje, (a, b), (suelo, techo), capa(0, 0.05), sin=("y-", "y+", atras))
     caja_eje(base, "madera", eje, (a, b), (suelo, suelo + 0.22), capa(0, 0.09), sin=("y-", atras))
-    postes = reparte(a + 0.09, b - 0.09, 2.7) if b - a > 0.6 else []
+    # Cada puerta va entre sus dos postes; los demás se reparten en lo que queda.
+    cortes = [a + 0.09, *(c + s * 1.2 for c in sorted(f["puertas"]) for s in (-1, 1)), b - 0.09]
+    postes = []
+    for p, q in zip(cortes, cortes[1:]) if b - a > 0.6 else ():
+        nuevos = reparte(p, q, 2.7) if q - p > 0.5 else [p] if q - p < 0.15 else [p, q]
+        postes += [n for n in nuevos if not postes or n - postes[-1] > 0.15]
     for c in postes:
         caja_eje(base, "laca", eje, (c - 0.09, c + 0.09), (suelo, techo), capa(0, 0.13), sin=("y-", "y+", atras))
     vanos = list(zip(postes, postes[1:]))
@@ -481,11 +653,9 @@ def fachada(base, alero, f):
         caja_eje(alero, "madera", eje, (a, b), friso, capa(0, 0.15), sin=(atras,))
         cinta(alero, eje, (a, b), friso, g + fuera_ * 0.154, fuera_)
     for k, (p, q) in enumerate(vanos):
-        if not (f["puertas"] and (k % 2 == 1 or len(vanos) == 1)):
+        if not any(p < c < q for c in f["puertas"]):
             banda = (suelo + 1.05, suelo + 1.21)
             caja_eje(base, "laca", eje, (p, q), banda, capa(0, 0.11), sin=("y-", atras))
-            for c in (p + 0.22, q - 0.22):
-                gang(alero, eje, c, banda, capa(0, 0.11), 0.12)
             continue
         m, medio = (p + q) / 2, 0.85
         alto = (suelo + 0.12, suelo + 2.05)
@@ -509,7 +679,8 @@ def escalinata(obra, e):
     """Pretiles de tierra a los lados de una escalinata, rematados con losas."""
     abajo, alto = e["y0"], e["y1"] - e["y0"]
     largo, s = e["largo"], e["sentido"]
-    cota = lambda d: abajo + alto * (1 - d / (largo + 0.35)) if d > 0 else e["y1"]
+    fin = largo + (0.35 if e["machones"] else 0)
+    cota = lambda d: abajo + alto * (1 - d / fin) if d > 0 else e["y1"]
 
     def punto(d, lat, y):
         c = e["borde"] + s * d
@@ -517,8 +688,7 @@ def escalinata(obra, e):
 
     for lado in (-1, 1):
         l0, l1 = sorted((e["centro"] + lado * e["medio"], e["centro"] + lado * (e["medio"] + 0.32)))
-        fin = largo + 0.35
-        for material, a, b, h0, h1 in (("tapial", l0 + 0.03, l1 - 0.03, None, 0.42), ("losas", l0, l1, 0.42, 0.54)):
+        for material, a, b, h0, h1 in (("tapial", l0 + 0.03, l1 - 0.03, None, 0.42), ("piedra", l0, l1, 0.42, 0.54)):
             n = 1
             tramo = [(fin * k / n, fin * (k + 1) / n) for k in range(n)]
             for d0, d1 in tramo:
@@ -526,7 +696,9 @@ def escalinata(obra, e):
                 caras = []
                 for lat in (a, b):
                     caras.append([punto(d0, lat, y(d0, h0)), punto(d1, lat, y(d1, h0)), punto(d1, lat, y(d1, h1)), punto(d0, lat, y(d0, h1))])
-                if material == "losas":
+                if material == "tapial":
+                    caras.append([punto(d1, a, abajo), punto(d1, b, abajo), punto(d1, b, y(d1, h1)), punto(d1, a, y(d1, h1))])
+                if material == "piedra":
                     caras.append([punto(d0, a, y(d0, h1)), punto(d0, b, y(d0, h1)), punto(d1, b, y(d1, h1)), punto(d1, a, y(d1, h1))])
                     caras.append([punto(d1, a, y(d1, h0)), punto(d1, b, y(d1, h0)), punto(d1, b, y(d1, h1)), punto(d1, a, y(d1, h1))])
                 centro = sum((Vector(p) for c in caras[:2] for p in c), Vector()) / 8
@@ -540,9 +712,33 @@ def escalinata(obra, e):
                     obra.cara(material, pts, [((p[2 - corre] if plana else p[1]) / paso, p[corre] / paso) if plana else (p[corre] / paso + p[2 - corre] / paso, p[1] / paso) for p in pts])
         # Machones al pie y en lo alto.
         for d0, d1, y0, h in ((fin - 0.04, fin + 0.38, abajo, 0.72), (-0.42, 0.0, e["y1"], 0.95)):
+            if y0 == abajo and not e["machones"]:
+                continue
             p, q = punto(d0, l0 - 0.05, y0), punto(d1, l1 + 0.05, y0 + h)
             caja = [tuple(sorted((p[k], q[k]))) for k in range(3)]
-            obra.caja("losas", *caja, sin=("y-",))
+            obra.caja("piedra", *caja, sin=("y-",))
+
+
+def peldano(obra, x, y, z, mira):
+    """Escalón de una pieza: huella lisa, canto matado y la cara de delante grabada."""
+    en_x = mira[0] == "x"
+    (a, b), (c, d) = (z, x) if en_x else (x, z)  # a–b a lo largo; c–d, de fondo
+    frente, atras = (c, d) if mira[1] == "-" else (d, c)
+    s = 1 if atras > frente else -1
+    paso, bisel = TEXTURAS["peldano"][0], 0.018
+    corre = (a * 0.31 + y[1] * 1.7) % 1
+    perfil = [(frente, y[0], 0.99), (frente, y[1] - bisel, 0.645), (frente + s * bisel, y[1], 0.60), (atras, y[1], max(0.02, 0.60 - abs(atras - frente) * 1.1))]
+    hacia = lambda k: ((-s, 0), (-s, 1), (0, 1))[k]
+    for k in range(3):
+        (g0, h0, v0), (g1, h1, v1) = perfil[k], perfil[k + 1]
+        pts = [(a, h0, g0), (b, h0, g0), (b, h1, g1), (a, h1, g1)]
+        uv = [(a / paso + corre, v0), (b / paso + corre, v0), (b / paso + corre, v1), (a / paso + corre, v1)]
+        pts = [(g, h, l) for l, h, g in pts] if en_x else pts
+        n = (Vector(pts[1]) - Vector(pts[0])).cross(Vector(pts[2]) - Vector(pts[0]))
+        dg, dh = hacia(k)
+        if n.dot(Vector((dg, dh, 0) if en_x else (0, dh, dg))) < 0:
+            pts, uv = pts[::-1], uv[::-1]
+        obra.cara("peldano", pts, uv)
 
 
 def barandilla(fuera, p):
@@ -562,7 +758,7 @@ def barandilla(fuera, p):
 
 def filo(obra, x, z, y):
     """Losas en el borde de la terraza."""
-    obra.caja("losas", x, (y - 0.3, y + 0.012), z, sin=("y-",))
+    obra.caja("piedra", x, (y - 0.3, y + 0.012), z, sin=("y-",))
 
 
 def albardilla(fuera, p):
@@ -581,7 +777,7 @@ def albardilla(fuera, p):
     fuera.caja("madera", (x0 + 0.08, x1 - 0.08), (y - 0.1, y + 0.02), (z0 + 0.08, z1 - 0.08))
     for lado in lados:
         tejas(fuera, *lado, 0.45, y + 0.02)
-    viga_inclinada(fuera, "teja", cumbre, 0.2, 0.18)
+    viga_inclinada(fuera, "cobija", cumbre, 0.2, 0.18)
 
 
 def ding(fuera, x, y, z):
@@ -632,7 +828,7 @@ def biombo(base, p):
 
 
 def construir(plano):
-    base, fuera, alero, tierra = Obra("estructura"), Obra("exterior"), Obra("alero"), Obra("terraza")
+    base, fuera, alero, tierra, dentro = (Obra(n) for n in ("estructura", "exterior", "alero", "terraza", "armadura"))
     recinto = plano["recinto"]
     muros = [p for p in plano["piezas"] if p["forma"] == "muro"]
     for p in plano["piezas"]:
@@ -647,14 +843,13 @@ def construir(plano):
             lampara(alero, cx, y[0], cz)
         elif forma == "peldano":
             # Solo la huella y la cara que se ve al subir.
-            mira = "x-" if fondo > ancho else "z-" if z[0] < -40 else "z+"
-            tierra.caja("losas", x, y, z, sin=tuple(c for c in ("x-", "x+", "y-", "z-", "z+") if c != mira))
+            peldano(tierra, x, y, z, "x-" if fondo > ancho else "z-" if z[0] < -40 else "z+")
         elif forma == "baranda":
             barandilla(fuera, p)
         elif forma == "zocalo":
             tierra.caja("tapial", x, y, z, sin=("y-", "y+", "x-", "x+"))
             for g in z:
-                tierra.caja("losas", x, (y[1] - 0.16, y[1] + 0.004), (g - 0.03, g + 0.03), sin=("y-",))
+                tierra.caja("piedra", x, (y[1] - 0.16, y[1] + 0.004), (g - 0.03, g + 0.03), sin=("y-",))
         elif forma == "techo":
             alero.caja("madera", x, y, z)
         elif forma == "muro":
@@ -698,11 +893,14 @@ def construir(plano):
             x, z = (tuple(sorted((a[k] - (0.03 * (dx, dz)[k]), b[k] + (0.4 * (dx, dz)[k])))) for k in (0, 1))
             filo(tierra, x, z, 4.9)
     for t in plano["tejados"]:
-        tejado(fuera, alero, t)
+        tejado(fuera, alero, dentro, tierra, t)
+    for r in plano["rampas"]:
+        rampa(base, r)
+    for c in plano["candiles"]:
+        candil(alero, c)
     for v in plano["vigas"]:
-        herrajes = reparte(v["desde"] + 0.3, v["hasta"] - 0.3, v["paso"])
-        viga_pintada(alero, v["eje"], (v["desde"], v["hasta"]), (v["y0"], v["y1"]), (v["cara"] - 0.1, v["cara"] + 0.1), herrajes)
-    return base, fuera, alero, tierra
+        viga_pintada(alero, v["eje"], (v["desde"], v["hasta"]), (v["y0"], v["y1"]), (v["cara"] - 0.1, v["cara"] + 0.1), v["herrajes"])
+    return base, fuera, alero, tierra, dentro
 
 
 def patio(plano):
@@ -857,13 +1055,13 @@ def luz_indirecta(objetos, imagen_cielo, lamparas, lado, muestras):
     sol.rotation_euler = Vector((d.x, -d.z, d.y)).to_track_quat("Z", "Y").to_euler()
     escena.collection.objects.link(sol)
     luces = []
-    for x, y, z in lamparas:
+    for x, y, z, *fuerza in lamparas:
         luz = bpy.data.lights.new("lampara", "POINT")
         luz.color, luz.shadow_soft_size = (1.0, 0.50, 0.18), 0.04
         o = bpy.data.objects.new("lampara", luz)
         o.location = (x, -z, y + 1.5)
         escena.collection.objects.link(o)
-        luces.append(luz)
+        luces.append((luz, *fuerza, 1))
 
     img = bpy.data.images.new("luz", lado, lado, float_buffer=True)
     img.colorspace_settings.name = "Non-Color"
@@ -880,8 +1078,8 @@ def luz_indirecta(objetos, imagen_cielo, lamparas, lado, muestras):
     def pasada(sol_, resto, filtro):
         datos.energy = SOL_FUERZA * sol_
         fondo.inputs["Strength"].default_value = CIELO_FUERZA * resto
-        for luz in luces:
-            luz.energy = 95 * resto
+        for luz, fuerza, *_ in luces:
+            luz.energy = 95 * fuerza * resto
         img.pixels.foreach_set(np.zeros(lado * lado * 4, np.float32))
         bpy.ops.object.bake(type="DIFFUSE", pass_filter=filtro, margin=6, use_clear=True)
         pix = np.empty(lado * lado * 4, np.float32)
@@ -909,7 +1107,7 @@ def revelar(luz):
     lisa = np.where(valido > 0, suma / np.maximum(peso, 1e-6), 0)
     brillo = lisa.mean(2, keepdims=True)
     gris = lisa * 0.65 + brillo * np.array([1.12, 1.0, 0.84]) * 0.35
-    return gris * (1 + 1.9 * np.exp(-brillo / 0.10)) + 0.006 * valido
+    return gris * (1 + 1.9 * np.exp(-brillo / 0.10)) + 0.018 * valido
 
 
 def desplegar(objetos):
@@ -955,7 +1153,7 @@ def main():
     with open(os.path.join(AQUI, "plano.json"), encoding="utf-8") as f:
         plano = json.load(f)
     mats = crear_materiales()
-    base, fuera, alero, tierra = (obra.objeto(mats) for obra in construir(plano))
+    base, fuera, alero, tierra, dentro = (obra.objeto(mats) for obra in construir(plano))
     suelo = patio(plano)
     suelo.data.materials.append(mats["tierra"])
     pintar(suelo, plano["recinto"])
@@ -963,13 +1161,16 @@ def main():
     desplegar(con_mapa)
     # La otra mitad del palacio también da sombra y rebota la luz.
     reflejo = []
-    for o in (base, fuera, alero, tierra, suelo):
+    todo = (base, fuera, alero, tierra, dentro, suelo)
+    for o in todo:
         q = bpy.data.objects.new(o.name + "-reflejo", o.data)
         q.scale.x = -1
         bpy.context.scene.collection.objects.link(q)
         reflejo.append(q)
     imagen_cielo = cielo(os.path.join(args.salida, "cielo.webp"))
     lamparas = [((q["x0"] + q["x1"]) / 2, q["y0"], (q["z0"] + q["z1"]) / 2) for q in plano["piezas"] if q.get("forma") == "lampara"]
+    for c in plano["candiles"]:
+        lamparas.append((c["x"] + c["dx"] * 0.5, c["y"] - 1.3, c["z"] + c["dz"] * 0.5, CANDIL))
     luz = luz_indirecta(con_mapa, imagen_cielo, lamparas, args.mapa, args.muestras)
     for q in reflejo:
         bpy.data.objects.remove(q)
@@ -977,14 +1178,14 @@ def main():
     llenos = luz[luz.sum(2) > 0]
     print("LUZ percentiles", np.percentile(llenos, [1, 25, 50, 75, 99, 99.9]).round(3), "ocupado", round(len(llenos) / luz[..., 0].size, 2))
     guardar(os.path.join(args.salida, "palacio-luz.webp"), luz / MAPA_ESCALA, 92)
-    for o in (base, fuera, alero, tierra, suelo):
+    for o in todo:
         print("MALLA", o.name, sum(len(f.vertices) - 2 for f in o.data.polygons))
         o.data.uv_layers.active_index = 0
         o.data.uv_layers[0].active_render = True
     if args.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args.blend))
     bpy.ops.object.select_all(action="DESELECT")
-    for o in (base, fuera, alero, tierra, suelo):
+    for o in todo:
         o.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=os.path.abspath(os.path.join(args.salida, "palacio.glb")), export_format="GLB", use_selection=True,

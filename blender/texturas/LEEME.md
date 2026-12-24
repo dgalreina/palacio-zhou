@@ -3,10 +3,9 @@ Texturas de Poly Haven (polyhaven.com), licencia CC0, teñidas para este proyect
 - tierra: gravelly_sand
 - tapial: concrete_layers_02
 - revoque: painted_plaster_wall
-- suelo: grey_plaster_02
+- suelo: grey_plaster_02 (no se usa tal cual: de ella salen piso y cinabrio)
 - madera: wood_cabinet_worn_long
 - laca: wood_table_worn
 - losas: rock_tile_floor
-- teja: gravel_concrete_03
 
-Las de herraje y friso son propias: las dibuja pinturas.py.
+Las demás son propias: las dibuja pinturas.py.

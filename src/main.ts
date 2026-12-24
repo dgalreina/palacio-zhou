@@ -181,7 +181,10 @@ renderer.setAnimationLoop(() => {
   jugadora.iluminar(claridadEn(jugadora.grupo.position), dt);
   // Se mide donde está la cámara, que es lo que se ve.
   const sombra = THREE.MathUtils.clamp((1 - claridadEn(camara.camara.position)) / 0.55, 0, 1);
-  const pedida = THREE.MathUtils.lerp(EXPOSICION.patio, EXPOSICION.salon, sombra);
+  // Si ella está bajo techo y la cámara al sol, el ojo la mira a ella. Y al norte del palacio nunca da el sol.
+  const ella = 0.7 * THREE.MathUtils.clamp((1 - claridadEn(jugadora.grupo.position)) / 0.55, 0, 1);
+  const umbria = 0.5 * THREE.MathUtils.smoothstep(-camara.camara.position.z, 49, 54);
+  const pedida = THREE.MathUtils.lerp(EXPOSICION.patio, EXPOSICION.salon, Math.max(sombra, ella, umbria));
   renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, pedida, 2.5, dt);
   sol.intensity = THREE.MathUtils.damp(sol.intensity, THREE.MathUtils.lerp(SOL_FUERZA, SOL_DESDE_DENTRO, sombra), 2.5, dt);
   jugadora.mostrar(camara.cercania > 0.9);

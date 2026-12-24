@@ -7,6 +7,12 @@ Uso: python blender/texturas/pinturas.py   (necesita Pillow y numpy)
 - friso: laca negra con volutas de nube en bermellón y ocre, para las vigas a la vista.
 - cantos: guijarros de río, para la franja donde cae el agua de los tejados.
 - cinabrio: el suelo rojo del salón, como el que se halló en Xianyang.
+- piso: tierra bruñida, para la terraza al aire.
+- canal y cobija: las dos tejas, la que recoge el agua y la que tapa la junta.
+- disco: remate de alero con volutas de nube, como los de los palacios de Qin.
+- ladrillo: baldosa gris, con alguna grabada de rombos; peldano: el escalón de una pieza
+  con la cara de delante grabada, como los ladrillos huecos de Xianyang; piedra: lisa.
+- placa: el forro de bronce de las vigas, con su borde.
 """
 import math
 import os
@@ -65,7 +71,7 @@ def herraje(lado=512, celdas=6):
             d.ellipse((x - r * .4, y - r * .4, x + r * .4, y + r * .4), fill=70)
     h = np.asarray(img.resize((lado, lado), Image.LANCZOS).filter(ImageFilter.GaussianBlur(1.1))) / 255
     m = nube(lado, lado, 4, 3)[..., None]
-    alto = np.array([0.80, 0.60, 0.30])
+    alto = np.array([0.66, 0.50, 0.28])
     hondo = np.array([0.24, 0.17, 0.10])
     patina = np.array([0.30, 0.44, 0.36])
     color = hondo + (alto - hondo) * h[..., None] ** 0.8
@@ -74,7 +80,7 @@ def herraje(lado=512, celdas=6):
     guardar("herraje", color * (0.85 + 0.3 * m), h, 2.2)
 
 
-def friso(ancho=1024, alto=256, periodos=4):
+def friso(ancho=2048, alto=256, periodos=8):
     e = 3
     w, h = ancho * e, alto * e
     img = Image.new("RGB", (w, h), (30, 17, 14))
@@ -93,7 +99,19 @@ def friso(ancho=1024, alto=256, periodos=4):
                 d.ellipse((x * p + salto - r, y * h - r, x * p + salto + r, y * h + r), fill=tono)
 
     razon = h / p
+    def rombo(cx, q, tono, cy=0.5, v=0.30):
+        for salto in (-w, 0, w):
+            d.polygon([(cx * p + salto - q * razon * p, cy * h), (cx * p + salto, (cy - v * q / 0.62) * h), (cx * p + salto + q * razon * p, cy * h), (cx * p + salto, (cy + v * q / 0.62) * h)], fill=tono)
+
     for k in range(-1, periodos + 1):
+        if k % periodos in (3, 7):
+            # Cada tres nubes, un tramo de rombos.
+            for q, tono in ((0.62, ocre), (0.55, (30, 17, 14)), (0.44, rojo), (0.30, (30, 17, 14)), (0.22, ocre), (0.13, rojo)):
+                rombo(k + 0.5, q, tono)
+            for lado in (0.12, 0.88):
+                for q, tono in ((0.20, ocre), (0.13, rojo)):
+                    rombo(k + lado, q, tono)
+            continue
         for s in (1, -1):
             cx, cy = k + (0.25 if s > 0 else 0.75), 0.5 + 0.045 * s
 
@@ -152,19 +170,212 @@ def cantos(lado=768, celdas=17):
     guardar("cantos", color, relieve, 7)
 
 
-def cinabrio():
-    """El suelo de tierra bruñida, teñido de rojo y gastado."""
-    suelo = np.asarray(Image.open(os.path.join(AQUI, "suelo-color.jpg")).convert("RGB")) / 255
-    luz = suelo.mean(2, keepdims=True) / suelo.mean()
-    alto, ancho = luz.shape[:2]
-    gasto = np.clip((nube(alto, ancho, 4, 11) - 0.52) * 2.6, 0, 1)[..., None] * 0.35
-    rojo = np.array([0.50, 0.235, 0.17]) * luz ** 0.8 * (0.84 + 0.32 * nube(alto, ancho, 7, 12)[..., None])
-    Image.fromarray((np.clip(rojo * (1 - gasto) + suelo * 0.8 * gasto, 0, 1) * 255).astype(np.uint8)).save(os.path.join(AQUI, "cinabrio-color.jpg"), quality=90)
-    Image.open(os.path.join(AQUI, "suelo-normal.jpg")).save(os.path.join(AQUI, "cinabrio-normal.jpg"), quality=92)
+def leer(nombre):
+    return np.asarray(Image.open(os.path.join(AQUI, nombre)).convert("RGB")) / 255
+
+
+def sin_manchas(a, radio, queda=0.15):
+    """Quita las manchas grandes, que al repetirse cantan, y deja el grano."""
+    alto, ancho = a.shape[:2]
+    lisa = Image.fromarray((np.tile(a, (3, 3, 1)) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radio))
+    lisa = (np.asarray(lisa) / 255)[alto:2 * alto, ancho:2 * ancho]
+    media = a.mean((0, 1))
+    return a / lisa * (lisa * queda + media * (1 - queda)), media
+
+
+def guardar_color(nombre, color, calidad=90):
+    Image.fromarray((np.clip(color, 0, 1) * 255).astype(np.uint8)).save(os.path.join(AQUI, f"{nombre}-color.jpg"), quality=calidad)
+
+
+def suelos():
+    """La tierra bruñida, al natural y teñida de rojo."""
+    limpio, media = sin_manchas(leer("suelo-color.jpg"), 34)
+    grano = limpio / media
+    alto, ancho = grano.shape[:2]
+    suave = nube(alto, ancho, 3, 12)[..., None]
+    normal = leer("suelo-normal.jpg")
+    plano = np.array([0.5, 0.5, 1.0])
+    guardar_color("piso", np.array([0.60, 0.50, 0.375]) * grano ** 0.75 * (0.92 + 0.16 * suave))
+    luz = grano.mean(2, keepdims=True)
+    rojo = np.array([0.45, 0.185, 0.13]) * luz ** 0.55 * (0.90 + 0.20 * suave)
+    guardar_color("cinabrio", rojo)
+    for nombre, fuerza in (("piso", 0.7), ("cinabrio", 0.35)):  # El rojo está más pulido.
+        Image.fromarray(((plano + (normal - plano) * fuerza) * 255).astype(np.uint8)).save(os.path.join(AQUI, f"{nombre}-normal.jpg"), quality=90)
+
+
+def grano_de_barro(alto, ancho, semilla):
+    fino = np.random.default_rng(semilla).random((alto, ancho))
+    fino = np.asarray(Image.fromarray((fino * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))) / 255 - 0.5
+    return fino + (nube(alto, ancho, 9, semilla + 1) - 0.5) * 0.6
+
+
+def tejas(lado=512):
+    """Cuatro tejas a lo ancho y cuatro a lo largo, cada una con su tono. La V sube hacia la cumbrera."""
+    for nombre, semilla in (("canal", 41), ("cobija", 43)):
+        azar = np.random.default_rng(semilla)
+        v, u = np.mgrid[0:lado, 0:lado] / lado
+        v = 1 - v
+        i, j = (u * 4).astype(int) % 4, (v * 4).astype(int) % 4
+        a, b = u * 4 % 1, v * 4 % 1  # a: a lo ancho de la teja; b: 0 en su borde de abajo
+        tono = (0.82 + 0.36 * azar.random((4, 4)))[j, i]
+        calido = azar.random((4, 4))[j, i][..., None]
+        grano = grano_de_barro(lado, lado, semilla)
+        gris = np.array([0.36, 0.36, 0.355]) * (1 - calido) + np.array([0.42, 0.375, 0.32]) * calido
+        # El borde de abajo de cada teja monta sobre la siguiente y le hace sombra.
+        labio = np.exp(-((b - 0.05) / 0.035) ** 2)
+        sombra = np.clip((b - 0.90) / 0.10, 0, 1) ** 1.5
+        curva = np.sqrt(np.clip(1 - (2 * a - 1) ** 2, 0, 1))
+        relieve = labio * 0.05 - sombra * 0.10 + grano * 0.02
+        luz = 1 + 0.16 * labio - 0.62 * sombra + grano * 0.38
+        if nombre == "canal":
+            relieve = relieve - curva * 0.22
+            luz *= 0.42 + 0.58 * curva ** 1.4  # La cobija le da sombra por los lados.
+        color = gris * (tono * luz)[..., None]
+        musgo = np.clip((nube(lado, lado, 5, semilla + 5) - 0.56) * 4, 0, 1)[..., None] * (0.5 if nombre == "canal" else 0.3)
+        color += (np.array([0.27, 0.275, 0.17]) * luz[..., None] - color) * musgo
+        guardar(nombre, color, relieve, 9)
+
+
+def disco(lado=256):
+    """Cuatro volutas dobles entre radios, con botón en el centro y un aro."""
+    e = 4
+    n = lado * e
+    img = Image.new("L", (n, n), 70)
+    d = ImageDraw.Draw(img)
+    c = n / 2
+    aro = lambda r, tono: d.ellipse((c - r * c, c - r * c, c + r * c, c + r * c), fill=tono)
+    for r, tono in ((1.0, 225), (0.84, 60), (0.80, 170), (0.765, 60), (0.30, 180), (0.265, 60), (0.20, 235)):
+        aro(r, tono)
+    raya = lambda pts, g, tono=210: [d.ellipse((x - g, y - g, x + g, y + g), fill=tono) for x, y in pts]
+    en = lambda r, a: (c + r * c * math.cos(a), c + r * c * math.sin(a))
+    for q in range(4):
+        eje = math.pi / 4 + q * math.pi / 2
+        for lado_ in (-0.045, 0.045):
+            raya([en(0.31 + 0.46 * k / 60, eje + lado_ / (0.31 + 0.46 * k / 60)) for k in range(61)], n * 0.008)
+        medio = eje + math.pi / 4
+        for s in (-1, 1):
+            # Voluta que nace en el centro del cuarto y se enrosca hacia fuera.
+            ox, oy = en(0.56, medio + s * 0.36)
+            pts = [(ox + (0.025 + 0.135 * t) * c * math.cos(medio + s * (2.2 - t * 7.4)), oy + (0.025 + 0.135 * t) * c * math.sin(medio + s * (2.2 - t * 7.4))) for t in (k / 90 for k in range(91))]
+            raya(pts, n * 0.0095)
+    h = np.asarray(img.resize((lado, lado), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.9))) / 255
+    grano = grano_de_barro(lado, lado, 51)
+    color = np.array([0.40, 0.385, 0.36]) * ((0.42 + 0.80 * h) * (1 + 0.35 * grano))[..., None]
+    guardar("disco", color, h, 3.2)
+
+
+def rombos(d, x0, y0, x1, y1, nx, ny, g, tono):
+    """Rombos encajados unos en otros, grabados en línea."""
+    a, b = (x1 - x0) / nx, (y1 - y0) / ny
+    for j in range(ny):
+        for i in range(nx):
+            cx, cy = x0 + (i + 0.5) * a, y0 + (j + 0.5) * b
+            for q in (0.48, 0.30, 0.12):
+                d.line([(cx - a * q, cy), (cx, cy - b * q), (cx + a * q, cy), (cx, cy + b * q), (cx - a * q, cy), (cx, cy - b * q)], fill=tono, width=g, joint="curve")
+
+
+def ladrillo(lado=1024, celdas=4):
+    azar = np.random.default_rng(61)
+    c = lado / celdas
+    img = Image.new("L", (lado, lado), 0)
+    d = ImageDraw.Draw(img)
+    grabados = {(0, 1), (2, 0), (3, 2), (1, 3)}
+    for i, j in grabados:
+        m = c * 0.10
+        rombos(d, i * c + m, j * c + m, (i + 1) * c - m, (j + 1) * c - m, 3, 3, 3, 255)
+        d.rectangle((i * c + m * .7, j * c + m * .7, (i + 1) * c - m * .7, (j + 1) * c - m * .7), outline=255, width=3)
+    grabado = np.asarray(img.filter(ImageFilter.GaussianBlur(1.4))) / 255
+    # Las pisadas lo han ido borrando.
+    grabado = grabado * np.clip((nube(lado, lado, 5, 62) - 0.36) * 4, 0.15, 1)
+    y, x = np.mgrid[0:lado, 0:lado] / c
+    tiembla = (nube(lado, lado, 14, 63) - 0.5) * 0.025
+    a, b = x % 1, y % 1
+    borde = np.minimum(np.minimum(a, 1 - a), np.minimum(b, 1 - b)) + tiembla
+    pieza = np.clip((borde - 0.012) / 0.020, 0, 1)
+    i, j = (x.astype(int) % celdas), (y.astype(int) % celdas)
+    tono = (0.86 + 0.26 * azar.random((celdas, celdas)))[j, i]
+    calido = azar.random((celdas, celdas))[j, i][..., None]
+    grano = grano_de_barro(lado, lado, 64)
+    gris = np.array([0.44, 0.435, 0.42]) * (1 - calido) + np.array([0.49, 0.45, 0.385]) * calido
+    gasto = nube(lado, lado, 4, 66)
+    color = gris * (tono * (1 + grano * 0.30) * (0.88 + 0.24 * gasto) * (1 - 0.30 * grabado))[..., None]
+    junta = np.array([0.25, 0.215, 0.165])
+    guardar("ladrillo", junta + (color - junta) * pieza[..., None], pieza * 0.5 - grabado * 0.22 + grano * 0.05, 3.0)
+
+
+def peldano(ancho=1024, alto=512):
+    """Abajo (V de 0 a 0,64) la huella, lisa y gastada; arriba, la cara de delante, con rombos."""
+    corte = round(alto * 0.36)
+    img = Image.new("L", (ancho, alto), 0)
+    d = ImageDraw.Draw(img)
+    d.rectangle((-9, 14, ancho + 9, corte - 16), outline=255, width=4)
+    rombos(d, 0, 22, ancho, corte - 24, 10, 1, 4, 255)
+    grabado = np.asarray(img.filter(ImageFilter.GaussianBlur(1.2))) / 255
+    grano = grano_de_barro(alto, ancho, 71)
+    gasto = nube(alto, ancho, 3, 73)
+    color = np.array([0.50, 0.475, 0.43]) * ((1 + grano * 0.26) * (0.88 + 0.24 * gasto) * (1 - 0.38 * grabado))[..., None]
+    guardar("peldano", color, grano * 0.06 - grabado * 0.30, 3.0)
+
+
+def piedra(lado=512):
+    grano = grano_de_barro(lado, lado, 81)
+    azar = np.random.default_rng(83)
+    # Marcas de cincel, cortas y en la misma dirección.
+    img = Image.new("L", (lado, lado), 128)
+    d = ImageDraw.Draw(img)
+    for x, y, l, t in zip(azar.random(900) * lado, azar.random(900) * lado, 8 + azar.random(900) * 16, azar.integers(96, 160, 900)):
+        for sx in (-lado, 0, lado):
+            for sy in (-lado, 0, lado):
+                d.line((x + sx, y + sy, x + sx + l * 0.35, y + sy + l), fill=int(t), width=2)
+    cincel = np.asarray(img.filter(ImageFilter.GaussianBlur(1.1))) / 255 - 0.5
+    m = nube(lado, lado, 3, 85)
+    calido = nube(lado, lado, 4, 86)[..., None]
+    base = np.array([0.53, 0.52, 0.49]) * (1 - calido) + np.array([0.58, 0.52, 0.43]) * calido
+    guardar("piedra", base * (0.82 + 0.34 * m + grano * 0.34 + cincel * 0.30)[..., None], grano * 0.10 + cincel * 0.30, 3.0)
+
+
+def placa(lado=512):
+    """Forro de viga: serpientes enlazadas, a dos mitades iguales, dentro de un borde liso.
+
+    El dibujo ocupa tres cuartos del ancho; el último es para los dientes, lisos.
+    """
+    e = 3
+    n = lado * e
+    ancho = round(n * 0.75)
+    medio = Image.new("L", (ancho // 2, n), 0)
+    d = ImageDraw.Draw(medio)
+    a, b = ancho / 2, n
+    q = lambda pts: [(x * a, y * b) for x, y in pts]
+    cuerpos = [
+        [(1.0, .16), (.24, .16), (.24, .44), (.76, .44), (.76, .29), (.48, .29)],
+        [(1.0, .56), (.50, .56), (.50, .70), (.78, .70), (.78, .84), (.24, .84), (.24, .56)],
+        [(1.0, .30), (.92, .30), (.92, .84), (1.0, .84)],
+    ]
+    for cuerpo in cuerpos:
+        pts = q(cuerpo)
+        for grueso, tono in ((0.082, 30), (0.064, 235), (0.018, 130)):
+            d.line(pts, fill=tono, width=round(n * grueso), joint="curve")
+            for x, y in (pts[0], pts[-1]):
+                g = n * grueso / 2
+                d.ellipse((x - g, y - g, x + g, y + g), fill=tono)
+        x, y = pts[-1]
+        for g, tono in ((0.050, 245), (0.022, 60)):
+            d.ellipse((x - n * g, y - n * g, x + n * g, y + n * g), fill=tono)
+    img = Image.new("L", (n, n), 205)
+    img.paste(medio, (0, 0))
+    img.paste(medio.transpose(Image.FLIP_LEFT_RIGHT), (ancho - ancho // 2, 0))
+    d = ImageDraw.Draw(img)
+    g = round(n * 0.062)
+    d.rectangle((0, 0, ancho, n - 1), outline=215, width=g)
+    d.rectangle((g, g, ancho - g, n - 1 - g), outline=40, width=round(n * 0.010))
+    h = np.asarray(img.resize((lado, lado), Image.LANCZOS).filter(ImageFilter.GaussianBlur(1.0))) / 255
+    m = nube(lado, lado, 4, 91)[..., None]
+    alto, hondo = np.array([0.68, 0.52, 0.29]), np.array([0.17, 0.125, 0.08])
+    color = hondo + (alto - hondo) * h[..., None] ** 0.9
+    color += (np.array([0.27, 0.38, 0.31]) - color) * np.clip((m - 0.5) * 2.5, 0, 0.4) * (1 - h[..., None])
+    guardar("placa", color * (0.85 + 0.3 * m), h, 2.4)
 
 
 if __name__ == "__main__":
-    herraje()
-    friso()
-    cantos()
-    cinabrio()
+    for pinta in (herraje, friso, cantos, suelos, tejas, disco, ladrillo, peldano, piedra, placa):
+        pinta()

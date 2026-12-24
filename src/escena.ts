@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { float, materialColor, mx_noise_float, positionWorld, smoothstep } from 'three/tsl';
 import { cargarModelo, cargarTextura } from './modelos';
 import { ALTURA, cubiertas, RECINTO } from './plano';
 
@@ -14,7 +15,17 @@ const MAPA_ESCALA = 1.6;
 export const CAPA_SOL = 1;
 
 /** Cuánta luz del cielo llega a lo que no está en el mapa de luz. */
-const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.42 };
+const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.55, armadura: 0.3 };
+
+const TEJAS = new Set(['canal', 'cobija', 'disco']);
+/** Lo que ocupa mucho y es liso cambia de tono de un sitio a otro, para que no se note que el dibujo se repite. */
+const VARIAN: Record<string, number> = { piso: 0.3, ladrillo: 0.2, cinabrio: 0.22, revoque: 0.16, tapial: 0.24 };
+/** Suelos al pie de las paredes: ahí el revoque se ensucia. */
+const PIES = [0, 4.9, 8.9];
+/** La luz del cielo volvía azules las tejas que no ven el sol. */
+const BARRO = new THREE.Color().setRGB(1.12, 1, 0.84);
+const BAJO_EL_ALERO = new THREE.Color().setRGB(1, 0.88, 0.72);
+const REBOTE_DE_MADERA = new THREE.Color().setRGB(1, 0.7, 0.45);
 
 /** Palacio con luz de tarde: sol en tiempo real y rebotes ya calculados. */
 export function crearEscena(): { escena: THREE.Scene; lista: Promise<void> } {
@@ -43,6 +54,7 @@ async function levantarPalacio(escena: THREE.Scene) {
   // La mitad del este es la del oeste en un espejo.
   const reflejo = palacio.scene.clone();
   reflejo.scale.x = -1;
+  enderezarSuelos(reflejo);
   escena.add(palacio.scene, reflejo, crearLejania(palacio.scene, cielo));
 }
 
@@ -79,6 +91,33 @@ function crearSol() {
   return [sol, sol.target];
 }
 
+/** En el reflejo el dibujo del suelo saldría al revés, y en el eje se vería la simetría: se le da la vuelta. */
+function enderezarSuelos(reflejo: THREE.Object3D) {
+  reflejo.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || (o.name !== 'patio' && o.parent?.name !== 'terraza' && o.name !== 'terraza')) return;
+    o.geometry = o.geometry.clone();
+    const uv = o.geometry.attributes.uv;
+    const nueva = new Float32Array(uv.count * 2);
+    for (let i = 0; i < uv.count; i++) nueva.set([-uv.getX(i), uv.getY(i)], i * 2);
+    o.geometry.setAttribute('uv', new THREE.BufferAttribute(nueva, 2));
+  });
+}
+
+function variar(original: THREE.MeshStandardMaterial, fuerza: number) {
+  const material = new THREE.MeshStandardNodeMaterial();
+  THREE.MeshStandardMaterial.prototype.copy.call(material, original);
+  material.name = original.name;
+  let tono: THREE.Node<'float'> = mx_noise_float(positionWorld.mul(0.55)).mul(fuerza).add(1);
+  if (original.name === 'revoque') {
+    let pie: THREE.Node<'float'> = float(0);
+    for (const y of PIES) pie = pie.add(smoothstep(0.6, 0.2, positionWorld.y.sub(y)).mul(smoothstep(-0.02, 0, positionWorld.y.sub(y))));
+    tono = tono.mul(pie.mul(-0.22).add(1));
+  }
+  material.colorNode = materialColor.mul(tono);
+  // Los tipos de Three.js los separan, pero el de nodos tiene todo lo del otro.
+  return material as unknown as THREE.MeshStandardMaterial;
+}
+
 function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE.Texture) {
   // Un mismo material puede estar al sol y bajo techo: cada grupo usa su copia.
   const copias = new Map<string, THREE.MeshStandardMaterial>();
@@ -100,12 +139,18 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE
       } else {
         material.envMap = cielo;
         material.envMapIntensity = CIELO_FUERZA * claridad;
+        // Ahí no llega el azul del cielo, solo rebotes de la madera y las llamas.
+        if (TEJAS.has(original.name)) material.color.multiply(BARRO);
+        if (grupo === 'armadura') material.color.multiply(REBOTE_DE_MADERA);
+        if (grupo === 'alero') material.color.multiply(BAJO_EL_ALERO);
       }
+      if (VARIAN[original.name]) material = variar(material, VARIAN[original.name]);
+      material.userData.cubierto = grupo !== 'exterior';
       copias.set(clave, material);
     }
     objeto.material = material;
     // Las tejas no dan sombra: ya la da el techo que tienen debajo.
-    objeto.castShadow = grupo !== 'patio' && original.name !== 'teja';
+    objeto.castShadow = grupo !== 'patio' && !TEJAS.has(original.name);
   });
 }
 

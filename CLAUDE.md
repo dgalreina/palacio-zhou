@@ -46,9 +46,11 @@ En el salón principal hay un joven de la corte de unos 25 años, de melena cast
 siga a la protagonista con la mirada; su sitio está en `personajes`, en src/plano.ts):
   blender -b --python blender/cortesano.py -- --glb public/modelos/cortesano.glb
 El palacio copia el nº 1 de Xianyang (Qin), según los planos de excavación y la reconstrucción de Yang Hongxun: terraza en L de 4,9 m con galerías alrededor, salón principal arriba, cuartos y porches abajo, y un puente entre dos mitades. Son hipótesis los tejados, el puente y la mitad este, que es la oeste en espejo.
+Las columnas se reparten a mano en `COLUMNAS` (src/plano.ts) para que ninguna caiga ante una puerta o una escalera.
 En src/plano.ts las medidas van en `u` (hacia el este) y `v` (hacia el norte) desde la esquina de la terraza. Solo se modela y se ilumina la mitad oeste (`mitad`); src/escena.ts añade la otra reflejada.
-El bronce, el friso de las vigas, los cantos de río y el suelo rojo los dibuja blender/texturas/pinturas.py; las imágenes de OpenAI solo sirven de ambiente.
-El escenario se hace por pasos, con visto bueno entre uno y otro: 1, las dos mitades por fuera, con terraza y puente (hecho); 2, el salón por dentro, con sus dos alturas y la rampa; 3, el terreno: camino hundido, árboles y campo. El piso alto y los demás cuartos están cerrados hasta el paso 2.
+El bronce, el friso de las vigas, las tejas, los ladrillos, los peldaños, la piedra y los suelos los dibuja blender/texturas/pinturas.py; las imágenes de OpenAI solo sirven de ambiente.
+El salón son dos pisos, como en la sección publicada: el de abajo con la columna central y, a 8,9 m, otro abierto hasta la armadura del tejado, con balcón al sur; se sube por una rampa de 17° entre dos paredes con candiles (`rampa` y `pisoAlto`, en src/plano.ts; `armadura` y `rampa`, en blender/palacio.py).
+El escenario se hace por pasos, con visto bueno entre uno y otro: 1, las dos mitades por fuera, con terraza y puente (hecho); 2, el salón por dentro: los dos pisos y la rampa (hecho, falta el visto bueno), y después murales, suelo pulido, muebles y luz; 3, el terreno: camino hundido, árboles y campo. Los demás cuartos están cerrados.
 También están hechos el palacio con materiales y la luz (parte de la fase 2). La luz
 indirecta va calculada en public/modelos/palacio-luz.webp, así que tras cambiar
 src/plano.ts o blender/palacio.py hay que volver a generarlo todo:

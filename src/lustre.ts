@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
   abs,
   float,
+  luminance,
   materialColor,
   mix,
   normalView,
@@ -14,7 +15,7 @@ import {
 } from 'three/tsl';
 import { con } from './acabado';
 import type { Luces } from './luz';
-import { CENTRO_SALON, SALON } from './plano';
+import { CENTRO_SALON, rampas, SALON, SALON_ALTO } from './plano';
 
 /** Lo pulido del palacio: rugosidad del reflejo y cuánto refleja de frente. */
 const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
@@ -23,7 +24,9 @@ const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
   bronce: { rugoso: 0.3, fuerza: 1 },
   oro: { rugoso: 0.28, fuerza: 1 },
   herraje: { rugoso: 0.34, fuerza: 1 },
+  placa: { rugoso: 0.3, fuerza: 1 },
   friso: { rugoso: 0.3, fuerza: 0.03 },
+  cinabrio: { rugoso: 0.35, fuerza: 0.022 },
 };
 
 /**
@@ -48,20 +51,28 @@ function pulir(original: THREE.MeshStandardMaterial, { rugoso, fuerza }: { rugos
   const material = new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(material, original);
   material.name = original.name;
+  material.colorNode = (original as unknown as THREE.MeshStandardNodeMaterial).colorNode ?? null;
   const foto = (t: THREE.Texture) => pmremTexture(t, reflectVector, float(rugoso)).rgb;
-  // Cada pieza refleja el sitio donde está: el aire libre o su salón, que es el mismo en las dos mitades.
+  // Cada pieza refleja el sitio donde está: el aire libre o su salón, que mide igual en las dos mitades.
+  // Arriba se usa la foto del salón de abajo: apenas se nota y ahorra dos lecturas por píxel.
   const lejos = (medida: THREE.Node<'float'>, centro: number, medio: number) => smoothstep(medio + 0.6, medio, abs(medida.sub(centro)));
-  const dentro = lejos(abs(positionWorld.x), Math.abs(CENTRO_SALON.x), (SALON.x1 - SALON.x0) / 2)
+  // La rampa, al otro lado de la pared, cuenta como parte del salón.
+  const oeste = Math.min(...rampas.map((r) => r.x0));
+  const dentro = lejos(abs(positionWorld.x), -(oeste + SALON.x1) / 2, (SALON.x1 - oeste) / 2)
     .mul(lejos(positionWorld.z, CENTRO_SALON.z, (SALON.z1 - SALON.z0) / 2))
-    .mul(lejos(positionWorld.y, (SALON.y0 + SALON.y1) / 2, (SALON.y1 - SALON.y0) / 2 + 0.05));
-  const reflejo = mix(foto(fotos.patio), mix(foto(fotos.oeste), foto(fotos.este), positionWorld.x.greaterThan(0).select(1, 0)), dentro);
+    .mul(lejos(positionWorld.y, (SALON.y0 + SALON_ALTO.cumbre) / 2, (SALON_ALTO.cumbre - SALON.y0) / 2 + 0.05));
+  // Bajo los aleros, lo que mira hacia arriba refleja vigas y no el azul del cielo.
+  const cielo = foto(fotos.patio).toVar();
+  const techado = vec3(luminance(cielo)).mul(vec3(1, 0.86, 0.68)).mul(0.25);
+  const fuera = original.userData.cubierto ? mix(cielo, techado, smoothstep(-0.45, 0.05, reflectVector.y)) : mix(cielo, vec3(luminance(cielo)).mul(vec3(1, 0.9, 0.78)), 0.6);
+  const reflejo = mix(fuera, mix(foto(fotos.oeste), foto(fotos.este), positionWorld.x.greaterThan(0).select(1, 0)), dentro);
   const rasante = normalView.dot(positionViewDirection).clamp().oneMinus().pow(5);
   if (fuerza === 1) {
     // Metal: todo lo que se ve de él es reflejo, teñido de su color.
     material.envMap = null;
     material.emissiveNode = reflejo.mul(mix(materialColor.rgb.mul(1.8), vec3(1), rasante));
   } else {
-    material.emissiveNode = reflejo.mul(rasante.mul(0.45 * (1 - rugoso)).add(fuerza));
+    material.emissiveNode = reflejo.mul(rasante.mul(0.25 * (1 - rugoso)).add(fuerza));
   }
   return material;
 }

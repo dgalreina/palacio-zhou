@@ -51,10 +51,26 @@ export interface Tejado extends Planta {
   alto: number;
   losa: number;
   apoyo: Planta;
+  /** Si por dentro se ve la armadura, lo que abarca. */
+  abierto?: Planta;
 }
 
-/** Cómo acaba un faldón: en una esquina que sale, en una que entra, o cortado a plomo. */
-type Remate = 'esquina' | 'valle' | 'recto';
+/** Rampa entre dos paredes: sube de `pie` a `alto`, sigue llana hasta `fondo` y sale por unos escalones hacia +X. */
+export interface Rampa {
+  x0: number;
+  x1: number;
+  entrada: number;
+  pie: number;
+  alto: number;
+  fondo: number;
+  y0: number;
+  y1: number;
+  techo: Rango;
+  escalones: { z1: number; huella: number; alza: number; cuantos: number };
+}
+
+/** Cómo acaba un faldón: en una esquina que sale, en una que entra, cortado a plomo o contra una pared. */
+type Remate = 'esquina' | 'valle' | 'recto' | 'pared';
 
 /** Faldón de teja que baja de la línea `cima` al alero `borde`. */
 export interface Faldon {
@@ -64,6 +80,8 @@ export interface Faldon {
   remates: [Remate, Remate];
   y: number;
   alto: number;
+  /** Se ve por debajo, desde los porches: lleva sus pares. */
+  visto?: boolean;
 }
 
 /** Pared encalada con postes; `fuera` es hacia dónde mira a través de su eje. */
@@ -75,7 +93,8 @@ export interface Fachada {
   fuera: 1 | -1;
   suelo: number;
   techo: number;
-  puertas: boolean;
+  /** Centro de cada puerta cerrada, a lo largo del eje. */
+  puertas: number[];
 }
 
 export interface Viga {
@@ -85,12 +104,12 @@ export interface Viga {
   cara: number;
   y0: number;
   y1: number;
-  /** Cada cuánto lleva un forro de bronce. */
-  paso: number;
+  /** Dónde lleva un forro de bronce: sobre cada columna. */
+  herrajes: number[];
 }
 
 export interface Suelo extends Planta {
-  material: 'piso' | 'losas' | 'cantos' | 'cinabrio' | 'suelo';
+  material: 'madera' | 'piso' | 'losas' | 'ladrillo' | 'cantos' | 'cinabrio';
   y: number;
 }
 
@@ -104,6 +123,8 @@ export interface Escalera {
   largo: number;
   y0: number;
   y1: number;
+  /** Con machones al pie: solo la grande, en las cortas no cabrían. */
+  machones: boolean;
 }
 
 interface Hueco {
@@ -118,6 +139,15 @@ export interface Puerta extends Hueco {
   y: number;
   alto: number;
   alero: { hasta: number; y: number };
+}
+
+/** Candil de bronce en una pared; `dx` y `dz` dicen hacia dónde sale de ella. */
+export interface Candil {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
 }
 
 /** Dónde está cada personaje. `giro` en radianes: 0 mira al sur (+Z). */
@@ -138,6 +168,8 @@ export const mitad = {
   vigas: [] as Viga[],
   suelos: [] as Suelo[],
   escaleras: [] as Escalera[],
+  rampas: [] as Rampa[],
+  candiles: [] as Candil[],
 };
 const sol: Puerta[] = [];
 /** Lo que queda a cubierto, para saber cuánta luz del cielo llega. */
@@ -152,6 +184,7 @@ const GROSOR = 0.5;
 /** La terraza y, sobre ella, el piso alto del salón. */
 const TERRAZA = 4.9;
 const PISO_ALTO = 8.9;
+const TECHO_ALTO = 12.9;
 /** Contorno de la terraza: una L. */
 const [ANCHO, FONDO] = [57.7, 33];
 const [ANCHO_NORTE, FONDO_ESTE] = [42.3, 17.5];
@@ -160,7 +193,7 @@ const PORCHE = { y: 0.94, sur: 2.5, hastaU: 31, norte: 29.8, desdeN: 11, hastaN:
 const ESCALERA_OESTE = { centro: 4.2, medio: 1.2 };
 const HUECO_ESCALERA = ESCALERA_OESTE.medio + PRETIL + 0.04;
 /** Caja de la escalera de dentro, junto al centro del palacio. */
-const POZO = { u0: 54.5, u1: 57.45, v0: 2.8, v1: 13.5, entrada: 4.9 };
+const POZO = { u0: 54.5, u1: 57.1, v0: 2.8, v1: 13.5, entrada: 4.9 };
 const PUENTE: Rango = [13.7, 16.5];
 /** Cara de fuera de los muros del salón. */
 const SALON_FUERA = { u0: 18.25, u1: 32.65, v0: 10.6, v1: 23.6 };
@@ -175,6 +208,8 @@ export const SALON = {
   y0: TERRAZA,
   y1: PISO_ALTO - 0.3,
 };
+/** Alturas del salón de arriba. */
+export const SALON_ALTO = { y0: PISO_ALTO, y1: TECHO_ALTO, cumbre: TECHO_ALTO + 3.7 };
 const CENTRO_U = (SALON_FUERA.u0 + SALON_FUERA.u1) / 2;
 export const CENTRO_SALON = { x: X(CENTRO_U), z: (SALON.z0 + SALON.z1) / 2 };
 
@@ -185,6 +220,9 @@ export const INICIO = { x: 0, y: 0, z: 9 };
 
 /** ¿Cae este punto en la mitad del este? */
 export const enMitadEste = (x: number) => x > 0;
+
+/** ¿Está a la altura del salón de arriba? */
+export const enPisoAlto = (y: number) => y > PISO_ALTO - 0.4;
 
 export const personajes: Puesto[] = [{ modelo: 'cortesano', x: CENTRO_SALON.x + 2.3, y: TERRAZA, z: CENTRO_SALON.z + 0.6, giro: -0.3 }];
 
@@ -211,16 +249,23 @@ const reparte = (a: number, b: number, paso: number) => {
   return Array.from({ length: n + 1 }, (_, k) => a + ((b - a) * k) / n);
 };
 
-function hilera([u0, v0]: Punto, [u1, v1]: Punto, y: number, alto: number, paso = 3, r = 0.15) {
-  const us = reparte(u0, u1, u0 === u1 ? Infinity : paso);
-  const vs = reparte(v0, v1, v0 === v1 ? Infinity : paso);
-  if (u0 === u1) for (const v of vs) columna(u0, v, y, alto, r);
-  else for (const u of us) columna(u, v0, y, alto, r);
+/** Un paso, para repartir por igual, o la lista de sitios, cuando hay escaleras o puertas que dejar libres. */
+type Sitios = number | number[];
+
+/** Hilera de columnas; devuelve sus sitios para que la viga ponga encima los bronces. */
+function hilera([u0, v0]: Punto, [u1, v1]: Punto, y: number, alto: number, sitios: Sitios = 3, r = 0.15) {
+  const enV = u0 === u1;
+  const donde = typeof sitios === 'number' ? (enV ? reparte(v0, v1, sitios) : reparte(u0, u1, sitios)) : sitios;
+  for (const s of donde) columna(enV ? u0 : s, enV ? s : v0, y, alto, r);
+  return donde;
 }
 
-function viga([u0, v0]: Punto, [u1, v1]: Punto, y0: number, y1: number, paso = 3) {
-  const comun = { y0, y1, paso };
-  if (v0 === v1) mitad.vigas.push({ eje: 'x', desde: X(Math.min(u0, u1)), hasta: X(Math.max(u0, u1)), cara: Z(v0), ...comun });
+function viga([u0, v0]: Punto, [u1, v1]: Punto, y0: number, y1: number, sitios: Sitios = 3) {
+  const enU = v0 === v1;
+  const [a, b] = enU ? [Math.min(u0, u1), Math.max(u0, u1)] : [Math.min(v0, v1), Math.max(v0, v1)];
+  const donde = typeof sitios === 'number' ? reparte(a + 0.3, b - 0.3, sitios) : sitios.filter((s) => s > a - 0.01 && s < b + 0.01);
+  const comun = { y0, y1, herrajes: donde.map(enU ? X : Z) };
+  if (enU) mitad.vigas.push({ eje: 'x', desde: X(Math.min(u0, u1)), hasta: X(Math.max(u0, u1)), cara: Z(v0), ...comun });
   else mitad.vigas.push({ eje: 'z', desde: Z(Math.max(v0, v1)), hasta: Z(Math.min(v0, v1)), cara: X(u0), ...comun });
 }
 
@@ -231,8 +276,9 @@ function baranda([u0, v0]: Punto, [u1, v1]: Punto, y: number) {
 }
 
 /** Pared recorrida de `a` a `b` dejando el edificio a la izquierda. */
-function fachada(a: Punto, b: Punto, suelo: number, techo: number, puertas = false) {
+function fachada(a: Punto, b: Punto, suelo: number, techo: number, sitios: number[] = []) {
   const [n1, n2] = normal(a, b);
+  const puertas = sitios.map(n1 === 0 ? X : Z);
   mitad.fachadas.push(
     n1 === 0
       ? { eje: 'x', desde: X(Math.min(a[0], b[0])), hasta: X(Math.max(a[0], b[0])), cara: Z(a[1]), fuera: n2 < 0 ? 1 : -1, suelo, techo, puertas }
@@ -251,10 +297,12 @@ interface Alero {
   vuelo: number;
   /** Altura a la que el tejado toca la pared. */
   arriba: number;
+  sitios?: number[];
+  visto?: boolean;
 }
 
 /** Galería contra una pared: columnas, viga, techo y faldón de teja. */
-function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, columnas, vuelo, arriba }: Alero) {
+function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, columnas, vuelo, arriba, sitios, visto }: Alero) {
   const n = normal(a, b);
   const d: Punto = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
   const alarga = (r: Remate, m: number) => (r === 'esquina' ? m : r === 'valle' ? -m : 0);
@@ -265,8 +313,8 @@ function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, column
   const [c0, c1] = linea(columnas);
   const mete = 0.25;
   const fila = (p: Punto, r: Remate, s: number): Punto => (r === 'recto' ? [p[0] + d[0] * mete * s, p[1] + d[1] * mete * s] : p);
-  hilera(fila(c0, remates[0], 1), fila(c1, remates[1], -1), y, techo);
-  viga(c0, c1, y + techo - 0.3, y + techo - 0.02);
+  const puestos = hilera(fila(c0, remates[0], 1), fila(c1, remates[1], -1), y, techo, sitios);
+  viga(c0, c1, y + techo - 0.3, y + techo - 0.02, puestos);
   const [e0, e1] = linea(vuelo);
   const rango = (i: 0 | 1): Rango => [Math.min(a[i], b[i], e0[i], e1[i]), Math.max(a[i], b[i], e0[i], e1[i])];
   // En una esquina entrante el techo llega hasta la pared: las dos galerías se solapan sin verse.
@@ -280,18 +328,25 @@ function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, column
     remates,
     y: y + techo + 0.15,
     alto: arriba - (y + techo + 0.15),
+    ...(visto && { visto }),
   });
 }
 
 /** Techo plano, que también frena la cámara, con un tejado a cuatro aguas encima. */
-function cubierta(u: Rango, v: Rango, y: number, alto: number, apoyo: Planta, losa = 0.3) {
-  bloque('techo', u, [y, y + losa], v);
-  mitad.tejados.push({ ...planta(u, v), y: y + losa, alto, losa, apoyo });
+function cubierta(u: Rango, v: Rango, y: number, alto: number, apoyo: Planta, losa = 0.3, hueco?: [Rango, Rango]) {
+  if (hueco) {
+    const [[a0, a1], [b0, b1]] = hueco;
+    bloque('techo', u, [y, y + losa], [v[0], b0]);
+    bloque('techo', u, [y, y + losa], [b1, v[1]]);
+    bloque('techo', [u[0], a0], [y, y + losa], [b0, b1]);
+    bloque('techo', [a1, u[1]], [y, y + losa], [b0, b1]);
+  } else bloque('techo', u, [y, y + losa], v);
+  mitad.tejados.push({ ...planta(u, v), y: y + losa, alto, losa, apoyo, ...(hueco && { abierto: planta(...hueco) }) });
   techado.push({ ...planta(u, v), y: y + losa });
 }
 
 /** Escalinata con pretil a los lados. `borde` y `centro`, en medidas del plano. */
-function escalinata(eje: 'u' | 'v', sentido: 1 | -1, centro: number, medio: number, borde: number, y0: number, y1: number, huella = HUELLA, contrahuella = 0.2) {
+function escalinata(eje: 'u' | 'v', sentido: 1 | -1, centro: number, medio: number, borde: number, y0: number, y1: number, huella = HUELLA, contrahuella = 0.2, machones = true) {
   const escalones = Math.round((y1 - y0) / contrahuella);
   const alza = (y1 - y0) / escalones;
   const cuantos = escalones - 1;
@@ -306,6 +361,18 @@ function escalinata(eje: 'u' | 'v', sentido: 1 | -1, centro: number, medio: numb
     poner('oculta', [centro - medio - PRETIL, centro - medio], [y0, y + 0.6], i);
     poner('oculta', [centro + medio, centro + medio + PRETIL], [y0, y + 0.6], i);
   }
+  // Lo que sobresale: los machones de arriba, y al pie los de la grande y el final de su pretil.
+  const largo = cuantos * huella;
+  const macizo = (d0: number, d1: number, y: Rango) => {
+    const d: Rango = [Math.min(borde + sentido * d0, borde + sentido * d1), Math.max(borde + sentido * d0, borde + sentido * d1)];
+    for (const lado of [-1, 1]) {
+      const c = centro + lado * (medio + PRETIL / 2);
+      const l: Rango = [c - PRETIL / 2 - 0.05, c + PRETIL / 2 + 0.05];
+      bloque('oculta', eje === 'v' ? l : d, y, eje === 'v' ? d : l, true);
+    }
+  };
+  macizo(-0.42, 0, [y1, y1 + 0.95]);
+  if (machones) macizo(largo, largo + 0.73, [y0, y0 + 0.72]);
   const enV = eje === 'v';
   mitad.escaleras.push({
     eje: enV ? 'z' : 'x',
@@ -313,9 +380,10 @@ function escalinata(eje: 'u' | 'v', sentido: 1 | -1, centro: number, medio: numb
     centro: enV ? X(centro) : Z(centro),
     medio,
     borde: enV ? Z(borde) : X(borde),
-    largo: cuantos * huella,
+    largo,
     y0,
     y1,
+    machones,
   });
 }
 
@@ -339,6 +407,23 @@ function muro(eje: 'u' | 'v', [desde, hasta]: Rango, cara: number, [y0, y1]: Ran
   tramo('muro', [inicio, hasta], [y0, y1]);
 }
 
+// --- Columnas ------------------------------------------------------------------------
+
+const tramo = (a: number, b: number, vanos: number) => Array.from({ length: vanos + 1 }, (_, k) => a + ((b - a) * k) / vanos);
+/** Sitio de las columnas que tienen detrás escaleras o puertas: las dejan siempre entre dos. */
+const COLUMNAS = {
+  galeriaSur: [-2.2, 0.77, 3.73, 6.7, 9.9, 12.58, 15.25, 17.93, 20.6, ...tramo(23.8, ANCHO + 2.2, 12)],
+  porcheSur: [0.2, 3.45, 6.7, 9.9, 13.47, 17.03, 20.6, 23.8, 27.3, 30.8],
+  galeriaNorte: [...tramo(-2.2, 13, 5), 16.2, 18.9, 21.6, 24.3, 27, ...tramo(30.2, ANCHO_NORTE + 2.2, 5)],
+  porcheNorte: [11.2, 13, 16.2, 19.8, 23.4, 27, 30.2, 33.4, 36.6, 39.8],
+  galeriaEste: [-2.2, 0, 2.2, 5.5, 8.34, 11.18, 14.02, 16.86, 19.7],
+  arribaSur: [1.8, 4.1, 6.4, 9.6, 12, 15.1, 18.25, 20.8, 23.9, 27, 30.1, 32.75],
+  cuartoEste: [33.35, 36.45, 39.55, 42.65, 45.7],
+  salaNorte: [11.1, 14.33, 17.57, 20.8, 23.9, 27, 30.1, 33.2, 36.3],
+  salaEste: [18.6, 21.47, 24.33, 27.2],
+  puente: [45.2, 48.4, 51.6, 54.15, 58, 61.2],
+};
+
 // --- La terraza y sus galerías -----------------------------------------------------
 
 function terraza() {
@@ -353,24 +438,26 @@ function terraza() {
   bloque('oculta', [POZO.u0, ANCHO], alto, [POZO.v1, FONDO_ESTE]);
 
   // Porches de los cuartos de abajo, al sur y al norte.
-  for (const [u, v, pared, borde, s] of [
-    [[0, hastaU], [0, sur], sur, 0, -1],
-    [[desdeN, hastaN], [norte, FONDO], norte, FONDO, 1],
-  ] as [Rango, Rango, number, number, 1 | -1][]) {
+  for (const [u, v, pared, borde, s, sitios, puertas] of [
+    [[0, hastaU], [0, sur], sur, 0, -1, COLUMNAS.porcheSur, [1.83, 8.3, 15.25, 22.2, 29.05]],
+    [[desdeN, hastaN], [norte, FONDO], norte, FONDO, 1, COLUMNAS.porcheNorte, [14.6, 21.6, 28.6, 35]],
+  ] as [Rango, Rango, number, number, 1 | -1, number[], number[]][]) {
     bloque('zocalo', u, [0, y], v);
     bloque('techo', u, [TERRAZA - 0.4, TERRAZA - 0.02], v);
     techado.push({ ...planta(u, v), y: TERRAZA });
-    suelo('losas', u, v, y);
-    if (s < 0) fachada([u[0], pared], [u[1], pared], y, TERRAZA - 0.4, true);
-    else fachada([u[1], pared], [u[0], pared], y, TERRAZA - 0.4, true);
+    suelo('ladrillo', u, v, y);
+    // Un candil entre puerta y puerta: ahí debajo no llega el sol.
+    for (let i = 1; i < puertas.length; i++) mitad.candiles.push({ x: X((puertas[i - 1] + puertas[i]) / 2), y: y + 1.75, z: Z(pared), dx: 0, dz: -s });
+    if (s < 0) fachada([u[0], pared], [u[1], pared], y, TERRAZA - 0.4, puertas);
+    else fachada([u[1], pared], [u[0], pared], y, TERRAZA - 0.4, puertas);
     const filo = borde - s * 0.2;
-    hilera([u[0] + 0.2, filo], [u[1] - 0.2, filo], y, TERRAZA - 0.4 - y, 3.8, 0.17);
-    viga([u[0], filo], [u[1], filo], TERRAZA - 0.72, TERRAZA - 0.42);
+    hilera([u[0] + 0.2, filo], [u[1] - 0.2, filo], y, TERRAZA - 0.4 - y, sitios, 0.17);
+    viga([u[0], filo], [u[1], filo], TERRAZA - 0.72, TERRAZA - 0.42, sitios);
     // Frente del porche, con sus dos subidas.
     const subidas = s < 0 ? [8.3, 22.2] : [14.6, 28.6];
     // Cortas, para que quede paso entre ellas y las columnas de la galería. Con peldaños
     // tan estrechos, dos juntos no pueden pasar de ESCALON (colisiones.ts) o la frenan.
-    for (const c of subidas) escalinata('v', s, c, 0.9, borde, 0, y, 0.22, 0.157);
+    for (const c of subidas) escalinata('v', s, c, 0.9, borde, 0, y, 0.22, 0.157, false);
     const m = 0.9 + PRETIL + 0.04;
     const cortes = [u[0] + 0.4, ...subidas.flatMap((c) => [c - m, c + m]), u[1] - 0.4];
     for (let i = 0; i < cortes.length; i += 2) if (cortes[i + 1] - cortes[i] > 0.6) baranda([cortes[i], filo], [cortes[i + 1], filo], y);
@@ -384,16 +471,16 @@ function terraza() {
   const g: Alero = { y: 0, techo: 2.45, columnas: 2.2, vuelo: 2.9, arriba: TERRAZA - 0.3 };
   const e0 = ESCALERA_OESTE.centro - HUECO_ESCALERA;
   const e1 = ESCALERA_OESTE.centro + HUECO_ESCALERA;
-  const lados: [Punto, Punto, [Remate, Remate]][] = [
-    [[0, 0], [ANCHO, 0], ['esquina', 'esquina']],
-    [[ANCHO, 0], [ANCHO, FONDO_ESTE], ['esquina', 'esquina']],
+  const lados: [Punto, Punto, [Remate, Remate], number[]?][] = [
+    [[0, 0], [ANCHO, 0], ['esquina', 'esquina'], COLUMNAS.galeriaSur],
+    [[ANCHO, 0], [ANCHO, FONDO_ESTE], ['esquina', 'esquina'], COLUMNAS.galeriaEste],
     [[ANCHO, FONDO_ESTE], [ANCHO_NORTE, FONDO_ESTE], ['esquina', 'valle']],
     [[ANCHO_NORTE, FONDO_ESTE], [ANCHO_NORTE, FONDO], ['valle', 'esquina']],
-    [[ANCHO_NORTE, FONDO], [0, FONDO], ['esquina', 'esquina']],
+    [[ANCHO_NORTE, FONDO], [0, FONDO], ['esquina', 'esquina'], COLUMNAS.galeriaNorte],
     [[0, FONDO], [0, e1], ['esquina', 'recto']],
     [[0, e0], [0, 0], ['recto', 'esquina']],
   ];
-  for (const [a, b, r] of lados) alero(a, b, r, g);
+  for (const [a, b, r, sitios] of lados) alero(a, b, r, { ...g, sitios, visto: a[1] === b[1] && a[1] !== FONDO_ESTE });
   // Paredes que se ven detrás; bajo los porches ya están las suyas.
   const frente = (a: Punto, b: Punto) => fachada(a, b, 0, g.techo);
   frente([hastaU, 0], [ANCHO, 0]);
@@ -406,8 +493,8 @@ function terraza() {
   frente([0, FONDO], [0, e1]);
   frente([0, e0], [0, 0]);
   // Ladrillo bajo la galería y, fuera, una franja de cantos donde cae el agua.
-  for (const [material, m0, m1] of [['losas', 0, 2.5], ['cantos', 2.5, 3.3]] as ['losas' | 'cantos', number, number][]) {
-    const h = material === 'losas' ? 0.014 : 0.01;
+  for (const [material, m0, m1] of [['ladrillo', 0, 2.5], ['cantos', 2.5, 3.3]] as ['ladrillo' | 'cantos', number, number][]) {
+    const h = material === 'ladrillo' ? 0.014 : 0.01;
     suelo(material, [-m1, ANCHO + m1], [-m1, -m0], h);
     suelo(material, [ANCHO + m0, ANCHO + m1], [-m0, FONDO_ESTE + m1], h);
     suelo(material, [ANCHO_NORTE + m1, ANCHO + m0], [FONDO_ESTE + m0, FONDO_ESTE + m1], h);
@@ -425,10 +512,20 @@ function terraza() {
   suelo('piso', [POZO.u0, ANCHO], [0, POZO.v0], TERRAZA);
   suelo('piso', [POZO.u0, ANCHO], [POZO.v1, FONDO_ESTE], TERRAZA);
   const b = 0.17;
-  baranda([b, b], [ANCHO - b, b], TERRAZA);
-  baranda([ANCHO - b, b + 0.05], [ANCHO - b, PUENTE[0]], TERRAZA);
-  baranda([ANCHO - b, PUENTE[1]], [ANCHO - b, FONDO_ESTE - b], TERRAZA);
-  baranda([ANCHO_NORTE - b, FONDO_ESTE - b], [ANCHO - b, FONDO_ESTE - b], TERRAZA);
+  // Bajo techo, ladrillo: los porches de arriba y la sala abierta. Los trozos no se pisan.
+  for (const [u, v] of [
+    [[1.4, 33.1], [8.3, 10.6]],
+    [[1.4, 3.7], [10.6, 32.2]],
+    [[33.1, 46.1], [5.5, 7.8]],
+    [[43.8, 46.1], [7.8, 13.7]],
+    [[10.6, 41], [23.6, 32.2]],
+    [[32.65, 41], [13.8, 23.6]],
+  ] as [Rango, Rango][]) suelo('ladrillo', u, v, TERRAZA + 0.012);
+  const be = 0.3; // En el eje de las columnas del templete.
+  baranda([b, b], [ANCHO - be, b], TERRAZA);
+  baranda([ANCHO - be, b + 0.05], [ANCHO - be, PUENTE[0]], TERRAZA);
+  baranda([ANCHO - be, PUENTE[1]], [ANCHO - be, FONDO_ESTE - b], TERRAZA);
+  baranda([ANCHO_NORTE - b, FONDO_ESTE - b], [ANCHO - be, FONDO_ESTE - b], TERRAZA);
   baranda([ANCHO_NORTE - b, FONDO_ESTE - b], [ANCHO_NORTE - b, FONDO - b], TERRAZA);
   baranda([b, FONDO - b], [ANCHO_NORTE - b, FONDO - b], TERRAZA);
   baranda([b, e1], [b, FONDO - b], TERRAZA);
@@ -445,7 +542,7 @@ function escaleraDeDentro() {
     const y = ((i + 1) * TERRAZA) / (cuantos + 1);
     bloque('peldano', [u0, u1], [y - TERRAZA / (cuantos + 1), y], [v, v + huella], true);
   }
-  suelo('losas', [u0, ANCHO], [v0, v1 - cuantos * huella], 0.014);
+  suelo('ladrillo', [u0, ANCHO], [v0, v1 - cuantos * huella], 0.014);
   // Muro que la separa de la galería, y viga sobre la entrada.
   bloque('oculta', [u1, ANCHO], [0, TERRAZA], [entrada, v1], true);
   suelo('piso', [u1, ANCHO], [entrada, v1], TERRAZA);
@@ -455,14 +552,15 @@ function escaleraDeDentro() {
   fachada([u1, v1], [u1, entrada], 0, TERRAZA - 0.02);
   fachada([u1, v0], [u0, v0], 0, TERRAZA - 0.02);
   baranda([u0 - 0.1, v0 - 0.1], [u0 - 0.1, v1], TERRAZA);
-  baranda([u0 - 0.1, v0 - 0.1], [ANCHO - 0.25, v0 - 0.1], TERRAZA);
+  baranda([u0 - 0.1, v0 - 0.1], [ANCHO - 0.35, v0 - 0.1], TERRAZA);
   // Templete que la cubre.
   const v: Rango = [1.9, 12.9];
-  for (const u of [u0 - 0.35, ANCHO - 0.4]) {
-    hilera([u, 2.5], [u, 12.4], TERRAZA, 2.45, 3.3, 0.13);
-    viga([u, 2.1], [u, 12.7], TERRAZA + 2.15, TERRAZA + 2.43);
+  for (const u of [u0 - 0.35, ANCHO - 0.3]) {
+    const sitios = hilera([u, 2.5], [u, 12.4], TERRAZA, 2.45, 3.3, 0.13);
+    viga([u, 2.1], [u, 12.7], TERRAZA + 2.15, TERRAZA + 2.43, sitios);
   }
-  cubierta([u0 - 1.1, ANCHO + 0.5], v, TERRAZA + 2.45, 1.35, planta([u0 - 0.35, ANCHO - 0.4], [2.5, 12.4]), 0.15);
+  cubierta([u0 - 1.1, ANCHO + 0.5], v, TERRAZA + 2.45, 1.35, planta([u0 - 0.35, ANCHO - 0.3], [2.5, 12.4]), 0.15);
+  mitad.candiles.push({ x: X(u0), y: 1.8, z: Z(3.85), dx: 1, dz: 0 }, { x: X(u0), y: 3.9, z: Z(8.4), dx: 1, dz: 0 });
 }
 
 /** Paso cubierto que sale de la sala abierta y cruza a la otra mitad. */
@@ -471,11 +569,13 @@ function puente() {
   const medio = (v0 + v1) / 2;
   const desde = 41.2;
   bloque('techo', [ANCHO, EJE], [TERRAZA - 0.35, TERRAZA - 0.01], [v0, v1]);
-  suelo('suelo', [ANCHO, EJE], [v0, v1], TERRAZA);
+  suelo('ladrillo', [41, EJE], [v0, v1], TERRAZA + 0.012);
   for (const v of [v0 + 0.15, v1 - 0.15]) {
-    hilera([42, v], [61.2, v], TERRAZA, 2.45, 3.2);
-    viga([desde, v], [EJE, v], TERRAZA + 2.15, TERRAZA + 2.43, 3.2);
-    viga([ANCHO, v], [EJE, v], TERRAZA - 0.75, TERRAZA - 0.36, 1.7);
+    // La primera del sur caería dentro del cuarto del este.
+    const sitios = v > 15 ? [42, ...COLUMNAS.puente] : COLUMNAS.puente;
+    hilera([42, v], [61.2, v], TERRAZA, 2.45, sitios);
+    viga([desde, v], [EJE, v], TERRAZA + 2.15, TERRAZA + 2.43, sitios);
+    viga([ANCHO, v], [EJE, v], TERRAZA - 0.75, TERRAZA - 0.36, [58, 59.6, 61.2]);
     baranda([ANCHO, v], [EJE, v], TERRAZA);
   }
   const vuelo = 2.1;
@@ -524,18 +624,108 @@ function salon() {
   bloque('asiento', [CENTRO_U - 0.8, CENTRO_U + 0.8], [TERRAZA + 0.3, TERRAZA + 0.72], [fondo - 1.6, fondo - 0.8]);
   for (const d of [-1.95, 1.95]) bronce('lampara', CENTRO_U + d, fondo - 2.4, TERRAZA);
 
-  // Piso alto, cerrado por ahora, con balcón al sur.
   bloque('techo', [u0, u1], [alto[1], PISO_ALTO], [v0, v1]);
-  bloque('techo', [u0 - 0.3, u1 + 0.3], [alto[1], PISO_ALTO], [v0 - 1.2, v0]);
-  baranda([u0 - 0.2, v0 - 1.1], [u1 + 0.2, v0 - 1.1], PISO_ALTO);
-  const techo = 12.9;
-  bloque('oculta', [u0, u1], [PISO_ALTO, techo], [v0, v1]);
-  fachada([u0, v0], [u1, v0], PISO_ALTO, techo, true);
-  fachada([u1, v0], [u1, v1], PISO_ALTO, techo);
-  fachada([u1, v1], [u0, v1], PISO_ALTO, techo);
-  fachada([u0, v1], [u0, v0], PISO_ALTO, techo);
-  cubierta([u0 - 2.1, u1 + 2.1], [v0 - 2.4, v1 + 2.4], techo, 3.7, planta([u0, u1], [v0, v1]));
+  pisoAlto();
 }
+
+/** Salón de arriba: abierto hasta el tejado, con balcón al sur y entrada desde la rampa. */
+function pisoAlto() {
+  const { u0, u1, v0, v1 } = SALON_FUERA;
+  const m = GROSOR / 2;
+  const alto: Rango = [PISO_ALTO, TECHO_ALTO];
+  const puerta = 2.6;
+  const huecos = [-3.1, 3.1].map((d) => ({ centro: CENTRO_U + d, ancho: 2.3 }));
+  const dentroU: Rango = [u0 + GROSOR, u1 - GROSOR];
+  const dentroV: Rango = [v0 + GROSOR, v1 - GROSOR];
+  muro('u', [u0, u1], v0 + m, alto, huecos, puerta);
+  muro('u', [u0, u1], v1 - m, alto, [], puerta);
+  muro('v', dentroV, u1 - m, alto, [], puerta);
+  muro('v', dentroV, u0 + m, alto, [RAMPA.puerta], puerta);
+  for (const { centro, ancho } of huecos) {
+    sol.push({ eje: 'x', centro: X(centro), ancho, cara: Z(v0 + m), y: PISO_ALTO, alto: puerta, alero: { hasta: Z(v0 - 2.4), y: TECHO_ALTO } });
+  }
+  suelo('madera', [u0 + 0.05, u1 - 0.05], [v0 + 0.05, v1 - 0.05], PISO_ALTO + 0.01);
+
+  // Balcón.
+  bloque('techo', [u0 - 0.3, u1 + 0.3], [PISO_ALTO - 0.3, PISO_ALTO], [v0 - 1.4, v0]);
+  baranda([u0 - 0.2, v0 - 1.3], [u1 + 0.2, v0 - 1.3], PISO_ALTO);
+  for (const u of [u0 - 0.2, u1 + 0.2]) baranda([u, v0 - 1.25], [u, v0], PISO_ALTO);
+
+  const centroV = (v0 + v1) / 2;
+  columna(CENTRO_U, centroV, PISO_ALTO, TECHO_ALTO - PISO_ALTO, 0.27);
+  viga([dentroU[0], centroV], [dentroU[1], centroV], TECHO_ALTO - 0.34, TECHO_ALTO - 0.01, 2.2);
+  viga([CENTRO_U, dentroV[0]], [CENTRO_U, dentroV[1]], TECHO_ALTO - 0.34, TECHO_ALTO - 0.01, 2.2);
+  for (const d of [-1.95, 1.95]) bronce('lampara', CENTRO_U + d, dentroV[1] - 2.4, PISO_ALTO);
+  cubierta([u0 - 2.1, u1 + 2.1], [v0 - 2.4, v1 + 2.4], TECHO_ALTO, 3.7, planta([u0, u1], [v0, v1]), 0.3, [dentroU, dentroV]);
+  // El tejado, a escalones, para que la cámara no lo atraviese.
+  const base = TECHO_ALTO + 0.3;
+  const pasos = 4;
+  for (let k = 0; k < pasos; k++) {
+    const y: Rango = [base + k * 0.6, base + (k + 1) * 0.6];
+    const [a, b] = [0.95 * (k + 1), 1.05 * (k + 1)];
+    bloque('oculta', dentroU, y, [dentroV[0], dentroV[0] + a]);
+    bloque('oculta', dentroU, y, [dentroV[1] - a, dentroV[1]]);
+    bloque('oculta', [dentroU[0], dentroU[0] + b], y, dentroV);
+    bloque('oculta', [dentroU[1] - b, dentroU[1]], y, dentroV);
+  }
+  bloque('oculta', dentroU, [base + pasos * 0.6, base + pasos * 0.6 + 1], dentroV);
+}
+
+/** Rampa de 17° entre los cuartos y el salón: sube a 8,2 m y entra arriba por unos escalones. */
+const RAMPA = { u0: 15.1, v1: 21.4, y1: 8.2, puerta: { centro: 22.2, ancho: 1.4 } };
+
+function rampa(techoBajo: number) {
+  const { u0, v1, y1 } = RAMPA;
+  const u1 = SALON_FUERA.u0;
+  const v0 = SALON_FUERA.v0;
+  const fondo = SALON_FUERA.v1 - GROSOR;
+  muro('u', [u0, u1], v0 + GROSOR / 2, [TERRAZA, techoBajo], [{ centro: (u0 + u1) / 2, ancho: 2.3 }], 2.6);
+  const tramos = 54;
+  const largo = (v1 - v0) / tramos;
+  for (let i = 0; i < tramos; i++) {
+    bloque('oculta', [u0, u1], [TERRAZA, TERRAZA + ((y1 - TERRAZA) * (i + 0.5)) / tramos], [v0 + i * largo, v0 + (i + 1) * largo]);
+  }
+  bloque('oculta', [u0, u1], [TERRAZA, y1], [v1, fondo]);
+  const [huella, cuantos] = [0.28, 4];
+  const alza = (PISO_ALTO - y1) / (cuantos + 1);
+  const pieEscalon = RAMPA.puerta.centro - RAMPA.puerta.ancho / 2;
+  for (let i = 0; i < cuantos; i++) {
+    const u = u1 - (cuantos - i) * huella;
+    bloque('oculta', [u, u + huella], [y1, y1 + (i + 1) * alza], [pieEscalon, fondo]);
+  }
+  // Pared del oeste, techo inclinado y pared del fondo.
+  const techo: Rango = [techoBajo, techoBajo + 3.3];
+  const desde = v0 + GROSOR;
+  const trozos = 8;
+  for (let i = 0; i < trozos; i++) {
+    const v: Rango = [desde + ((fondo - desde) * i) / trozos, desde + ((fondo - desde) * (i + 1)) / trozos];
+    const y = techo[0] + ((techo[1] - techo[0]) * i) / trozos;
+    bloque('oculta', [CORTE, u0], [TERRAZA, y + 0.3], v);
+    bloque('oculta', [u0, u1], [y, y + 0.3], v);
+  }
+  bloque('oculta', [CORTE, u1], [TERRAZA, techo[1] + 0.3], [fondo, SALON_FUERA.v1]);
+  // Es un pasillo entre cuartos: se cuenta más ancho para que su penumbra no dependa de lo cerca que esté la pared.
+  techado.push({ ...planta([CORTE - 4, u1 + 4], [v0, SALON_FUERA.v1 + 4]), y: techo[1] });
+  for (const v of [14.4, 18.6, 22.2]) {
+    const sube = Math.min(1, (v - v0) / (v1 - v0));
+    mitad.candiles.push({ x: X(u0), y: TERRAZA + (y1 - TERRAZA) * sube + 1.75, z: Z(v), dx: 1, dz: 0 });
+  }
+  mitad.rampas.push({
+    x0: X(u0),
+    x1: X(u1),
+    entrada: Z(desde),
+    pie: Z(v0),
+    alto: Z(v1),
+    fondo: Z(fondo),
+    y0: TERRAZA,
+    y1,
+    techo,
+    escalones: { z1: Z(pieEscalon), huella, alza, cuantos },
+  });
+}
+
+/** Donde acaba el tejado de los cuartos y empieza el de la rampa. */
+const CORTE = 14.6;
 
 /** Cuartos del oeste, el macizo con la rampa que sube al piso alto, y el porche que lo une todo. */
 function alaOeste() {
@@ -543,26 +733,25 @@ function alaOeste() {
   const v0 = SALON_FUERA.v0;
   const techo = TERRAZA + 3.3;
   bloque('oculta', [u0, u1], [TERRAZA, techo], [v0, v1]);
-  bloque('oculta', [u1, SALON_FUERA.u0], [TERRAZA, techo], [v0, SALON_FUERA.v1]);
-  fachada([u0, v0], [SALON_FUERA.u0, v0], TERRAZA, techo, true);
-  fachada([u0, v1], [u0, v0], TERRAZA, techo, true);
+  bloque('oculta', [u1, RAMPA.u0], [TERRAZA, techo], [v0, SALON_FUERA.v1]);
+  fachada([u0, v0], [RAMPA.u0, v0], TERRAZA, techo, [8, 13.55]);
+  fachada([u0, v1], [u0, v0], TERRAZA, techo, [13, 18.7, 24.4, 30.1]);
   fachada([u1, v1], [u0, v1], TERRAZA, techo);
-  fachada([u1, SALON_FUERA.v1], [u1, v1], TERRAZA, techo, true);
+  fachada([u1, SALON_FUERA.v1], [u1, v1], TERRAZA, techo, [29.3]);
   fachada([SALON_FUERA.u0, SALON_FUERA.v1], [u1, SALON_FUERA.v1], TERRAZA, techo);
   alero([u0, v1], [u0, v0], ['recto', 'esquina'], ARRIBA);
-  alero([u0, v0], [CUARTO_ESTE.u0 - 0.1, v0], ['esquina', 'recto'], ARRIBA);
-  const corte = 14.6;
+  alero([u0, v0], [CUARTO_ESTE.u0 - 0.1, v0], ['esquina', 'recto'], { ...ARRIBA, sitios: COLUMNAS.arribaSur });
+  const corte = CORTE;
   cubierta([u0 - 0.8, corte + 0.2], [v0 - 0.8, v1 + 0.8], techo, 2.6, planta([u0, corte], [v0, v1]));
   // El tejado de la rampa sube con ella, de sur a norte.
   const lado = SALON_FUERA.u0;
-  fachada([lado, SALON_FUERA.v1], [corte, SALON_FUERA.v1], techo, techo + 3.9);
-  bloque('oculta', [corte, lado], [techo, techo + 1.5], [v0, SALON_FUERA.v1]);
-  bloque('oculta', [corte, lado], [techo + 1.5, 12], [v0 + 6, SALON_FUERA.v1]);
+  fachada([lado, SALON_FUERA.v1], [corte - 0.2, SALON_FUERA.v1], techo, techo + 4.3);
+  rampa(techo);
   mitad.faldones.push({
     borde: [[X(corte - 0.2), Z(v0 - 0.8)], [X(lado), Z(v0 - 0.8)]],
-    cima: [[X(corte - 0.2), Z(SALON_FUERA.v1 + 0.5)], [X(lado), Z(SALON_FUERA.v1 + 0.5)]],
+    cima: [[X(corte - 0.2), Z(SALON_FUERA.v1 + 0.15)], [X(lado), Z(SALON_FUERA.v1 + 0.15)]],
     dentro: [0, -1],
-    remates: ['recto', 'recto'],
+    remates: ['recto', 'pared'],
     y: techo + 0.1,
     alto: 4.2,
   });
@@ -573,11 +762,11 @@ function cuartoEste() {
   const { u0, u1, v0, v1 } = CUARTO_ESTE;
   const techo = TERRAZA + 3.3;
   bloque('oculta', [u0, u1], [TERRAZA, techo], [v0, v1]);
-  fachada([u0, v0], [u1, v0], TERRAZA, techo, true);
+  fachada([u0, v0], [u1, v0], TERRAZA, techo, [34.9, 38, 41.1]);
   fachada([u1, v0], [u1, v1], TERRAZA, techo);
   fachada([u1, v1], [u0, v1], TERRAZA, techo);
   fachada([u0, SALON_FUERA.v0], [u0, v0], TERRAZA, techo);
-  alero([u0, v0], [u1, v0], ['recto', 'esquina'], ARRIBA);
+  alero([u0, v0], [u1, v0], ['recto', 'esquina'], { ...ARRIBA, sitios: COLUMNAS.cuartoEste });
   alero([u1, v0], [u1, 12.9], ['esquina', 'recto'], ARRIBA);
   cubierta([u0 - 0.1, u1 + 0.8], [v0 - 0.8, v1 + 0.5], techo, 2.2, planta([u0, u1], [v0, v1]));
 }
@@ -587,19 +776,34 @@ function salaAbierta() {
   const alto = 3;
   const techo = TERRAZA + alto;
   const [oeste, este, norte] = [11.1, 40.2, 31.4];
-  hilera([oeste, norte], [este, norte], TERRAZA, alto, 2.9, 0.18);
-  hilera([este, norte], [este, 17], TERRAZA, alto, 2.9, 0.18);
-  hilera([oeste, 27.2], [36.3, 27.2], TERRAZA, alto, 2.9, 0.18);
-  hilera([36.3, 27.2], [36.3, 17], TERRAZA, alto, 2.6, 0.18);
+  const { salaNorte, salaEste } = COLUMNAS;
+  hilera([oeste, norte], [este, norte], TERRAZA, alto, [...salaNorte, este], 0.18);
+  hilera([este, norte], [este, 17], TERRAZA, alto, salaEste, 0.18);
+  hilera([oeste, 27.2], [36.3, 27.2], TERRAZA, alto, salaNorte, 0.18);
+  hilera([36.3, 27.2], [36.3, 17], TERRAZA, alto, salaEste, 0.18);
   const [y0, y1] = [techo - 0.32, techo - 0.01];
-  viga([CUARTOS.u1, norte], [41, norte], y0, y1, 2.9);
-  viga([este, 32], [este, 14.6], y0, y1, 2.9);
-  viga([CUARTOS.u1, 27.2], [este, 27.2], y0, y1, 2.9);
-  viga([36.3, norte], [36.3, 14.6], y0, y1, 2.9);
-  const apoyoNorte = planta([CUARTOS.u1, este], [SALON_FUERA.v1, norte]);
-  const apoyoEste = planta([SALON_FUERA.u1, este], [14.5, norte]);
-  cubierta([CUARTOS.u1 + 0.9, 41.4], [SALON_FUERA.v1 + 0.02, 32.6], techo, 2, apoyoNorte);
-  cubierta([SALON_FUERA.u1 + 0.02, 41.38], [14.4, 32.58], techo + 0.005, 1.95, apoyoEste);
+  viga([CUARTOS.u1, norte], [41, norte], y0, y1, [...salaNorte, este]);
+  viga([este, 32], [este, CUARTO_ESTE.v1], y0, y1, [...salaEste, norte]);
+  viga([CUARTOS.u1, 27.2], [este, 27.2], y0, y1, [...salaNorte, este]);
+  viga([36.3, norte], [36.3, CUARTO_ESTE.v1], y0, y1, [...salaEste, norte]);
+  // Un solo tejado en L: las dos alas se juntan en una lima al noreste y en un valle junto al salón.
+  const [o, e, s, n] = [CORTE + 0.1, 41.4, 14.4, 32.6];
+  const [ue, vs] = [SALON_FUERA.u1 + 0.02, SALON_FUERA.v1 + 0.02];
+  const [cu, cv] = [(ue + e) / 2, (vs + n) / 2];
+  const losa = 0.15;
+  bloque('techo', [CUARTOS.u1 + 0.9, e], [techo, techo + losa], [vs, n]);
+  bloque('techo', [ue, e - 0.02], [techo + 0.005, techo + losa - 0.005], [s, vs + 0.02]);
+  techado.push({ ...planta([CUARTOS.u1 + 0.9, e], [vs, n]), y: techo + losa }, { ...planta([ue, e], [s, n]), y: techo + losa });
+  const cs = s + (e - cu);
+  const agua = (borde: [Punto, Punto], cima: [Punto, Punto], dentro: Punto, remates: [Remate, Remate]) => {
+    const juego = ([u, v]: Punto): Punto => [X(u), Z(v)];
+    mitad.faldones.push({ borde: [juego(borde[0]), juego(borde[1])], cima: [juego(cima[0]), juego(cima[1])], dentro, remates, y: techo + losa, alto: 2.1 });
+  };
+  agua([[o, vs], [ue, vs]], [[o, cv], [cu, cv]], [0, -1], ['recto', 'valle']);
+  agua([[ue, vs], [ue, s]], [[cu, cv], [cu, cs]], [1, 0], ['valle', 'esquina']);
+  agua([[ue, s], [e, s]], [[cu, cs], [cu, cs]], [0, -1], ['esquina', 'esquina']);
+  agua([[e, s], [e, n]], [[cu, cs], [cu, cv]], [-1, 0], ['esquina', 'esquina']);
+  agua([[e, n], [o, n]], [[cu, cv], [o, cv]], [0, 1], ['esquina', 'recto']);
 }
 
 // --- El recinto ---------------------------------------------------------------------------
@@ -634,5 +838,14 @@ const espejo = <T extends { x0: number; x1: number }>(p: T): T => ({ ...p, x0: -
 export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo)];
 export const cubiertas = [...techado, ...techado.map(espejo)];
 export const puertas: Puerta[] = [...sol, ...sol.map((p) => ({ ...p, centro: -p.centro }))];
+/** Las rampas, con los candiles de su pared. */
+export const rampas = mitad.rampas.flatMap((r) => {
+  const candiles = mitad.candiles.filter((c) => c.x === r.x0).map((c) => ({ x: c.x + 0.6, y: c.y + 0.1, z: c.z }));
+  const una = { x0: r.x0, x1: r.x1, z0: r.fondo, z1: r.entrada };
+  return [
+    { ...una, candiles },
+    { ...espejo(una), candiles: candiles.map((c) => ({ ...c, x: -c.x })) },
+  ];
+});
 /** Punto más alto del palacio. */
 export const ALTURA = Math.max(...mitad.tejados.map((t) => t.y + t.alto)) + 1;
