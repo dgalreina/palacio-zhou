@@ -28,6 +28,12 @@ export type Forma =
   | 'estrado'
   | 'asiento'
   | 'biombo'
+  | 'dosel'
+  | 'estera'
+  | 'mesa'
+  | 'hu'
+  | 'campanas'
+  | 'citara'
   | 'recinto'
   | 'porton'
   | 'zocalo'
@@ -82,6 +88,16 @@ export interface Faldon {
   alto: number;
   /** Se ve por debajo, desde los porches: lleva sus pares. */
   visto?: boolean;
+}
+
+/** Dos paños de seda recogidos a los lados de una puerta; `cara` es la de la pared y `fuera`, hacia dónde mira. */
+export interface Cortina {
+  centro: number;
+  ancho: number;
+  cara: number;
+  fuera: 1 | -1;
+  y: number;
+  alto: number;
 }
 
 /** Pared encalada con postes; `fuera` es hacia dónde mira a través de su eje. */
@@ -162,6 +178,8 @@ export interface Puesto {
 /** Lo que mide la mitad oeste; blender/palacio.py la construye y el juego le añade su reflejo. */
 export const mitad = {
   piezas: [] as Pieza[],
+  cortinas: [] as Cortina[],
+  doseles: [] as Pieza[],
   tejados: [] as Tejado[],
   faldones: [] as Faldon[],
   fachadas: [] as Fachada[],
@@ -388,8 +406,8 @@ function escalinata(eje: 'u' | 'v', sentido: 1 | -1, centro: number, medio: numb
 }
 
 /** Objeto de bronce de planta redonda: caldero ritual o lámpara de pie. */
-function bronce(forma: 'ding' | 'lampara', u: number, v: number, y: number) {
-  const [r, alto] = forma === 'ding' ? [0.45, 1] : [0.16, 1.4];
+function bronce(forma: 'ding' | 'lampara' | 'hu', u: number, v: number, y: number) {
+  const [r, alto] = forma === 'ding' ? [0.45, 1] : forma === 'hu' ? [0.26, 0.8] : [0.16, 1.4];
   bloque(forma, [u - r, u + r], [y, y + alto], [v - r, v + r], true);
 }
 
@@ -626,9 +644,57 @@ function salon() {
 
   bloque('techo', [u0, u1], [alto[1], PISO_ALTO], [v0, v1]);
   pisoAlto();
+  muebles();
 }
 
 /** Salón de arriba: abierto hasta el tejado, con balcón al sur y entrada desde la rampa. */
+/** Mesa baja con su estera detrás; quien se sienta en el suelo mira hacia `lado`. */
+function puesto(u: number, v: number, y: number, lado: 1 | -1) {
+  bloque('estera', [u - 0.5, u + 0.5], [y, y + 0.03], [v - 0.7, v + 0.7], true);
+  const m = u + lado * 0.86;
+  bloque('mesa', [m - 0.23, m + 0.23], [y, y + 0.32], [v - 0.52, v + 0.52], true);
+  estorbo(m, v, 0.23, 0.52, y);
+}
+
+/** Lo bajo se podría pisar como un escalón: esto lo impide. */
+function estorbo(u: number, v: number, a: number, b: number, y: number) {
+  mitad.piezas.push({ forma: 'oculta', x0: X(u - a), x1: X(u + a), y0: y, y1: y + 0.7, z0: Z(v + b), z1: Z(v - b), dejaVer: true });
+}
+
+/** Entonces se vivía a ras de suelo: esteras y mesas bajas, sin sillas. */
+function muebles() {
+  const { u0, u1, v0, v1 } = SALON_FUERA;
+  const [oeste, este, sur, norte] = [u0 + GROSOR, u1 - GROSOR, v0 + GROSOR, v1 - GROSOR];
+  for (const v of [13, 15.2, 17.4, 19.6]) puesto(oeste + 1.15, v, TERRAZA, 1);
+  // Entre las del este queda libre la puerta.
+  for (const v of [12.8, 14.7, 19.3, 21.2]) puesto(este - 1.15, v, TERRAZA, -1);
+  for (const v of [14.1, 18.5]) bronce('lampara', oeste + 0.4, v, TERRAZA);
+  for (const v of [13.75, 20.25]) bronce('lampara', este - 0.4, v, TERRAZA);
+  for (const u of [oeste + 0.55, este - 0.55]) bronce('hu', u, norte - 0.55, TERRAZA);
+  // Dosel sobre el estrado, con un poste en cada esquina.
+  const [a, b, c, d] = [CENTRO_U - 1.62, CENTRO_U + 1.62, norte - 2.62, norte - 0.22];
+  bloque('dosel', [a, b], [TERRAZA + 0.3, TERRAZA + 3], [c, d], true);
+  // El dosel solo es tela y postes: que no frene, salvo en los postes.
+  const dosel = mitad.piezas.pop()!;
+  mitad.doseles.push(dosel);
+  for (const u of [a, b]) estorbo(u, c, 0.06, 0.06, TERRAZA + 0.3);
+  for (const s of [-3.1, 3.1]) {
+    mitad.cortinas.push({ centro: X(CENTRO_U + s), ancho: 2.3, cara: Z(sur), fuera: -1, y: TERRAZA, alto: 2.6 });
+    mitad.cortinas.push({ centro: X(CENTRO_U + s), ancho: 2.3, cara: Z(norte), fuera: 1, y: TERRAZA, alto: 2.6 });
+    mitad.cortinas.push({ centro: X(CENTRO_U + s), ancho: 2.3, cara: Z(sur), fuera: -1, y: PISO_ALTO, alto: 2.6 });
+  }
+  // Arriba, la música: campanas de bronce al fondo y una cítara a un lado.
+  bloque('campanas', [CENTRO_U - 1.9, CENTRO_U + 1.9], [PISO_ALTO, PISO_ALTO + 2], [norte - 1.05, norte - 0.55], true);
+  bloque('estera', [28.6, 30.6], [PISO_ALTO, PISO_ALTO + 0.03], [18.1, 19.1], true);
+  bloque('citara', [28.75, 30.45], [PISO_ALTO, PISO_ALTO + 0.36], [17.5, 17.92], true);
+  estorbo(29.6, 17.71, 0.85, 0.21, PISO_ALTO);
+  for (const v of [13, 15.2]) puesto(este - 1.15, v, PISO_ALTO, -1);
+  for (const v of [14.1, 18.5]) {
+    bronce('lampara', oeste + 0.4, v, PISO_ALTO);
+    bronce('lampara', este - 0.4, v, PISO_ALTO);
+  }
+}
+
 function pisoAlto() {
   const { u0, u1, v0, v1 } = SALON_FUERA;
   const m = GROSOR / 2;

@@ -17,6 +17,7 @@ export const CAPA_SOL = 1;
 /** Cuánta luz del cielo llega a lo que no está en el mapa de luz. */
 const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.55, armadura: 0.3 };
 
+const LACADOS = new Set(['laca', 'negro', 'friso', 'seda']);
 const TEJAS = new Set(['canal', 'cobija', 'disco']);
 /** Lo que ocupa mucho y es liso cambia de tono de un sitio a otro, para que no se note que el dibujo se repite. */
 const VARIAN: Record<string, number> = { piso: 0.3, ladrillo: 0.2, cinabrio: 0.22, revoque: 0.16, tapial: 0.24 };
@@ -50,7 +51,7 @@ async function levantarPalacio(escena: THREE.Scene) {
   luz.flipY = false;
   luz.colorSpace = THREE.SRGBColorSpace;
   luz.channel = 1;
-  vestirPalacio(palacio.scene, luz, cielo);
+  vestirPalacio(palacio.scene, luz, cielo, templar(cielo));
   // La mitad del este es la del oeste en un espejo.
   const reflejo = palacio.scene.clone();
   reflejo.scale.x = -1;
@@ -118,7 +119,27 @@ function variar(original: THREE.MeshStandardMaterial, fuerza: number) {
   return material as unknown as THREE.MeshStandardMaterial;
 }
 
-function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE.Texture) {
+/** El mismo cielo sin su azul: lo que refleja la laca bajo techo, donde solo hay madera y llamas. */
+function templar(cielo: THREE.Texture) {
+  const lienzo = document.createElement('canvas');
+  [lienzo.width, lienzo.height] = [256, 128];
+  const dibujo = lienzo.getContext('2d')!;
+  dibujo.drawImage(cielo.image as CanvasImageSource, 0, 0, 256, 128);
+  const datos = dibujo.getImageData(0, 0, 256, 128);
+  const { data } = datos;
+  for (let i = 0; i < data.length; i += 4) {
+    const gris = 0.3 * data[i] + 0.6 * data[i + 1] + 0.1 * data[i + 2];
+    data.set([gris, gris * 0.8, gris * 0.6], i);
+  }
+  dibujo.putImageData(datos, 0, 0);
+  const textura = new THREE.CanvasTexture(lienzo);
+  textura.mapping = THREE.EquirectangularReflectionMapping;
+  textura.colorSpace = THREE.SRGBColorSpace;
+  textura.flipY = cielo.flipY;
+  return textura;
+}
+
+function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE.Texture, templado: THREE.Texture) {
   // Un mismo material puede estar al sol y bajo techo: cada grupo usa su copia.
   const copias = new Map<string, THREE.MeshStandardMaterial>();
   palacio.traverse((objeto) => {
@@ -137,7 +158,8 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE
         // Blender guarda luz reflejada (E/π) y Three.js espera la recibida (E).
         material.lightMapIntensity = MAPA_ESCALA * Math.PI;
       } else {
-        material.envMap = cielo;
+        const lacado = grupo === 'alero' && LACADOS.has(original.name);
+        material.envMap = lacado ? templado : cielo;
         material.envMapIntensity = CIELO_FUERZA * claridad;
         // Ahí no llega el azul del cielo, solo rebotes de la madera y las llamas.
         if (TEJAS.has(original.name)) material.color.multiply(BARRO);

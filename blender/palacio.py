@@ -30,6 +30,7 @@ CIELO_FUERZA = 1.5
 MAPA_ESCALA = 1.6  # valor de luz que corresponde al blanco del mapa
 
 SOL_COLOR = (1.0, 0.74, 0.46)
+JUNTO_A_PARED = 0.4
 CANDIL = 0.5  # fuerza de los candiles de pared respecto a las lámparas de pie
 
 # Metros que cubre cada repetición de la textura.
@@ -38,7 +39,7 @@ TEXTURAS = {
     "losas": (2.2, 0.85), "ladrillo": (1.6, 0.72), "piedra": (1.0, 0.8), "peldano": (1.3, 0.7), "cantos": (1.1, 0.75),
     "piso": (2.6, 0.85), "cinabrio": (2.6, 0.42), "herraje": (0.42, 0.4), "friso": (1.0, 0.4),
     # Estas llevan sus UV a medida.
-    "placa": (1.0, 0.4), "canal": (1.0, 0.85), "cobija": (1.0, 0.8), "disco": (1.0, 0.8),
+    "estera": (0.6, 0.9), "mural": (1.0, 0.9), "seda": (0.5, 0.55), "placa": (1.0, 0.4), "canal": (1.0, 0.85), "cobija": (1.0, 0.8), "disco": (1.0, 0.8),
 }
 
 
@@ -89,8 +90,8 @@ class Obra:
                 desfase = (x0 * 0.37 + z0 * 0.61) % 1 if material in ("madera", "laca") else 0
                 self.cara(mat, esquinas, [(p[u] / paso + desfase, p[v] / paso) for p in esquinas])
 
-    def torno(self, material, centro, perfil, lados=20, desde=0.0):
-        """Superficie de revolución; `perfil` es una lista de (radio, altura)."""
+    def torno(self, material, centro, perfil, lados=20, desde=0.0, chafa=1.0):
+        """Superficie de revolución; `perfil` es una lista de (radio, altura). `chafa` la aplasta de delante atrás."""
         cx, cy, cz = centro
         paso = TEXTURAS.get(material, (1, 1))[0]
         largo = [0.0]
@@ -101,7 +102,7 @@ class Obra:
             for k in range(lados):
                 a, b = (2 * math.pi * (k + d) / lados + desde for d in (0, 1))
                 (r0, h0), (r1, h1) = perfil[i], perfil[i + 1]
-                pts = [(cx + r * math.cos(g), cy + h, cz + r * math.sin(g))
+                pts = [(cx + r * math.cos(g), cy + h, cz + r * math.sin(g) * chafa)
                        for r, h, g in ((r0, h0, b), (r0, h0, a), (r1, h1, a), (r1, h1, b))]
                 u = lambda g: g * radio / paso
                 uv = [(u(b), largo[i] / paso), (u(a), largo[i] / paso), (u(a), largo[i + 1] / paso), (u(b), largo[i + 1] / paso)]
@@ -157,7 +158,7 @@ def crear_materiales():
         mats[nombre] = mat
     for nombre, color, rugosidad, metal in (
         ("bronce", (0.20, 0.17, 0.10), 0.48, 0.75), ("negro", (0.02, 0.014, 0.012), 0.4, 0),
-        ("oro", (0.42, 0.24, 0.07), 0.45, 0.3), ("estera", (0.38, 0.28, 0.14), 0.95, 0),
+        ("oro", (0.42, 0.24, 0.07), 0.45, 0.3),
         ("llama", (1.0, 0.55, 0.15), 1, 0),
     ):
         mat = bpy.data.materials.new(nombre)
@@ -294,7 +295,22 @@ def celosia(alero, p, suelo):
         barra("madera", (c - 0.07, c + 0.07), (suelo, y0), 0.28)
 
 
-def muro(base, alero, p):
+def mural(obra, eje, centro, cara, fuera, y, ancho, escena, volver):
+    """Una escena pintada en la pared. `fuera`: hacia dónde mira la cara; `volver`: el cortejo va a la izquierda."""
+    alto = ancho / 1.5
+    # La derecha de quien la mira de frente.
+    derecha = fuera if eje == "x" else -fuera
+    a, b = centro - derecha * ancho / 2, centro + derecha * ancho / 2
+    pts = [(a, y), (b, y), (b, y + alto), (a, y + alto)]
+    u, v = (escena % 2) / 2, 0.5 - (escena // 2) / 2
+    uvs = [(u + p * 0.5, v + q * 0.5) for p, q in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    if volver:
+        uvs = [uvs[1], uvs[0], uvs[3], uvs[2]]
+    g = cara + fuera * 0.006
+    obra.cara("mural", [(s, h, g) if eje == "x" else (g, h, s) for s, h in pts], uvs)
+
+
+def muro(base, alero, p, salon):
     x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
     if max(x[1] - x[0], z[1] - z[0]) < 0.6:
         # Lo que queda entre una puerta y la esquina es solo un poste.
@@ -326,6 +342,29 @@ def muro(base, alero, p):
     caja_eje(alero, "madera", eje, (a, b), friso, grueso)
     cinta(alero, eje, (a, b), friso, grueso[0] - 0.004, -1)
     cinta(alero, eje, (a, b), friso, grueso[1] + 0.004, 1)
+    # Los murales, solo en el salón de abajo y por dentro: el cortejo va hacia el estrado, al norte.
+    if abs(y[0] - salon["y0"]) > 0.01:
+        return
+    for cara, fuera in zip(z if en_x else x, (-1, 1)):
+        lado, frente = ("z", "x") if en_x else ("x", "z")
+        if abs(cara - salon[lado + ("0" if fuera > 0 else "1")]) > 0.02 or a > salon[frente + "1"] or b < salon[frente + "0"]:
+            continue
+        al_norte = en_x and fuera > 0
+        medio = (salon["x0"] + salon["x1"]) / 2
+        if al_norte and a < medio < b:
+            continue  # Ahí está el biombo.
+        for k in range(n):
+            q0, q1 = (min(max(a + (b - a) * j / n, a + 0.1), b - 0.1) for j in (k, k + 1))
+            c = (max(q0, salon[frente + "0"]) + min(q1, salon[frente + "1"])) / 2
+            libre = min(q1, salon[frente + "1"]) - max(q0, salon[frente + "0"])
+            hueco = (banda[1], friso[0])
+            ancho = min(libre, (hueco[1] - hueco[0]) * 1.5)
+            volver = c > medio + 0.5 if en_x else fuera < 0
+            if en_x and not al_norte:
+                volver = c < medio - 0.5
+            escena = (k + (0 if fuera > 0 else 2) + (0 if not en_x else 1 if c < medio else 3) + (2 if not en_x and a < (salon["z0"] + salon["z1"]) / 2 - 1 else 0)) % 4
+            mural(base, eje, c, cara, fuera, (hueco[0] + hueco[1] - ancho / 1.5) / 2, ancho, escena, volver)
+            print("MURAL", eje, round(c, 2), round(ancho, 2), escena, volver)
 
 
 def tejas(fuera, eave0, eave1, dentro, t0, t1, alto, y, paso=0.29):
@@ -804,6 +843,198 @@ def lampara(alero, x, y, z):
     alero.torno("llama", (x, y + 1.30, z), [(0.0, 0.0), (0.020, 0.025), (0.024, 0.05), (0.013, 0.095), (0.0, 0.14)], 10)
 
 
+def hu(alero, x, y, z):
+    """Jarra de vino de bronce, de panza baja y cuello alto, con dos asas de anilla."""
+    alero.torno("bronce", (x, y, z), [(0.0, 0.0), (0.15, 0.0), (0.155, 0.06), (0.13, 0.09), (0.21, 0.20), (0.245, 0.32), (0.225, 0.44), (0.15, 0.56),
+                                      (0.112, 0.66), (0.118, 0.74), (0.138, 0.79), (0.12, 0.80), (0.10, 0.72), (0.0, 0.70)], 28)
+    for h, r in ((0.20, 0.215), (0.33, 0.25), (0.46, 0.215), (0.60, 0.137)):
+        alero.torno("herraje", (x, y, z), [(r - 0.01, h - 0.022), (r + 0.004, h - 0.018), (r + 0.004, h + 0.018), (r - 0.01, h + 0.022)], 28)
+    for s in (-1, 1):
+        aro(alero, "bronce", (x + s * 0.165, y + 0.52, z), 0.05, 0.010, "z")
+
+
+def aro(obra, material, centro, radio, grueso, eje, n=16, m=6):
+    """Anilla; `eje` es hacia dónde mira."""
+    cx, cy, cz = centro
+    def punto(k, j):
+        a, b = 2 * math.pi * k / n, 2 * math.pi * j / m
+        r = radio + grueso * math.cos(b)
+        p, h, q = r * math.cos(a), r * math.sin(a), grueso * math.sin(b)
+        return (cx + p, cy + h, cz + q) if eje == "z" else (cx + q, cy + h, cz + p)
+    for k in range(n):
+        for j in range(m):
+            pts = [punto(k, j), punto(k + 1, j), punto(k + 1, j + 1), punto(k, j + 1)]
+            obra.cara(material, pts if eje == "z" else pts[::-1], [(0, 0), (0.1, 0), (0.1, 0.1), (0, 0.1)], True)
+
+
+def estera(base, p):
+    """Junco trenzado con ribete de seda."""
+    x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
+    r = 0.07
+    base.caja("estera", (x[0] + r, x[1] - r), (y[0], y[1] - 0.004), (z[0] + r, z[1] - r), sin=("y-", "x-", "x+", "z-", "z+"))
+    for zz in ((z[0], z[0] + r), (z[1] - r, z[1])):
+        base.caja("seda", x, y, zz, sin=("y-",))
+    for xx in ((x[0], x[0] + r), (x[1] - r, x[1])):
+        base.caja("seda", xx, y, (z[0] + r, z[1] - r), sin=("y-", "z-", "z+"))
+
+
+def mesa(base, alero, p, cual):
+    """Mesa baja de laca negra con el tablero rojo, los cantos levantados y la vajilla puesta."""
+    x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
+    t = y[1] - 0.035
+    base.caja("negro", x, (t - 0.030, t), z)
+    base.caja("laca", (x[0] + 0.04, x[1] - 0.04), (t, t + 0.004), (z[0] + 0.07, z[1] - 0.07), sin=("y-",))
+    for g in (z[0], z[1] - 0.035):
+        base.caja("negro", x, (t, y[1]), (g, g + 0.035), sin=("y-",))
+    for g in (z[0] + 0.10, z[1] - 0.14):
+        base.caja("negro", (x[0] + 0.02, x[1] - 0.02), (y[0], y[0] + 0.035), (g, g + 0.04), sin=("y-",))
+        for a in (0.05, 0.16, 0.27, 0.38):
+            alero.caja("laca", (x[0] + a, x[0] + a + 0.03), (y[0] + 0.035, t - 0.03), (g + 0.005, g + 0.035), sin=("y-", "y+"))
+    cx, cz, h = (x[0] + x[1]) / 2, (z[0] + z[1]) / 2, t + 0.004
+    s = 1 if cual % 2 else -1
+    # Copas de orejas, un plato con pie y tapa, y una jarrita.
+    for a, b in ((-0.06, -0.10), (0.07, 0.06)):
+        copa(alero, cx + a, h, cz + s * b)
+    alero.torno("bronce", (cx + 0.02, h, cz + s * 0.30), [(0.0, 0.0), (0.052, 0.0), (0.045, 0.012), (0.014, 0.03), (0.014, 0.075), (0.05, 0.092), (0.082, 0.125), (0.085, 0.15),
+                                                         (0.080, 0.16), (0.055, 0.195), (0.016, 0.21), (0.016, 0.222), (0.03, 0.228), (0.0, 0.232)], 20)
+    alero.torno("negro", (cx - 0.02, h, cz - s * 0.32), [(0.0, 0.0), (0.045, 0.0), (0.07, 0.05), (0.066, 0.10), (0.032, 0.145), (0.030, 0.18), (0.040, 0.195), (0.026, 0.19), (0.0, 0.17)], 18)
+    alero.torno("oro", (cx - 0.02, h, cz - s * 0.32), [(0.0705, 0.062), (0.0725, 0.066), (0.0725, 0.074), (0.0700, 0.078)], 18)
+
+
+def copa(obra, x, y, z):
+    """Copa de orejas: ovalada, negra por fuera y roja por dentro."""
+    obra.torno("negro", (x, y, z), [(0.0, 0.0), (0.030, 0.0), (0.050, 0.018), (0.062, 0.040)], 18, chafa=0.66)
+    obra.torno("laca", (x, y, z), [(0.062, 0.040), (0.056, 0.039), (0.042, 0.016), (0.0, 0.007)], 18, chafa=0.66)
+    for s in (-1, 1):
+        g = z + s * 0.047
+        obra.caja("negro", (x - 0.030, x + 0.030), (y + 0.036, y + 0.041), (g - 0.010, g + 0.010))
+
+
+def pano(obra, a, b, y0, y1, g, fuera, recoge, lazo=0.42, pliegues=7):
+    """Paño de seda que cuelga de `a` a `b` y se recoge hacia `b` con un lazo, como una cortina abierta."""
+    filas, columnas = 22, pliegues * 6
+    ancho, alto = b - a, y1 - y0
+    def punto(i, j):
+        t, q = i / filas, j / columnas  # De arriba abajo y a lo ancho.
+        h = 1 - t
+        # Lo que queda de ancho: se estrecha hasta el lazo y por debajo se vuelve a abrir.
+        k = (h - lazo) / (1 - lazo) if h > lazo else (lazo - h) / lazo
+        resto = 0.17 + ((1 - 0.17) * k ** 1.5 if h > lazo else 0.16 * min(1, k * 1.6))
+        if not recoge:
+            resto = 1
+        s = b - ancho * resto * (1 - q)
+        honda = (0.022 + 0.030 * (1 - resto)) * math.sin(q * pliegues * 2 * math.pi + 0.5 * math.sin(3 * t))
+        # La tela que cruza hacia el lazo cae en comba.
+        comba = -0.10 * math.sin(math.pi * min(1, (1 - k) if h > lazo else 0)) * (1 - q) if recoge and h > lazo else 0
+        return s, y1 - alto * t + comba, g + fuera * (0.05 + honda)
+    for i in range(filas):
+        for j in range(columnas):
+            pts = [punto(*e) for e in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))]
+            uv = [(n / columnas * abs(ancho) * 1.5 / 0.5, -m / filas * alto / 0.5) for m, n in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))]
+            n = (Vector(pts[1]) - Vector(pts[0])).cross(Vector(pts[3]) - Vector(pts[0]))
+            if n[2] * fuera < 0:
+                pts, uv = pts[::-1], uv[::-1]
+            obra.cara("seda", pts, uv, True)
+    if recoge:
+        c, h = b - ancho * 0.085, y0 + alto * lazo
+        r = abs(ancho) * 0.085 + 0.018
+        obra.torno("oro", (c, h, g + fuera * 0.05), [(r - 0.01, -0.028), (r + 0.006, -0.022), (r + 0.006, 0.022), (r - 0.01, 0.028)], 20, chafa=0.075 / r)
+        # Borla.
+        obra.torno("oro", (c, h - 0.26, g + fuera * 0.135), [(0.0, 0.0), (0.026, 0.0), (0.020, 0.10), (0.012, 0.125), (0.018, 0.14), (0.0, 0.155), (0.004, 0.156), (0.004, 0.25)], 10)
+
+
+def cortina(obra, c):
+    y0, y1 = c["y"] + 0.03, c["y"] + c["alto"] - 0.02
+    g = c["cara"]
+    fuera = c["fuera"]
+    medio = c["ancho"] / 2
+    barra = (c["centro"] - medio - 0.22, c["centro"] + medio + 0.22)
+    obra.caja("laca", barra, (y1 - 0.02, y1 + 0.03), tuple(sorted((g + fuera * 0.07, g + fuera * 0.12))))
+    for s in (-1, 1):
+        pano(obra, c["centro"] + s * medio * 0.42, c["centro"] + s * (medio + 0.16), y0, y1 - 0.02, g + fuera * 0.045, fuera, True)
+
+
+def dosel(base, alero, p):
+    """Marco lacado sobre cuatro postes, con un faldón de seda alrededor y los paños recogidos delante."""
+    x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
+    r = 0.045
+    for a in x:
+        for c in z:
+            alero.torno("laca", (a, y[0], c), [(0.0, 0.0), (0.075, 0.0), (0.075, 0.05), (r, 0.08), (r, y[1] - y[0])], 14)
+            alero.torno("bronce", (a, y[1] - 0.17, c), [(r + 0.002, 0.0), (r + 0.014, 0.008), (r + 0.014, 0.09), (r + 0.002, 0.098)], 14)
+    for c in z:
+        alero.caja("laca", (x[0] - 0.09, x[1] + 0.09), (y[1] - 0.07, y[1]), (c - 0.04, c + 0.04))
+        cinta(alero, "x", (x[0], x[1]), (y[1] - 0.066, y[1] - 0.004), c + 0.043, 1)
+    for a in x:
+        alero.caja("laca", (a - 0.04, a + 0.04), (y[1] - 0.07, y[1]), z, sin=("z-", "z+"))
+    # Cielo del dosel y faldón.
+    alero.caja("seda", x, (y[1] - 0.012, y[1] - 0.006), z, sin=("x-", "x+", "z-", "z+"))
+    pano(alero, x[0], x[1], y[1] - 0.42, y[1] - 0.06, z[1], 1, False, pliegues=16)
+    for a, s in zip(x, (-1, 1)):
+        pano(alero, a - s * 0.62, a, y[0] + 0.05, y[1] - 0.10, z[1] - 0.12, 1, True, pliegues=5)
+
+
+def campana(obra, x, y, z, alto):
+    """Campana de corte: de perfil almendrado, abierta por abajo, con púas y un asa. `y` es de donde cuelga."""
+    r, h = alto * 0.36, alto * 0.72
+    asa = alto - h
+    base = y - alto
+    obra.torno("bronce", (x, base, z), [(r * 0.90, 0.0), (r, 0.0), (r * 0.96, h * 0.4), (r * 0.80, h), (0.0, h)], 20, chafa=0.72)
+    obra.torno("negro", (x, base, z), [(r * 0.90, 0.0), (r * 0.84, h * 0.4), (0.0, h * 0.7)], 20, chafa=0.72)
+    obra.torno("herraje", (x, base, z), [(r * 0.995, h * 0.06), (r * 1.02, h * 0.08), (r * 0.99, h * 0.36), (r * 0.955, h * 0.38)], 20, chafa=0.72)
+    obra.torno("bronce", (x, base, z), [(r * 0.24, h), (r * 0.17, h + asa * 0.8), (0.0, h + asa * 0.8)], 10)
+    aro(obra, "bronce", (x, y - asa * 0.05, z), asa * 0.26, asa * 0.07, "z", 10, 5)
+    for fila in range(3):
+        t = 0.50 + 0.17 * fila
+        rr = r * (0.94 - 0.16 * (t - 0.4) / 0.6)
+        for k in (-3, -2, 2, 3) if fila < 3 else ():
+            g = math.pi / 2 + k * 0.30
+            px, pz = x + rr * math.cos(g), z + rr * math.sin(g) * 0.72
+            obra.torno("bronce", (px, base + h * t, pz), [(0.0, -r * 0.085), (r * 0.075, 0.0), (0.0, r * 0.085)], 6)
+
+
+def campanas(base, alero, p):
+    """Juego de campanas en dos alturas, de la más grave a la más aguda, en un armazón lacado con remates de bronce."""
+    x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
+    c = (z[0] + z[1]) / 2
+    for a in (x[0] + 0.10, x[1] - 0.10):
+        base.caja("piedra", (a - 0.17, a + 0.17), (y[0], y[0] + 0.10), z, sin=("y-",))
+        alero.torno("bronce", (a, y[0] + 0.10, c), [(0.13, 0.0), (0.13, 0.03), (0.09, 0.09), (0.055, 0.12)], 18)
+        alero.torno("laca", (a, y[0], c), [(0.05, 0.15), (0.05, 1.93)], 14)
+    for h in (y[0] + 1.12, y[0] + 1.93):
+        alero.caja("laca", x, (h - 0.06, h + 0.06), (c - 0.05, c + 0.05))
+        cinta(alero, "x", (x[0] + 0.1, x[1] - 0.1), (h - 0.052, h + 0.052), c + 0.054, 1)
+        cinta(alero, "x", (x[0] + 0.1, x[1] - 0.1), (h - 0.052, h + 0.052), c - 0.054, -1)
+        for a in x:
+            gang(alero, "x", a + (0.11 if a == x[0] else -0.11), (h - 0.062, h + 0.062), (c - 0.052, c + 0.052), 0.10)
+    n = 8
+    for k in range(n):
+        campana(alero, x[0] + 0.42 + (x[1] - x[0] - 0.84) * k / (n - 1), y[0] + 1.04, c, 0.68 - 0.034 * k)
+    n = 12
+    for k in range(n):
+        campana(alero, x[0] + 0.34 + (x[1] - x[0] - 0.68) * k / (n - 1), y[0] + 1.85, c, 0.42 - 0.015 * k)
+
+
+def citara(base, alero, p):
+    """Cítara de 25 cuerdas («se»): caja de laca algo combada, con sus cuerdas y puentes."""
+    x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
+    n = 10
+    arco = [(z[0] + (z[1] - z[0]) * k / n, y[1] - 0.04 + 0.035 * math.sin(math.pi * k / n)) for k in range(n + 1)]
+    base.caja("negro", x, (y[1] - 0.13, y[1] - 0.04), z)
+    for (c0, h0), (c1, h1) in zip(arco, arco[1:]):
+        base.cara("laca", [(x[0], h0, c0), (x[0], h1, c1), (x[1], h1, c1), (x[1], h0, c0)], [(0, 0), (0.05, 0), (0.05, 1.4), (0, 1.4)], True)
+    for a in (x[0], x[1]):
+        base.cara("negro", [(a, h, c) for c, h in (arco if a == x[1] else arco[::-1])], [(0, 0)] * (n + 1))
+    for a in (x[0] + 0.10, x[1] - 0.16):
+        base.caja("negro", (a, a + 0.05), (y[1] - 0.04, y[1] + 0.012), (z[0] + 0.03, z[1] - 0.03), sin=("y-",))
+        base.caja("laca", (a, a + 0.06), (y[0], y[1] - 0.13), (z[0] + 0.05, z[1] - 0.05), sin=("y-", "y+"))
+    for k in range(17):
+        c = z[0] + 0.05 + (z[1] - z[0] - 0.10) * k / 16
+        alero.caja("oro", (x[0] + 0.12, x[1] - 0.12), (y[1] + 0.012, y[1] + 0.0145), (c - 0.0012, c + 0.0012), sin=("y-", "x-", "x+"))
+        a = x[0] + 0.45 + 0.75 * k / 16
+        alero.caja("oro", (a, a + 0.012), (y[1] - 0.02, y[1] + 0.012), (c - 0.008, c + 0.008), sin=("y-",))
+
+
 def biombo(base, p):
     x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
     base.caja("negro", x, y, z)
@@ -853,9 +1084,19 @@ def construir(plano):
         elif forma == "techo":
             alero.caja("madera", x, y, z)
         elif forma == "muro":
-            muro(base, alero, p)
+            muro(base, alero, p, plano["salon"])
         elif forma == "dintel":
             celosia(alero, p, next(m["y0"] for m in muros if abs(m["y1"] - y[1]) < 1e-6))
+        elif forma == "hu":
+            hu(alero, cx, y[0], cz)
+        elif forma == "estera":
+            estera(base, p)
+        elif forma == "mesa":
+            mesa(base, alero, p, round(cz * 10))
+        elif forma == "campanas":
+            campanas(base, alero, p)
+        elif forma == "citara":
+            citara(base, alero, p)
         elif forma == "biombo":
             biombo(base, p)
         elif forma == "estrado":
@@ -898,6 +1139,10 @@ def construir(plano):
         rampa(base, r)
     for c in plano["candiles"]:
         candil(alero, c)
+    for c in plano["cortinas"]:
+        cortina(alero, c)
+    for p in plano["doseles"]:
+        dosel(base, alero, p)
     for v in plano["vigas"]:
         viga_pintada(alero, v["eje"], (v["desde"], v["hasta"]), (v["y0"], v["y1"]), (v["cara"] - 0.1, v["cara"] + 0.1), v["herrajes"])
     return base, fuera, alero, tierra, dentro
@@ -1169,6 +1414,9 @@ def main():
         reflejo.append(q)
     imagen_cielo = cielo(os.path.join(args.salida, "cielo.webp"))
     lamparas = [((q["x0"] + q["x1"]) / 2, q["y0"], (q["z0"] + q["z1"]) / 2) for q in plano["piezas"] if q.get("forma") == "lampara"]
+    # Las que están junto a una pared alumbran menos: si no, la queman.
+    salon = plano["salon"]
+    lamparas = [(*q, JUNTO_A_PARED) if min(q[0] - salon["x0"], salon["x1"] - q[0]) < 1 else q for q in lamparas]
     for c in plano["candiles"]:
         lamparas.append((c["x"] + c["dx"] * 0.5, c["y"] - 1.3, c["z"] + c["dz"] * 0.5, CANDIL))
     luz = luz_indirecta(con_mapa, imagen_cielo, lamparas, args.mapa, args.muestras)

@@ -12,6 +12,7 @@ Uso: python blender/texturas/pinturas.py   (necesita Pillow y numpy)
 - disco: remate de alero con volutas de nube, como los de los palacios de Qin.
 - ladrillo: baldosa gris, con alguna grabada de rombos; peldano: el escalón de una pieza
   con la cara de delante grabada, como los ladrillos huecos de Xianyang; piedra: lisa.
+- seda: tejido añil de rombos, para cortinas y ribetes; estera: junco trenzado.
 - placa: el forro de bronce de las vigas, con su borde.
 """
 import math
@@ -376,6 +377,46 @@ def placa(lado=512):
     guardar("placa", color * (0.85 + 0.3 * m), h, 2.4)
 
 
+def seda(lado=1024, veces=3):
+    """Rombos concéntricos enlazados, como los de las sedas de Chu: añil sobre añil, que de lejos no
+    se vuelva gris, con un punto de oro en cada centro."""
+    y, x = np.mgrid[0:lado, 0:lado] / lado * veces
+    # Dos juegos de rombos, uno en los huecos del otro.
+    def rombo(dx, dy):
+        return np.abs((x + dx) % 1 - 0.5) + np.abs(((y + dy) * 0.5) % 1 - 0.5) * 1.0
+    a, b = rombo(0, 0), rombo(0.5, 1)
+    d = np.minimum(a, b)
+    linea = lambda r, g: np.clip(1.5 - np.abs(d - r) / g, 0, 1)
+    fondo, claro, oro = np.array([0.05, 0.155, 0.27]), np.array([0.13, 0.30, 0.44]), np.array([0.78, 0.55, 0.22])
+    color = np.ones((lado, lado, 3)) * fondo
+    dibujo = np.zeros((lado, lado))
+    for r, g, tono in ((0.44, 0.020, claro), (0.33, 0.014, claro), (0.22, 0.030, claro), (0.12, 0.016, claro)):
+        m = linea(r, g)
+        color += (tono - color) * m[..., None]
+        dibujo = np.maximum(dibujo, m)
+    centro = np.clip((0.055 - d) / 0.01, 0, 1)
+    color += (oro - color) * centro[..., None]
+    azar = np.random.default_rng(12)
+    hilo = azar.normal(1, 0.05, (lado, 1)) * azar.normal(1, 0.06, (1, lado))
+    color *= hilo[..., None] * (0.90 + 0.2 * nube(lado, lado, 3, 41)[..., None])
+    guardar("seda", color, dibujo * 0.3 + (hilo - 1), 1.2)
+
+
+def estera(lado=512, tiras=16):
+    """Juncos planos cruzados, dos por encima y dos por debajo."""
+    y, x = np.mgrid[0:lado, 0:lado] / lado * tiras
+    i, j = np.floor(x).astype(int), np.floor(y).astype(int)
+    encima = ((i + j) % 4) < 2
+    fx, fy = np.abs(x % 1 - 0.5) * 2, np.abs(y % 1 - 0.5) * 2
+    corte = np.where(encima, fy, fx)
+    h = np.sqrt(np.clip(1 - corte ** 2 * 0.96, 0, 1)) * 0.8 + np.where(encima, 0.2, 0.0)
+    azar = np.random.default_rng(8)
+    tono = np.where(encima, azar.uniform(0.84, 1.10, tiras)[j % tiras], azar.uniform(0.80, 1.06, tiras)[i % tiras])
+    veta = np.where(encima, azar.normal(1, 0.05, lado)[:, None], azar.normal(1, 0.05, lado)[None, :])
+    color = np.array([0.66, 0.53, 0.33]) * (tono * veta * (0.42 + 0.60 * h))[..., None]
+    guardar("estera", color, h, 2.2)
+
+
 if __name__ == "__main__":
-    for pinta in (herraje, friso, cantos, suelos, tejas, disco, ladrillo, peldano, piedra, placa):
+    for pinta in (herraje, friso, cantos, suelos, tejas, disco, ladrillo, peldano, piedra, placa, seda, estera):
         pinta()

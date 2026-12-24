@@ -26,6 +26,7 @@ const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
   herraje: { rugoso: 0.34, fuerza: 1 },
   placa: { rugoso: 0.3, fuerza: 1 },
   friso: { rugoso: 0.3, fuerza: 0.03 },
+  seda: { rugoso: 0.55, fuerza: 0.012 },
   cinabrio: { rugoso: 0.35, fuerza: 0.022 },
 };
 
