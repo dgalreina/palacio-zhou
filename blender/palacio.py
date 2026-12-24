@@ -1119,18 +1119,25 @@ def construir(plano):
             for a in (x[0] + 0.08, x[1] - 0.08):
                 base.caja("laca", (a - 0.05, a + 0.05), (y[0], y[1] - 0.09), z)
         elif forma == "recinto":
-            visible = ("z-" if z[0] >= recinto["z1"] else "z+") if ancho > fondo else "x+"
-            tierra.caja("tapial", x, y, z, sin=tuple(c for c in ("x-", "x+", "y-", "y+", "z-", "z+") if c != visible))
+            # Los de los lados acaban al sur en el foso: ahí se les ve la punta.
+            visible = ("z+",) if ancho > fondo else ("x+", "z+")
+            tierra.caja("tapial", x, y, z, sin=tuple(c for c in ("x-", "x+", "y-", "y+", "z-", "z+") if c not in visible))
             albardilla(fuera, p)
         elif forma == "porton":
-            # Una hoja de tablones con herrajes; la otra la pone el espejo.
+            # Una hoja de tablones con herrajes, que mira al sur; la otra la pone el espejo.
             for k in range(4):
                 a = x[0] + ancho * k / 4
-                base.caja("laca", (a + 0.008, a + ancho / 4 - 0.008), y, (z[0] + 0.02, z[1]), sin=("y-", "z+"))
+                base.caja("laca", (a + 0.008, a + ancho / 4 - 0.008), y, (z[0], z[1] - 0.02), sin=("y-", "z-"))
             for h in (0.5, 1.6, 2.7):
-                fuera.caja("bronce", (x[0], x[1]), (h - 0.06, h + 0.06), (z[0] - 0.005, z[0] + 0.05))
-            base.caja("madera", (x[0] - 0.4, x[1]), (3.2, 3.5), (z[0] - 0.2, z[1]))
-            base.caja("madera", (x[0] - 0.4, x[0]), (0, 3.2), (z[0] - 0.15, z[1]))
+                fuera.caja("bronce", (x[0], x[1]), (h - 0.06, h + 0.06), (z[1] - 0.05, z[1] + 0.005))
+            base.caja("madera", (x[0] - 0.4, x[1]), (3.2, 3.5), (z[0], z[1] + 0.2))
+            base.caja("madera", (x[0] - 0.4, x[0]), (0, 3.2), (z[0], z[1] + 0.15))
+        elif forma == "barrera":
+            # Media barrera: un poste y dos travesaños que siguen hasta el espejo.
+            base.caja("madera", (x[0] - 0.1, x[0] + 0.12), (-0.3, 1.42), (cz - 0.11, cz + 0.11), sin=("y-",))
+            fuera.caja("bronce", (x[0] - 0.13, x[0] + 0.15), (1.36, 1.46), (cz - 0.14, cz + 0.14))
+            for h, g in ((0.95, 0.075), (0.45, 0.055)):
+                base.caja("madera", (x[0], 0), (h - g, h + g), (cz - g, cz + g), sin=("x-", "x+"))
 
     for s in plano["suelos"]:
         tierra.caja(s["material"], (s["x0"], s["x1"]), (s["y"] - 0.01, s["y"]), (s["z0"], s["z1"]), sin=("x-", "x+", "y-", "z-", "z+"))
@@ -1160,25 +1167,123 @@ def construir(plano):
     return base, fuera, alero, tierra, dentro, enseres
 
 
-def patio(plano):
-    """Suelo del recinto, en cuadrícula para variar su tono por vértice."""
-    x0, x1, z0, z1 = (plano["recinto"][k] for k in ("x0", "x1", "z0", "z1"))
-    nx, nz = round(x1 - x0), round(z1 - z0)
-    macizo = [p for p in plano["piezas"] if p["forma"] == "oculta" and p["y0"] == 0 and p["x1"] - p["x0"] > 2]
-    malla = bpy.data.meshes.new("patio")
-    xs, zs = np.linspace(x0, x1, nx + 1), np.linspace(z0, z1, nz + 1)
-    vertices = [(x, -z, 0) for z in zs for x in xs]
-    caras = [(j * (nx + 1) + i, (j + 1) * (nx + 1) + i, (j + 1) * (nx + 1) + i + 1, j * (nx + 1) + i + 1) for j in range(nz) for i in range(nx)
-             if not any(p["x0"] <= xs[i] and xs[i + 1] <= p["x1"] and p["z0"] <= zs[j] and zs[j + 1] <= p["z1"] for p in macizo)]
-    malla.from_pydata(vertices, [], caras)
+def malla_suelo(nombre, vertices, caras, uvs, tonos, materiales, cuales, lisas=True):
+    """Malla con color por vértice; `uvs`, una por vértice, y `cuales`, el material de cada cara."""
+    malla = bpy.data.meshes.new(nombre)
+    malla.from_pydata([(x, -z, y) for x, y, z in vertices], [], caras)
     uv = malla.uv_layers.new(name="UVMap")
-    paso = TEXTURAS["tierra"][0]
-    for bucle in malla.loops:
-        v = malla.vertices[bucle.vertex_index].co
-        uv.data[bucle.index].uv = (v.x / paso, v.y / paso)
-    objeto = bpy.data.objects.new("patio", malla)
+    indices = np.empty(len(malla.loops), np.int32)
+    malla.loops.foreach_get("vertex_index", indices)
+    uv.data.foreach_set("uv", np.asarray(uvs, np.float32)[indices].ravel())
+    malla.polygons.foreach_set("use_smooth", [lisas] * len(caras))
+    attr = malla.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    datos = np.ones((len(vertices), 4), np.float32)
+    datos[:, :3] = (np.asarray(tonos)[:, None] * np.array([1.0, 0.985, 0.96])).clip(0, 1)
+    attr.data.foreach_set("color", datos.ravel())
+    malla.color_attributes.active_color = attr
+    for m in materiales:
+        malla.materials.append(m)
+    malla.polygons.foreach_set("material_index", cuales)
+    objeto = bpy.data.objects.new(nombre, malla)
     bpy.context.scene.collection.objects.link(objeto)
     return objeto
+
+
+def patio(plano, mats):
+    """Suelo de la mitad oeste, con sus desniveles, hasta el borde del camino."""
+    xs, zs, ys = (np.array(plano["patio"][k]) for k in ("xs", "zs", "y"))
+    macizo = [p for p in plano["piezas"] if p["forma"] == "oculta" and p["y0"] == 0 and p["x1"] - p["x0"] > 2]
+    n = len(xs)
+    vertices = [(x, ys[j][i], z) for j, z in enumerate(zs) for i, x in enumerate(xs)]
+    caras = [(j * n + i, (j + 1) * n + i, (j + 1) * n + i + 1, j * n + i + 1) for j in range(len(zs) - 1) for i in range(n - 1)
+             if not any(p["x0"] <= xs[i] and xs[i + 1] <= p["x1"] and p["z0"] <= zs[j] and zs[j + 1] <= p["z1"] for p in macizo)]
+    v = np.array(vertices)
+    paso = TEXTURAS["tierra"][0]
+    return malla_suelo("patio", vertices, caras, np.stack([v[:, 0], -v[:, 2]], 1) / paso, tono_suelo(v[:, 0], v[:, 2], plano["recinto"]), [mats["tierra"]], [0] * len(caras))
+
+
+def camino(plano, mats):
+    """El camino de carros entre las dos mitades: rodadas, paredes de tapial y bordillo. Va entero, sin espejo."""
+    c, r = plano["camino"], plano["recinto"]
+    medio, zs, suelo = c["medio"], np.array(c["zs"]), np.array(c["y"])
+    rod = c["rodada"]
+    azar = np.random.default_rng(12)
+    vertices, caras, uvs, tonos, cuales = [], [], [], [], []
+
+    def cinta(filas, uv, tono, material, al_reves=False):
+        """Filas de puntos seguidas, cosidas entre sí."""
+        base_, n = len(vertices), len(filas[0])
+        for fila, u, t in zip(filas, uv, tono):
+            vertices.extend(map(tuple, fila))
+            uvs.extend(u)
+            tonos.extend(t)
+        for j in range(len(filas) - 1):
+            for i in range(n - 1):
+                a = base_ + j * n + i
+                q = (a, a + n, a + n + 1, a + 1)
+                caras.append(q[::-1] if al_reves else q)
+                cuales.append(material)
+
+    onda = lambda z, semilla: sum(math.sin(z * f + semilla * 1.7 + k) * p for k, (f, p) in enumerate(((0.31, 0.5), (0.83, 0.3), (2.1, 0.2))))
+    # El firme.
+    xs = np.unique(np.round(np.concatenate([np.linspace(-medio, medio, 33)] + [s * rod["x"] + np.linspace(-0.16, 0.16, 9) for s in (-1, 1)]), 3))
+    paso = TEXTURAS["tierra"][0]
+    filas, uv, tono = [], [], []
+    for z, y in zip(zs, suelo):
+        h = min(1, -y / 0.8)
+        lado = np.abs(xs)
+        borde = np.clip((medio - lado) / 0.35, 0, 1)
+        huella = sum(np.exp(-(((xs - s * rod["x"] - 0.03 * onda(z, s)) / rod["ancho"]) ** 2)) for s in (-1, 1))
+        alto = -huella * rod["hondo"] * (0.8 + 0.4 * onda(z, 5)) + 0.02 * np.cos(xs * 2.2) * borde + 0.014 * azar.standard_normal(len(xs)) * borde
+        # Tierra caída al pie de las paredes.
+        alto += h * (0.10 + 0.06 * np.array([onda(z, 8 if x < 0 else 9) for x in xs])) * np.exp(-((medio - lado) / 0.13) ** 2)
+        # Al final se junta con el campo, que dibuja el juego con la rodada lisa.
+        f = np.clip((r["z1"] - z) / 2, 0, 1)
+        lisa = -sum(np.exp(-(((xs - s * rod["x"]) / rod["ancho"]) ** 2)) for s in (-1, 1)) * rod["hondo"]
+        alto = alto * f + lisa * (1 - f)
+        filas.append([(x, y + a, z) for x, a in zip(xs, alto)])
+        uv.append([(x / paso, -z / paso) for x in xs])
+        t = tono_suelo(xs, np.full(len(xs), z), r)
+        tono.append(t * (1 - 0.26 * huella) * (1 + 0.10 * borde * (1 - huella)) * (1 - 0.22 * h * (1 - borde)))
+    cinta(filas, uv, tono, 0)
+    # Paredes de tapial y, encima, un caballón de tierra que cae hacia el patio.
+    b = c["bordillo"]
+    dentro = [k for k, z in enumerate(zs) if c["norte"][0] <= z <= c["sur"][0]]
+    pt, ps = TEXTURAS["tapial"][0], TEXTURAS["tierra"][0]
+    for s in (-1, 1):
+        pared, caballon = ([], [], []), ([], [], [])
+        for k in dentro:
+            z, y = zs[k], suelo[k]
+            comer = lambda a: max(0, 0.022 + 0.024 * onda(z * 1.3 + a * 2.6, 20 + s) + 0.012 * math.sin(a * 48) + 0.007 * azar.random())
+            fila, u, t = [], [], []
+            for i, a in enumerate(np.linspace(y - 0.05, 0.06, 14)):
+                fila.append((s * (medio + comer(a) * min(1, (i + 1) / 3)), a, z))
+                u.append((z / pt + 0.37 * s, a / pt))
+                sucio = 0.30 * math.exp(-max(0, a - y) / 0.35) + 0.20 * math.exp(-abs(a) / 0.35) * (0.6 + 0.6 * onda(z * 2, 40 + s))
+                t.append((0.95 - sucio) * (1 + 0.08 * onda(z * 0.8 + a, 50 + s)))
+            for lista, v in zip(pared, (fila, u, t)):
+                lista.append(v)
+            # Junto al palacio no hay sitio: ahí es estrecho y empinado. En las puntas se desvanece.
+            libre = np.clip(max((z + 13.2) / 2, (-38.2 - z) / 2), 0, 1)
+            ancho = b["ancho"] + 0.5 * libre
+            punta = np.clip(min(c["sur"][0] - z, z - c["norte"][0]) / 1.2, 0, 1) ** 0.5
+            alto = (b["alto"] + 0.05 * onda(z * 1.7, 30 + s)) * punta
+            fila, u, t = [], [], []
+            for i, q in enumerate((0.0, 0.03, 0.10, 0.2, 0.34, 0.5, 0.68, 0.85, 1.0)):
+                g = q * ancho
+                h = alto * min(1, (g / 0.12 + 0.25)) ** 0.6 * (1 - max(0, (q - 0.3) / 0.7) ** 1.5) if i else 0.05 * punta
+                h += (0.02 * onda(z * 3 + q * 4, 60 + s) + 0.006 * azar.standard_normal()) * punta if 0 < i < 8 else 0
+                if i == 8:
+                    h = -0.04
+                fila.append((s * (medio + 0.012 + g), h, z))
+                # Lo recorrido sobre un perfil liso, para que el dibujo no se estire en lo empinado.
+                u.append((s * (medio + g + 0.45 * min(1, g / 0.12)) / ps, -z / ps))
+                t.append(1.08 * float(tono_suelo([medio + g], [z], r)[0]) * (0.86 + 0.24 * h / b["alto"]))
+            for lista, v in zip(caballon, (fila, u, t)):
+                lista.append(v)
+        cinta(*pared, 1, al_reves=s < 0)
+        cinta(*caballon, 0, al_reves=s < 0)
+    return malla_suelo("camino", vertices, caras, uvs, tonos, [mats["tierra"], mats["tapial"]], cuales)
 
 
 def ruido(ancho, alto, celdas, semilla, periodico=True):
@@ -1195,26 +1300,25 @@ def ruido(ancho, alto, celdas, semilla, periodico=True):
     return a * (1 - fy) + b * fy
 
 
-def pintar(objeto, r):
-    """Color por vértice del patio: se ensucia al pie de los muros y se desgasta por donde se pisa."""
-    malla = objeto.data
-    attr = malla.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
-    n = len(malla.vertices)
-    datos = np.ones((n, 4), np.float32)
-    co = np.empty(n * 3, np.float32)
-    malla.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
-    x, z = co[:, 0], -co[:, 1]
-    manchas = sum(ruido(round(r["x1"] - r["x0"]) + 1, round(r["z1"] - r["z0"]) + 1, (c, c), 5 + c, False) * p for c, p in ((5, 0.45), (13, 0.35), (35, 0.2))).ravel()
-    tono = 0.52 + 0.80 * manchas
-    # Más oscuro y húmedo al pie de los muros; más claro donde se pisa: el camino y el frente del palacio.
-    borde = np.minimum.reduce([x - r["x0"], z - r["z0"], r["z1"] - z])
+def tono_suelo(x, z, r):
+    """Tono de la tierra en cada punto: se ensucia al pie de los muros y se desgasta por donde se pisa."""
+    x = -np.abs(np.asarray(x, float))
+    z = np.asarray(z, float)
+    ancho, alto = round(r["x1"] - r["x0"]) + 1, round(r["z1"] - r["z0"]) + 1
+    manchas = sum(ruido(ancho, alto, (c, c), 5 + c, False) * p for c, p in ((5, 0.45), (13, 0.35), (35, 0.2)))
+    i, j = np.clip(x - r["x0"], 0, ancho - 1.001), np.clip(z - r["z0"], 0, alto - 1.001)
+    i0, j0 = i.astype(int), j.astype(int)
+    fi, fj = i - i0, j - j0
+    m = (manchas[j0, i0] * (1 - fi) + manchas[j0, i0 + 1] * fi) * (1 - fj) + (manchas[j0 + 1, i0] * (1 - fi) + manchas[j0 + 1, i0 + 1] * fi) * fj
+    tono = 0.52 + 0.80 * m
+    borde = np.minimum(x - r["x0"], z - r["z0"])
     tono *= 0.80 + 0.20 * np.clip(borde / 1.6, 0, 1)
     pisado = np.exp(-(((np.abs(x) - 3.6) / 1.6) ** 2)) + np.exp(-(((z + 11.5) / 1.6) ** 2)) * (x > -76)
     tono *= 1 + 0.13 * np.clip(pisado, 0, 1)
-    datos[:, :3] = (tono[:, None] * np.array([1.0, 0.985, 0.96])).clip(0, 1)
-    attr.data.foreach_set("color", datos.ravel())
-    malla.color_attributes.active_color = attr
+    # Al sur se junta con el campo, que dibuja el juego: ahí el tono es siempre el mismo (TONO, en src/campo.ts).
+    f = np.clip((r["z1"] - z) / 7, 0, 1)
+    f = f * f * (3 - 2 * f)
+    return tono * f + 0.9 * (1 - f)
 
 
 # --- Cielo ------------------------------------------------------------------
@@ -1411,15 +1515,13 @@ def main():
         plano = json.load(f)
     mats = crear_materiales()
     base, fuera, alero, tierra, dentro, enseres = (obra.objeto(mats) for obra in construir(plano))
-    suelo = patio(plano)
-    suelo.data.materials.append(mats["tierra"])
-    pintar(suelo, plano["recinto"])
-    con_mapa = [base, tierra, suelo]
+    suelo, hondo = patio(plano, mats), camino(plano, mats)
+    con_mapa = [base, tierra, suelo, hondo]
     desplegar(con_mapa)
     # La otra mitad del palacio también da sombra y rebota la luz.
     reflejo = []
-    todo = (base, fuera, alero, tierra, dentro, enseres, suelo)
-    for o in todo:
+    todo = (base, fuera, alero, tierra, dentro, enseres, suelo, hondo)
+    for o in todo[:-1]:  # El camino va entero.
         q = bpy.data.objects.new(o.name + "-reflejo", o.data)
         q.scale.x = -1
         bpy.context.scene.collection.objects.link(q)

@@ -1,3 +1,5 @@
+import { terreno } from './terreno.ts';
+
 /** Bloque macizo alineado con los ejes, en metros. */
 export interface Bloque {
   x0: number;
@@ -21,9 +23,9 @@ export const ESCALON = 0.35;
 const ALTURA_CUERPO = 1.65;
 const TRAMO_MAXIMO = 0.1;
 
-/** Altura del suelo bajo un punto; el terreno está a cota 0. */
+/** Altura del suelo bajo un punto: lo construido o, si no hay nada, la tierra. */
 export function alturaSuelo(bloques: readonly Bloque[], p: Punto) {
-  let altura = 0;
+  let altura = terreno(p.x, p.z);
   for (const b of bloques) {
     if (p.x < b.x0 || p.x > b.x1 || p.z < b.z0 || p.z > b.z1) continue;
     if (b.y1 <= p.y + ESCALON && b.y1 > altura) altura = b.y1;
@@ -94,6 +96,19 @@ function corteRayo(b: Bloque, o: Punto, d: Punto, margen: number) {
   return entra <= sale && sale >= 0 ? entra : null;
 }
 
+const PASO_RAYO = 0.2;
+
+/** Distancia desde `o` hasta que el rayo toca la tierra. */
+function hastaTierra(o: Punto, d: Punto, maxima: number, margen: number) {
+  let antes = 1;
+  for (let t = 0; t < maxima + PASO_RAYO; t += PASO_RAYO) {
+    const aire = o.y + d.y * t - margen - terreno(o.x + d.x * t, o.z + d.z * t);
+    if (aire <= 0) return t ? Math.min(maxima, t - (PASO_RAYO * aire) / (aire - antes)) : 0;
+    antes = aire;
+  }
+  return maxima;
+}
+
 /** Distancia libre desde `o` en la dirección unitaria `d`, hasta `maxima`. */
 export function distanciaLibre(
   bloques: readonly Bloque[],
@@ -102,8 +117,7 @@ export function distanciaLibre(
   maxima: number,
   margen: number,
 ) {
-  // El terreno, a cota 0, también frena.
-  let libre = d.y < 0 ? Math.min(maxima, Math.max(0, (margen - o.y) / d.y)) : maxima;
+  let libre = hastaTierra(o, d, maxima, margen);
   for (const b of bloques) {
     if (b.dejaVer) continue;
     let corte = corteRayo(b, o, d, margen);

@@ -1,7 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { float, Fn, materialColor, mx_noise_float, positionWorld, smoothstep, texture, vec2 } from 'three/tsl';
+import { crearCampo, crearHierba, vestirTierra } from './campo';
 import { cargarModelo, cargarTextura } from './modelos';
 import { ALTURA, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
+import { CAMINO } from './terreno.ts';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
 export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
@@ -51,12 +53,15 @@ async function levantarPalacio(escena: THREE.Scene) {
   luz.flipY = false;
   luz.colorSpace = THREE.SRGBColorSpace;
   luz.channel = 1;
-  vestirPalacio(palacio.scene, luz, cielo, templar(cielo));
+  const templado = templar(cielo);
+  vestirPalacio(palacio.scene, luz, cielo, templado);
   // La mitad del este es la del oeste en un espejo.
   const reflejo = palacio.scene.clone();
   reflejo.scale.x = -1;
   enderezarSuelos(reflejo);
-  escena.add(palacio.scene, reflejo, crearLejania(palacio.scene, cielo));
+  // El camino pasa justo por el eje y va entero.
+  reflejo.getObjectByName('camino')?.removeFromParent();
+  escena.add(palacio.scene, reflejo, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearHierba(templado, CIELO_FUERZA));
 }
 
 /**
@@ -103,7 +108,7 @@ function crearSol() {
   const { x0, x1, z0, z1 } = RECINTO;
   for (const x of [x0 - 1, x1 + 1]) {
     for (const z of [z0 - 1, z1 + 1]) {
-      for (const y of [0, ALTURA]) caja.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(sombra.matrixWorldInverse));
+      for (const y of [-CAMINO.hondo, ALTURA]) caja.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(sombra.matrixWorldInverse));
     }
   }
   sombra.left = caja.min.x;
@@ -190,6 +195,7 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE
         if (grupo === 'armadura') material.color.multiply(REBOTE_DE_MADERA);
         if (bajoTecho) material.color.multiply(BAJO_EL_ALERO);
       }
+      if (original.name === 'tierra') material = vestirTierra(material);
       if (VARIAN[original.name]) material = variar(material, VARIAN[original.name]);
       material.userData.cubierto = grupo !== 'exterior';
       copias.set(clave, material);
@@ -198,32 +204,6 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE
     // Las tejas no dan sombra: ya la da el techo que tienen debajo.
     objeto.castShadow = grupo !== 'patio' && !TEJAS.has(original.name);
   });
-}
-
-/** Tierra fuera del recinto, hasta fundirse con las colinas del cielo. */
-function crearLejania(palacio: THREE.Object3D, cielo: THREE.Texture) {
-  let mapa: THREE.Texture | null = null;
-  palacio.traverse((o) => {
-    if (o instanceof THREE.Mesh && o.material.name === 'tierra') mapa = o.material.map;
-  });
-  // La tierra se repite por la malla y no por la textura: así vale la misma que la del patio.
-  const plano = new THREE.PlaneGeometry(600, 600);
-  const uv = plano.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 230, uv.getY(i) * 230);
-  const suelo = new THREE.Mesh(
-    plano,
-    new THREE.MeshStandardMaterial({
-      map: mapa,
-      color: 0xc8c0a0,
-      roughness: 1,
-      envMap: cielo,
-      envMapIntensity: CIELO_FUERZA,
-    }),
-  );
-  suelo.rotation.x = -Math.PI / 2;
-  suelo.position.y = -0.05;
-  suelo.receiveShadow = true;
-  return suelo;
 }
 
 /** Desde más lejos, por una puerta no se distinguen los muebles del salón. */

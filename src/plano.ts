@@ -1,4 +1,5 @@
 import type { Bloque } from './colisiones';
+import { CAMINO, PATIO } from './terreno.ts';
 
 // Plano del palacio nº 1 de Xianyang (Qin), según la reconstrucción de Yang Hongxun, en metros.
 // Son dos mitades en espejo unidas por un puente: aquí se describe la del oeste, que es la excavada.
@@ -36,6 +37,7 @@ export type Forma =
   | 'citara'
   | 'recinto'
   | 'porton'
+  | 'barrera'
   | 'zocalo'
   /** Solo estorba: lo que se ve de ella lo ponen las fachadas, los suelos y los tejados. */
   | 'oculta';
@@ -233,10 +235,10 @@ export const SALON_ALTO = { y0: PISO_ALTO, y1: TECHO_ALTO, cumbre: TECHO_ALTO + 
 const CENTRO_U = (SALON_FUERA.u0 + SALON_FUERA.u1) / 2;
 export const CENTRO_SALON = { x: X(CENTRO_U), z: (SALON.z0 + SALON.z1) / 2 };
 
-/** Muro que cierra el recinto, por su cara de dentro. */
-export const RECINTO: Planta = { x0: -86, x1: 86, z0: Z(54), z1: Z(-42) };
+/** Lo que abarca el recinto: tres muros, por su cara de dentro, y al sur un foso. */
+export const RECINTO: Planta = { x0: -PATIO.x, x1: PATIO.x, z0: PATIO.z0, z1: PATIO.z1 };
 
-export const INICIO = { x: 0, y: 0, z: 9 };
+export const INICIO = { x: 0, y: 0, z: 18.5 };
 
 /** ¿Cae este punto en la mitad del este? */
 export const enMitadEste = (x: number) => x > 0;
@@ -900,13 +902,18 @@ function recinto() {
   const { x0, z0, z1 } = RECINTO;
   const alto: Rango = [0, 3.6];
   const g = 0.8;
-  const pieza = (forma: Forma, x: Rango, z: Rango, y: Rango) => mitad.piezas.push({ forma, x0: x[0], x1: x[1], y0: y[0], y1: y[1], z0: z[0], z1: z[1] });
+  const pieza = (forma: Forma, x: Rango, z: Rango, y: Rango, dejaVer = false) =>
+    mitad.piezas.push({ forma, x0: x[0], x1: x[1], y0: y[0], y1: y[1], z0: z[0], z1: z[1], ...(dejaVer && { dejaVer }) });
   pieza('recinto', [x0 - g, x0], [z0, z1], alto);
   pieza('recinto', [x0 - g, 0], [z0 - g, z0], alto);
-  pieza('recinto', [x0 - g, 0], [z1, z1 + g], alto);
   // Media puerta, cerrada: la otra media la pone el espejo.
-  pieza('porton', [-2, 0], [z1 - 0.15, z1], [0, 3.2]);
-  mitad.suelos.push({ material: 'losas', x0: -3, x1: 0, z0: Z(FONDO_ESTE + 3.3), z1: z1 - 0.3, y: 0.008 });
+  pieza('porton', [-2, 0], [z0, z0 + 0.15], [0, 3.2]);
+  // Al sur, el foso y una barrera de madera en el camino.
+  pieza('oculta', [x0 - g, -2.3], [z1 - 0.1, z1 + 0.6], [-1, 1.2], true);
+  pieza('barrera', [-2.3, 0], [z1 - 0.1, z1 + 0.1], [0, 1.1], true);
+  // Caballones del camino hundido, que de paso son sus paredes.
+  const { medio, hondo, bordillo } = CAMINO;
+  pieza('oculta', [-medio - bordillo.ancho, -medio], [CAMINO.norte[0], CAMINO.sur[0]], [-hondo - 1, bordillo.alto]);
   for (const v of [-4.6, -9]) bronce('ding', EJE - 4.1, v, 0);
 }
 
