@@ -225,6 +225,8 @@ def materiales():
     salida["gasa"] = gasa
     salida["hilo"] = v.material("hilo", None, 0.55, (0.90, 0.85, 0.80))  # Costuras y dobladillo de la gasa.
     salida["cuentas"] = v.material("cuentas", None, 0.28, (1, 1, 1))  # El color de cada una va en sus vértices.
+    # Aparte, para que el juego sepa cuáles son: la falda y los cabos del lazo van siempre detrás de lo que los roza, y el zapato no la atraviesa.
+    salida["zapato"] = v.material("zapato", None, 0.55, tuple(float(c) for c in CORAL))
     for mat in salida.values():  # El color de cada vértice (sombra y tono) multiplica al de la tela.
         nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links
         base = nodos["Principled BSDF"].inputs["Base Color"]
@@ -238,4 +240,7 @@ def materiales():
             mezcla.inputs[6].default_value = base.default_value
         enlaces.new(tono.outputs[0], mezcla.inputs[7])
         enlaces.new(mezcla.outputs[2], base)
+    for nombre in ("falda", "lazo"):
+        salida[nombre] = salida["seda"].copy()
+        salida[nombre].name = nombre
     return salida

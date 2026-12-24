@@ -12,8 +12,12 @@ const LADO = 0.13;
 const ABRE = 1.7;
 /** Si de una imagen a otra salta más que esto, se recoloca sin columpiarse. */
 const SALTO = 1.2;
-/** Bulto del cuerpo con la falda, en metros: radio en la cintura, cuánto se abre por metro hacia abajo y grosor de la manga. */
-const TALLE = { alto: 1.13, radio: 0.15, abre: 0.27, manga: 0.035 } as const;
+/** Lo que separa de la falda el centro de la manga, en metros: lo que tenía al coserla, entre estos dos. */
+const GROSOR = [0.03, 0.06] as const;
+/** La falda, medida por rumbos y alturas. */
+const RUMBOS = 36;
+const PISO = 0.04;
+const PISOS = 30;
 
 export interface Caida {
   /** Cómo se llaman sus huesos, con el número de cadena y el de tramo. */
@@ -50,7 +54,7 @@ interface Eslabon {
   largo: number;
   firme: number;
   dobla: number;
-  /** Lo separado que está del eje del cuerpo en reposo. */
+  /** Lo separado que está de la falda al coserla. */
   aparte: number;
   punto: THREE.Vector3;
   velocidad: THREE.Vector3;
@@ -76,6 +80,8 @@ export class Colgante {
   private colocada = false;
   /** Giro que tiene en reposo aquello de lo que cuelga, visto desde el modelo. */
   private readonly plomo = new THREE.Quaternion();
+  /** Hasta dónde llega la falda en cada piso y rumbo, para que las mangas resbalen por fuera. */
+  private bulto?: Float32Array;
 
   constructor(
     private readonly modelo: THREE.Object3D,
@@ -89,6 +95,7 @@ export class Colgante {
     });
     this.pecho = huesos.get('0_0')?.parent ?? undefined;
     if (!this.pecho) return;
+    if (!caida.espalda) this.bulto = this.medirFalda();
     const alPecho = this.pecho.matrixWorld.clone().invert();
     for (let c = 0; huesos.has(`${c}_0`); c++) {
       const cadena: Eslabon[] = [];
@@ -139,7 +146,10 @@ export class Colgante {
           v2.subVectors(e.sitio, cadena[0]!.sitio).applyQuaternion(aPlomo).add(cadena[0]!.meta);
           e.meta.lerp(v2, this.caida.aplomo * Math.sqrt(i / (cadena.length - 1)));
         }
-        if (!this.colocada) e.aparte = Math.hypot(...this.desdeEje(e.meta));
+        if (!this.colocada && !this.caida.espalda) {
+          const p = this.modelo.worldToLocal(v2.copy(e.meta));
+          e.aparte = THREE.MathUtils.clamp(Math.hypot(p.x, p.z) - this.hastaFalda(p), ...GROSOR);
+        }
         if (salta || !this.colocada) {
           e.metaPrevia.copy(e.meta);
           e.punto.copy(e.meta);
@@ -199,23 +209,43 @@ export class Colgante {
     });
   }
 
-  /** Distancia en horizontal al eje del cuerpo. */
-  private desdeEje(p: THREE.Vector3): [number, number] {
-    const eje = this.modelo.matrixWorld.elements;
-    return [p.x - eje[12]!, p.z - eje[14]!];
+  /** Lo que sobresale la gasa, que es la capa de fuera, alrededor del cuerpo. */
+  private medirFalda() {
+    const bulto = new Float32Array(RUMBOS * PISOS);
+    this.modelo.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || (o.material as THREE.Material).name !== 'gasa') return;
+      const p = o.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const piso = Math.floor(p.getY(i) / PISO);
+        if (piso < 0 || piso >= PISOS) continue;
+        const k = piso * RUMBOS + (Math.floor((Math.atan2(p.getX(i), p.getZ(i)) / (2 * Math.PI) + 1) * RUMBOS) % RUMBOS);
+        bulto[k] = Math.max(bulto[k]!, Math.hypot(p.getX(i), p.getZ(i)));
+      }
+    });
+    return bulto;
+  }
+
+  /** Radio de la falda a la altura y en el rumbo de un punto, visto desde el modelo; sobre la faja, cero. */
+  private hastaFalda(p: THREE.Vector3) {
+    const rumbo = (Math.atan2(p.x, p.z) / (2 * Math.PI) + 1) * RUMBOS - 0.5;
+    const alto = THREE.MathUtils.clamp(p.y / PISO - 0.5, 0, PISOS - 1.001);
+    const [r, a] = [Math.floor(rumbo), Math.floor(alto)];
+    const en = (piso: number) =>
+      THREE.MathUtils.lerp(this.bulto![piso * RUMBOS + (r % RUMBOS)]!, this.bulto![piso * RUMBOS + ((r + 1) % RUMBOS)]!, rumbo - r);
+    return THREE.MathUtils.lerp(en(a), en(a + 1), alto - a);
   }
 
   /** La manga resbala por fuera de la cadera y de la falda. */
   private apartar(e: Eslabon) {
-    const [x, z] = this.desdeEje(e.punto);
-    const baja = Math.max(TALLE.alto - (e.punto.y - this.modelo.matrixWorld.elements[13]!), 0);
-    const tope = Math.min(TALLE.radio + TALLE.abre * baja + TALLE.manga, e.aparte);
-    const lejos = Math.hypot(x, z);
+    const p = this.modelo.worldToLocal(v3.copy(e.punto));
+    const tope = this.hastaFalda(p) + e.aparte;
+    const lejos = Math.hypot(p.x, p.z);
     if (lejos >= tope || lejos < 0.01) return;
     // Poco a poco: de golpe rebotaría en cada paso.
-    const empuje = (tope / lejos - 1) * 0.35;
-    e.punto.x += x * empuje;
-    e.punto.z += z * empuje;
+    const empuje = 1 + (tope / lejos - 1) * 0.35;
+    p.x *= empuje;
+    p.z *= empuje;
+    e.punto.copy(this.modelo.localToWorld(p));
   }
 
   private juntar(a: Eslabon, b: Eslabon) {

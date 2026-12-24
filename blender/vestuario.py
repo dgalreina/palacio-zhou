@@ -495,8 +495,8 @@ def zapatos(cuerpo, rig, mat):
         crear(f"zapato-{lado}", rig, vertices, caras, [[(0, 0)] * len(c) for c in caras], [mat], [0] * len(caras), pesos)
 
 
-def recortar_cuerpo(cuerpo, rig):
-    """Deja solo la piel que se ve: cabeza, cuello, escote y manos."""
+def recortar_cuerpo(cuerpo, rig, antebrazo=0.56):
+    """Deja solo la piel que se ve: cabeza, cuello, escote y manos, desde esa parte del antebrazo."""
     codo, muneca = hueso(rig, "LeftForeArm"), hueso(rig, "LeftHand")
     eje = muneca - codo
     bm = bmesh.new()
@@ -508,7 +508,7 @@ def recortar_cuerpo(cuerpo, rig):
             return True
         if p.z > 1.29 and q.x < 0.075 and p.y < -0.04:
             return True
-        return q.x > 0.25 and (q - codo).dot(eje) / eje.length_squared > 0.56  # Con más, atraviesa la manga al girar corriendo; con menos, se ve el corte por el puño.
+        return q.x > 0.25 and (q - codo).dot(eje) / eje.length_squared > antebrazo  # Con más, atraviesa la manga al girar corriendo; con menos, se ve el corte por el puño.
 
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if not visible(f.calc_center_median())], context="FACES")
     for f in bm.faces:

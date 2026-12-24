@@ -328,7 +328,7 @@ def main():
     rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     arreglar_materiales()
     ropa.vestir(cuerpo, rig)
-    vestuario.recortar_cuerpo(cuerpo, rig)
+    vestuario.recortar_cuerpo(cuerpo, rig, 0.78)
     poner_cara(cuerpo, rig)
     for o in bpy.data.objects:  # Al unirlas, las piezas sin color propio quedarían en negro.
         if o.type == "MESH" and "mechon" not in o.data.color_attributes and o != cuerpo:

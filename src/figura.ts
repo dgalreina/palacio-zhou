@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { faceDirection, mix, mrt, normalMap, normalView, normalWorldGeometry, positionGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalWorldGeometry, positionGeometry, positionLocal, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { con } from './acabado';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
@@ -13,7 +13,7 @@ const DISTANCIA_MECHONES = 14;
 /** Repeticiones de la trama en la textura de la ropa: hilos de medio milímetro. */
 const TRAMA_REPITE = 170;
 /** Lo mismo en las telas de la protagonista, que se repiten: cuántas veces cabe la trama en cada una. */
-const TRAMA_TELAS: Record<string, readonly [number, number]> = { ropa: [TRAMA_REPITE, TRAMA_REPITE], seda: [80, 80], brocado: [70, 50] };
+const TRAMA_TELAS: Record<string, readonly [number, number]> = { ropa: [TRAMA_REPITE, TRAMA_REPITE], seda: [80, 80], falda: [80, 80], lazo: [80, 80], brocado: [70, 50] };
 const TRAMA_FUERZA = 0.55;
 let trama: THREE.DataTexture | undefined;
 /** Repeticiones de los poros en la textura de la piel: uno cada medio milímetro. */
@@ -130,6 +130,19 @@ function velar(gasa: THREE.MeshStandardNodeMaterial) {
   gasa.mrtNode = mrt({ normal: vec4(0) });
 }
 
+/** Lo que se retira de la cámara cada capa de la falda, en metros: lo que la roza (mangas, manos, joyas) queda siempre por encima. */
+const DETRAS: Record<string, number> = { falda: 0.045, gasa: 0.034, hilo: 0.0325, lazo: 0.025 };
+/** El bajo tapa los zapatos desde aquí: por encima no se dibujan, que al levantar el talón atravesarían la tela. */
+const ALTO_ZAPATO = 0.065;
+
+/** Aleja la tela a lo largo de la mirada: se ve en el mismo sitio y solo cambia quién tapa a quién. */
+function retirar(material: THREE.MeshStandardNodeMaterial, metros: number) {
+  const ojo = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz;
+  // Los cabos nacen encima de la faja: solo se retiran al dejarla atrás.
+  const cuanto = material.name === 'lazo' ? smoothstep(1.07, 0.98, positionGeometry.y).mul(metros) : metros;
+  material.positionNode = positionLocal.add(positionLocal.sub(ojo).normalize().mul(cuanto));
+}
+
 /** Las costuras y el dobladillo de la gasa: igual de ligeros, pero más blancos. */
 function hilvanar(hilo: THREE.MeshStandardNodeMaterial) {
   hilo.opacity = 0.7;
@@ -202,6 +215,8 @@ export class Figura {
           if (original.name in TRAMA_TELAS && original.normalMap) material = tejer(original);
           else if (original.name === 'melena' && original.normalMap) material = peinar(original, maquillada);
           else material = programable(original, maquillada);
+          if (material.name in DETRAS) retirar(material, DETRAS[material.name]!);
+          if (maquillada && material.name === 'zapato') material.maskNode = positionLocal.y.lessThan(ALTO_ZAPATO);
           material.envNode = ambiente.nodo;
           hechos.set(original, material);
         }

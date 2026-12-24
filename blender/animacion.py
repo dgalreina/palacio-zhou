@@ -19,9 +19,9 @@ def girar(rig, hueso, *giros):
     return reposo.inverted() @ total @ reposo
 
 
-# Brazos sueltos a los lados, algo separados y con el codo blando; el pulgar delante y los dedos relajados.
+# Porte de corte: los codos blandos y los antebrazos adelantados, que las mangas cuelguen de ellos; las palmas hacia dentro y los dedos relajados.
 MANOS_SUELTAS = {
-    s: ((k * 0.250, -0.125, 0.912), Vector((k * 0.45, 1, 0)).normalized(), 0.30)
+    s: ((k * 0.275, -0.250, 0.975), Vector((k * 0.35, 0.35, -1)).normalized(), 0.18)
     for s, k in (("Left", 1), ("Right", -1))
 }
 
@@ -212,12 +212,12 @@ def en_descanso(rig, postura):
             "Head": girar(rig, "Head", (X, 1.6 + 0.5 * math.sin(2 * a)), (Y, 3.2 + 0.5 * peso), (Z, 4.0 + 2.6 * mira)),
             "LeftShoulder": mece("LeftShoulder", (Y, 3.0 - 0.8 * aire)),
             "RightShoulder": mece("RightShoulder", (Y, -2.0 + 0.8 * aire)),
-            "LeftArm": mece("LeftArm", (X, 5 + 0.8 * peso), (Y, 6)),
-            "RightArm": mece("RightArm", (X, -7 + 0.8 * peso), (Y, -6)),
-            "LeftForeArm": mece("LeftForeArm", (X, 3 + 0.8 * aire)),
-            "RightForeArm": mece("RightForeArm", (X, -38 + 1.6 * math.sin(a - 0.3)), (Z, 26)),
+            "LeftArm": mece("LeftArm", (X, 3 + 0.8 * peso), (Y, 4)),
+            "RightArm": mece("RightArm", (X, -3 + 0.8 * peso), (Y, -4)),
+            "LeftForeArm": mece("LeftForeArm", (X, 7 + 0.8 * aire)),
+            "RightForeArm": mece("RightForeArm", (X, -7 + 1.6 * math.sin(a - 0.3)), (Z, 9)),
             "LeftHand": mece("LeftHand", (X, 2 + 1.0 * aire)),
-            "RightHand": mece("RightHand", (X, 16 + 1.8 * math.sin(a - 1.0)), (Z, 6)),
+            "RightHand": mece("RightHand", (X, 4 + 1.8 * math.sin(a - 1.0)), (Z, 4)),
             # La derecha, recta bajo el cuerpo; la izquierda, algo adelantada y con la rodilla floja.
             "RightUpLeg": girar(rig, "RightUpLeg", (Y, -JUNTA - cae + 1.4)),
             "RightLeg": Quaternion(),
@@ -234,8 +234,8 @@ def animar(rig):
     bpy.context.scene.render.fps = FPS
     postura = recoger_manos(rig, junta=0.7, relajada=True)
     acciones = [
-        accion(rig, "Andar", 1.07, paso(rig, 17, 26, 0.010, 1.5, 5, postura, 14, 12, 2.6), postura),
-        accion(rig, "Correr", 0.73, paso(rig, 27, 48, 0.020, 10, 6, postura, 21, 36, 2.6), postura),
+        accion(rig, "Andar", 1.07, paso(rig, 17, 26, 0.010, 1.5, 5, postura, 9, 8, 2.6), postura),
+        accion(rig, "Correr", 0.73, paso(rig, 27, 48, 0.020, 10, 6, postura, 15, 16, 2.6), postura),
         accion(rig, "Reposo", 12.0, en_descanso(rig, postura), postura),
         # Derecha y simétrica: con ella se cose la ropa, y el juego la mira una vez para saber cómo cuelga.
         accion(rig, "Vestirse", 0.2, quieta(rig, JUNTA), postura),
