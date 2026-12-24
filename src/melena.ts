@@ -13,7 +13,7 @@ const ABRE = 1.7;
 /** Si de una imagen a otra salta más que esto, se recoloca sin columpiarse. */
 const SALTO = 1.2;
 /** Bulto del cuerpo con la falda, en metros: radio en la cintura, cuánto se abre por metro hacia abajo y grosor de la manga. */
-const TALLE = { alto: 1.08, radio: 0.15, abre: 0.2, manga: 0.035 } as const;
+const TALLE = { alto: 1.13, radio: 0.15, abre: 0.27, manga: 0.035 } as const;
 
 export interface Caida {
   /** Cómo se llaman sus huesos, con el número de cadena y el de tramo. */

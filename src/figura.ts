@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { faceDirection, normalMap, normalWorldGeometry, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { faceDirection, mix, normalMap, normalView, normalWorldGeometry, positionGeometry, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { con } from './acabado';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
@@ -116,6 +116,18 @@ function tejer(material: THREE.MeshStandardMaterial) {
   return tejido;
 }
 
+/** Lo que tapa la gasa vista de frente, en la cintura y en el bajo, y lo que suma cuando se ve de canto. */
+const GASA = { cintura: 0.07, bajo: 0.3, canto: 0.5 } as const;
+
+/** La gasa: arriba deja ver la seda roja de debajo, y hacia el bajo y en los bordes se va poniendo blanca. */
+function velar(gasa: THREE.MeshStandardNodeMaterial) {
+  const baja = smoothstep(0.98, 0.1, positionGeometry.y);
+  const canto = normalView.dot(positionViewDirection).abs().oneMinus();
+  gasa.opacityNode = mix(GASA.cintura, GASA.bajo, baja).add(canto.pow(2.5).mul(mix(GASA.canto * 0.4, GASA.canto, baja)));
+  gasa.transparent = true;
+  gasa.depthWrite = false;
+}
+
 function ennegrecer(pelo: MaterialPelo) {
   pelo.hebras = HEBRAS_NEGRO;
   pelo.lustre = LUSTRE_NEGRO;
@@ -151,6 +163,7 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean) 
     nuevo.empolvada = maquillada;
     if (maquillada && nuevo.map && nuevo.normalMap && nuevo.roughnessMap) darPoros(nuevo);
   }
+  if (material.name === 'gasa') velar(nuevo);
   if (maquillada && material.name === 'ojo') {
     // La sombra se mira un poco por delante del ojo: si no, el párpado lo corta a franjas.
     nuevo.receivedShadowPositionNode = positionWorld.add(normalWorldGeometry.mul(0.03));
@@ -182,6 +195,8 @@ export class Figura {
           hechos.set(original, material);
         }
         o.material = material;
+        // Es casi transparente: con sombra entera apagaría la falda que lleva debajo.
+        if (material.name === 'gasa') o.castShadow = false;
         if (o.material.name === 'melena') pelo.push(o);
         // La textura del pelo se repite a lo ancho, pero de la punta no se pasa a la raíz.
         if (/^(pelo|melena)/.test(o.material.name) && o.material.map) {

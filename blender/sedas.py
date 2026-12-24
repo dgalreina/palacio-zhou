@@ -20,6 +20,7 @@ CREMA = np.array((0.64, 0.565, 0.44))
 LILA = np.array((0.53, 0.455, 0.48))
 BLANCO = np.array((0.76, 0.715, 0.70))
 ORO = np.array((0.60, 0.44, 0.155))
+ORO_PALIDO = np.array((0.76, 0.66, 0.33))
 ORO_HONDO = np.array((0.30, 0.195, 0.055))
 
 
@@ -103,7 +104,7 @@ def brocado(ancho=1024, alto=1024):
     for k in range(4):
         s = 1 if k % 2 else -1
         for j in range(3):
-            oro.hilo(espiral(c + s * (j - 1) * 82, alto * (k + 0.25 + 0.22 * j) / 4, 40 - 7 * j, j + k, 1.4, s), lambda t: 6 - 2 * t)
+            oro.hilo(espiral(c + s * (j - 1) * 82, alto * (k + 0.25 + 0.22 * j) / 4, 40 - 7 * j, j + k, 1.4, s), lambda t: 4 - 2 * t)
     # Cuello: media tira bordada en oro y media de raso liso.
     a, b = (ancho * q for q in FRANJAS["cuello"])
     for x, w in ((a + 6, 5), (a + 88, 4)):
@@ -118,17 +119,18 @@ def brocado(ancho=1024, alto=1024):
     en = lambda franja: (u >= FRANJAS[franja][0]) & (u < FRANJAS[franja][1])
     d = damasco(1024)[: alto, : ancho]
     fondo = np.where(en("forro")[..., None], LILA, CREMA)
-    fondo = np.where((en("cuello") | en("ribete"))[..., None], BLANCO, fondo)
+    fondo = np.where((en("cuello") | en("ribete") | en("faja"))[..., None], BLANCO, fondo)
+    fondo = np.where(en("faja")[..., None], np.array((0.80, 0.76, 0.67)), fondo)
     fondo = np.where((en("puno") & (xx > 340))[..., None], LILA * 1.08, fondo)
     # Manchas de la faja: donde el fondo mismo es de oro mate.
     q, p = 2 * np.pi * yy / alto, 2 * np.pi * (u - FRANJAS["faja"][0]) / 0.28
     onda = np.sin(2 * q + 0.9 * np.sin(p + 1) + 0.5 * np.sin(3 * q + 2 * p)) + 0.75 * np.sin(3 * q - 1.1 * p + 0.8 * np.sin(q)) + 0.35 * np.sin(7 * q + 3 * p)
     mancha = suave(0.10, 0.28, onda) * en("faja")
     perfil = suave(0.16, 0.05, np.abs(onda - 0.12)) * en("faja")  # Hilo de oro que contornea cada mancha.
-    fondo = fondo * (1 - 0.72 * mancha[..., None]) + ORO * 1.05 * 0.72 * mancha[..., None]
-    fondo = fondo * (1 - 0.6 * perfil[..., None]) + ORO * 0.9 * 0.6 * perfil[..., None]
+    fondo = fondo * (1 - 0.80 * mancha[..., None]) + ORO_PALIDO * 0.80 * mancha[..., None]
+    fondo = fondo * (1 - 0.45 * perfil[..., None]) + ORO * 1.1 * 0.45 * perfil[..., None]
     fondo = fondo * (1 - 0.13 * d[..., None]) * (1 + 0.07 * (sarga - 0.5) + 0.022 * ruido)[..., None]
-    altura, metal, rugosidad = 0.25 * sarga + 0.35 * d, 0.12 * mancha, 0.62 - 0.12 * d - 0.10 * mancha
+    altura, metal, rugosidad = 0.25 * sarga + 0.35 * d, 0.04 * mancha, 0.62 - 0.12 * d - 0.10 * mancha
     color = fondo
     for f, tono, hondo, m in ((oro, ORO, ORO_HONDO, 0.45), (verde, np.array((0.20, 0.23, 0.075)), np.array((0.09, 0.11, 0.03)), 0.0),
                               (turquesa, np.array((0.085, 0.36, 0.47)), np.array((0.03, 0.17, 0.25)), 0.0)):
@@ -218,7 +220,7 @@ def materiales():
         relieve = normales(altura, fuerza)
         capas(mat, imagen_datos(nombre + "-relieve", relieve), imagen_datos(nombre + "-datos", np.dstack([np.ones_like(metal), rugosidad, metal])))
         salida[nombre] = mat
-    gasa = v.material("gasa", None, 0.55, (0.86, 0.68, 0.63))
+    gasa = v.material("gasa", None, 0.55, (0.84, 0.77, 0.75))
     gasa.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.30
     salida["gasa"] = gasa
     salida["cuentas"] = v.material("cuentas", None, 0.28, (1, 1, 1))  # El color de cada una va en sus vértices.

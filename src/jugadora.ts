@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Arrastre } from './arrastre';
 import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
 import { Figura } from './figura';
@@ -22,6 +23,8 @@ export class Jugadora {
   private figura?: Figura;
   /** La melena y las mangas, que se mueven con inercia. */
   private colgantes: Colgante[] = [];
+  /** El ruedo de la falda, que barre el suelo. */
+  private arrastre?: Arrastre;
   private claridad = 1;
   private readonly ambiente: Ambiente;
   private mezclador?: THREE.AnimationMixer;
@@ -49,12 +52,13 @@ export class Jugadora {
     this.figura = new Figura(scene, this.ambiente, true);
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) {
-      clip.tracks = clip.tracks.filter((pista) => !/(Melena|Coleta|Manga(Left|Right))\d/.test(pista.name)); // Esas las mueve la inercia.
+      clip.tracks = clip.tracks.filter((pista) => !/(Melena|Coleta|Manga(Left|Right)|Arrastre)\d/.test(pista.name)); // Esas las mueve la inercia.
       const accion = this.mezclador.clipAction(clip);
       accion.play().setEffectiveWeight(clip.name === 'Reposo' ? 1 : 0);
       this.acciones.set(clip.name, accion);
     }
     this.modelo.add(scene);
+    this.arrastre = new Arrastre(scene);
     this.colgantes = [...PELO, ...MANGAS].map((caida) => new Colgante(scene, caida));
     // Un vistazo a la postura en que se cosió la ropa, para aprender cómo cuelga cada cosa.
     const [reposo, vestirse] = [this.acciones.get('Reposo'), this.acciones.get('Vestirse')];
@@ -106,6 +110,7 @@ export class Jugadora {
       this.grupo.rotation.y = actual + diferencia * (1 - Math.exp(-10 * dt));
     }
     for (const colgante of this.colgantes) colgante.actualizar(dt);
+    this.arrastre?.actualizar();
   }
 
   /** Mezcla reposo, andar y correr según la velocidad. */

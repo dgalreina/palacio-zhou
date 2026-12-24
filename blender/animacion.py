@@ -213,7 +213,7 @@ def en_descanso(rig, postura):
             "LeftShoulder": mece("LeftShoulder", (Y, 3.0 - 0.8 * aire)),
             "RightShoulder": mece("RightShoulder", (Y, -2.0 + 0.8 * aire)),
             "LeftArm": mece("LeftArm", (X, 5 + 0.8 * peso), (Y, 6)),
-            "RightArm": mece("RightArm", (X, 3 + 0.8 * peso), (Y, -5)),
+            "RightArm": mece("RightArm", (X, -7 + 0.8 * peso), (Y, -6)),
             "LeftForeArm": mece("LeftForeArm", (X, 3 + 0.8 * aire)),
             "RightForeArm": mece("RightForeArm", (X, -38 + 1.6 * math.sin(a - 0.3)), (Z, 26)),
             "LeftHand": mece("LeftHand", (X, 2 + 1.0 * aire)),
