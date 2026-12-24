@@ -1,4 +1,4 @@
-# Palacio Zhou
+# Primaveras y Otoños (repositorio: palacio-zhou)
 
 Minijuego 3D de navegador con acabado realista, ambientado en un palacio real
 de la dinastía Zhou (hay rey, no emperador). La protagonista es una mujer de la
@@ -54,5 +54,6 @@ src/rayos.ts; los reflejos de la laca y los metales, en src/lustre.ts;
 la calidad es la misma en móvil y PC, y solo baja la resolución si va lento.
 La carga está en src/carga.ts (descargas a la vez con reintentos, tanto por ciento, errores en pantalla y modo
 compatible, `?compatible`: WebGL y resolución 1; solo si se elige, y con un letrero en el juego); arranca en src/inicio.ts, antes de que llegue el resto del juego.
+La pintura de la carga (public/intro, vertical y horizontal, de estilo Qing) la hizo OpenAI a partir de capturas; el 春秋, a pincel, también es suyo y se estampó aparte.
 El sol y MAPA_ESCALA deben valer lo mismo en blender/palacio.py y src/escena.ts.
 Cada push a main publica la web en https://dgalreina.github.io/palacio-zhou/.

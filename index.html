@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" href="data:," />
-    <title>Palacio Zhou</title>
+    <title>Primaveras y Otoños</title>
     <link rel="stylesheet" href="/src/estilos.css" />
     <script>
       // Por si no llega ni el programa que enseña los errores, o el navegador es muy antiguo.
@@ -22,15 +22,23 @@
   </head>
   <body>
     <div id="carga">
-      <p id="tanto">0 %</p>
-      <progress id="barra" max="1" value="0" aria-label="Carga"></progress>
-      <p id="fase">Abriendo las puertas del palacio…</p>
-      <p id="detalle"></p>
-      <div id="fallo" role="alert" hidden>
-        <p id="mensaje"></p>
-        <button id="reintentar" type="button">Reintentar</button>
-        <button id="compatible" type="button">Modo compatible</button>
-        <pre id="tecnico"></pre>
+      <picture>
+        <source media="(orientation: landscape)" srcset="/intro/horizontal.webp" />
+        <img src="/intro/vertical.webp" alt="Pintura en seda: una dama de rojo bajo un almendro en flor" fetchpriority="high" />
+      </picture>
+      <div id="pie">
+        <h1>Primaveras y Otoños</h1>
+        <div id="marcha">
+          <progress id="barra" max="1" value="0" aria-label="Carga"></progress>
+          <p><span id="tanto">0 %</span> · <span id="fase">Abriendo las puertas del palacio…</span></p>
+          <p id="detalle"></p>
+        </div>
+        <div id="fallo" role="alert" hidden>
+          <p id="mensaje"></p>
+          <button id="reintentar" type="button">Reintentar</button>
+          <button id="compatible" type="button">Modo compatible</button>
+          <pre id="tecnico"></pre>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/inicio.ts"></script>

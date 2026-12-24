@@ -93,7 +93,7 @@ export function romper(error: Error, mensaje: string) {
   visto.add(error);
   rota = true;
   clearTimeout(vigia);
-  if (abierta) for (const id of ['tanto', 'barra', 'fase', 'detalle']) $(id).hidden = true;
+  if (abierta) $('marcha').hidden = true;
   pantalla.hidden = false;
   pantalla.classList.remove('abierta');
   avisar(mensaje, `Paso: ${abierta ? 'jugando' : paso}\n${error.message}`);
@@ -105,7 +105,10 @@ export function abrir() {
   clearTimeout(vigia);
   marcar(null);
   pantalla.classList.add('abierta');
-  setTimeout(() => (pantalla.hidden = !rota), 1000); // Cuando acaba de desvanecerse.
+  setTimeout(() => {
+    pantalla.hidden = !rota;
+    pantalla.querySelector('picture')?.remove(); // La pintura ya no hace falta, y ocupa memoria.
+  }, 1600); // Cuando acaba de desvanecerse.
   if (compatible) anunciarModo();
 }
 
@@ -201,7 +204,7 @@ export function empezar(): boolean {
   };
   $('compatible').hidden = compatible;
   if (cortada) {
-    $('fase').textContent = '';
+    $('marcha').hidden = true;
     avisar(`La última vez la carga se quedó a medias.${compatible ? '' : ' Puedes volver a intentarlo o probar el modo compatible.'}`, `Paso: ${cortada}`);
     return false;
   }
