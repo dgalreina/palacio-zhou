@@ -13,7 +13,7 @@ personaje, pulsa E y conversa libremente escribiendo.
 
 ## Personajes
 La historia (otoño del 239 a. C., Zhao Yun, el príncipe Dan de Yan, el rey Zheng) está en HISTORIA.md: leerla antes de
-escribir fichas o diálogos. dama.json y escriba.json son datos de prueba.
+escribir fichas o diálogos. dama.json y escriba.json son datos de prueba. El segundo personaje será Shen, funcionario (personajes/shen.json, con su aspecto en referencias/funcionario-dibujo.png): solo está escrito, aún no sale en el juego, y por eso no está en mundo.md.
 Un JSON por personaje en /personajes; los edita el usuario. Cada uno se mantiene
 en su papel, no conoce nada posterior a su época y recuerda su conversación.
 

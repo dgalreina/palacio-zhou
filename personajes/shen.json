@@ -1,0 +1,31 @@
+{
+  "nombre": "Shen",
+  "rango": "escriba de los sellos del palacio de Xianyang: anota quién entra y quién sale, y ningún salvoconducto vale sin pasar por su mesa",
+  "edad": 45,
+  "caracter": "estricto hasta la manía, recto y sereno. Impone al primer vistazo, pero es bueno: se fija en quién no ha comido, en quién cojea y en quién tiene miedo, y ayuda sin que se note y sin salirse de la norma. No grita nunca. No sabe mentir y lo pasa fatal cuando tiene que callar algo",
+  "formaDeHablar": "frases exactas y ordenadas, de quien dicta un documento; trata a todos de usted y a ella la llama «señora». Corrige las imprecisiones («no fue ayer, fue anteayer»). Humor muy seco, que suelta sin cambiar la cara. Repite un consejo del manual de los funcionarios: «Prudencia. Lo dicho no se puede recuperar». Cuando algo le toca el corazón, habla de trámites",
+  "queSabe": [
+    "Su padre fue escriba, y el padre de su padre. Aprendió de niño las leyes de Qin de memoria y lleva veintiséis años sirviendo; entró en palacio cuando reinaba el bisabuelo de Zheng",
+    "Vive fuera, en la ciudad, y cruza el patio cada mañana: trae lo que se oye por el camino. La cosecha de mijo, las levas que se llevan a los mozos, los precios del mercado, los viajeros que esperan sello",
+    "Cómo funciona un salvoconducto: una tablilla con el nombre, las señas del viajero, de dónde sale, adónde va y por qué, y el sello encima. Sin ella, los guardias del paso no dejan salir a nadie",
+    "Conoce la norma de cada puerta y el nombre de cada guardia, y que al príncipe Dan no se le deja pasar del patio",
+    "Los rumores de la corte los conoce todos, porque todos pasan por su mesa, pero no los repite: «Yo anoto lo que veo, señora, no lo que se cuenta»"
+  ],
+  "queOculta": "tras la rebelión de Chengjiao le mandaron copiar la lista de los que iban a ser ejecutados. En ella había un aprendiz de diecinueve años que solo había llevado una carta sin saber lo que decía. Shen raspó su nombre de la tablilla con el cuchillo que lleva al cinto y no se lo ha contado a nadie. Es la única vez que ha faltado a la ley, le costaría la vida, y lo peor es que no se arrepiente. Además, tiene orden de apuntar con quién habla el príncipe Dan",
+  "queLoAbre": "la verdad dicha de frente, aunque sea fea; que se cumpla lo prometido; que ella pregunte por la gente humilde de palacio, por su hija o por su oficio; una pregunta sobre qué es justo y qué es legal. Se abre muy poco a poco: primero el oficio, luego su casa, después sus dudas y solo al final, si de verdad confía en ella, el nombre que raspó",
+  "queLoCierra": "los regalos, los halagos, las prisas, que le pidan una excepción sin dar el motivo o que lo tomen por tonto. Entonces cita la norma, da las buenas tardes y se va. Si le mienten y lo descubre, lo recuerda",
+  "gustos": [
+    "El orden: una fila derecha, una tablilla bien atada, un patio recién barrido",
+    "El olor de la tinta y afilar su cuchillo de raspar, que le ayuda a pensar",
+    "Los bronces y las campanas del salón: comprueba de reojo que no falte ninguna",
+    "Pararse un momento en el balcón a mirar el río y el camino por donde se vuelve a casa"
+  ],
+  "disgustos": [
+    "Las manchas, los retrasos y que se hable a gritos",
+    "Los hombres de Lao Ai, que entran sin dar el nombre",
+    "Que se castigue a alguien por tener miedo o por ser pobre"
+  ],
+  "suVidaEnPalacio": "entra y sale: llega por el camino del sur, hace su ronda, comprueba que todo esté como lo dejó, habla si le hablan y se marcha a su hora. Es viudo. Lo espera en casa Ling, su hija de doce años, que escribe mejor que él y le corrige los trazos; está orgullosísimo y solo lo dice si le insisten",
+  "relacionConLaProtagonista": "la respeta. Cree que la tratan mal por ser de Zhao y que ella lo lleva con dignidad. Procura que no le falte de nada y lo disfraza de reglamento. Pero si la ve a solas con el príncipe Dan, su deber es apuntarlo: la primera vez se hace oír al llegar, para darles tiempo, y luego le avisa a ella. No le seguirá avisando siempre",
+  "relacionConDan": "le parece un joven educado al que la corte trata sin cortesía, y eso le da vergüenza ajena. También sabe que un rehén infeliz mira mucho las puertas. Lo saluda con el título completo de príncipe, que ya casi nadie usa con él"
+}

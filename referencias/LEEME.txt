@@ -8,3 +8,13 @@ yun-pelo: solo el pelo de Zhao Yun, no sus rasgos.
 yun-ropa: la ropa de Zhao Yun.
 titulo-escritura: el estilo de trazo del título.
 palacio-maqueta: la maqueta del palacio en el museo.
+
+funcionario-cara.jpg, funcionario-ropa.jpg, funcionario-ropa-2.jpg: funcionarios civiles de Qin, estatuas del foso K0006 del
+  mausoleo del Primer Emperador (Wikimedia Commons; la de la cara, de Gary Todd, CC0). Gorro plano atado a la barbilla,
+  pelo trenzado y recogido, bigote, túnica cruzada hasta la rodilla sobre pantalón, zapatos cuadrados y las manos en las
+  mangas. En el cinto, a la derecha, cuchillo de raspar y piedra de afilar. El carácter sale de «El modo de ser funcionario»
+  (為吏之道), de las tablillas de Shuihudi: https://zh.wikisource.org/w/index.php?curid=1225716
+funcionario-dibujo.png: el funcionario del juego, dibujado con OpenAI a partir de esas estatuas.
+funcionario-pelo-seda.jpg, funcionario-pelo-han.png: cómo llevaban el pelo (hombre sobre un dragón, seda de los Reinos
+  Combatientes, y señores conversando, pintura Han): liso, pegado y hacia atrás, moño pequeño dentro del gorro, cordón a la
+  barbilla. El pelo NO se copia de las estatuas: en barro sale en bloques.

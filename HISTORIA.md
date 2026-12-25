@@ -42,9 +42,27 @@ Unos 25 años. Es el joven del salón.
   cuándo se ausenta el rey), pero le cuesta pedírselo porque la pondría en peligro.
 - Según cómo le hable ella, se abre, disimula o miente.
 
+## Shen, escriba de los sellos (inventado)
+
+45 años. El funcionario que entra y sale de palacio.
+
+- Anota quién entra y quién sale, y ningún salvoconducto vale sin su sello. Es híper estricto y muy buena persona.
+- Su nombre significa «prudente». Su frase sale de un manual de Qin para funcionarios, hallado en Shuihudi, que
+  también pide ser firme sin violencia, no decidir con ira y no castigar al inocente: es su forma de ser.
+- Es viudo. Vive en la ciudad con su hija Ling, de 12 años, que escribe mejor que él.
+- Siente respeto por Zhao Yun y cierta vergüenza por cómo tratan a Dan, pero tiene orden de apuntar con quién habla él.
+- **Lo que esconde:** tras la rebelión de Chengjiao raspó de la lista de condenados el nombre de un aprendiz de 19 años,
+  inocente. Es su única falta a la ley, le costaría la vida, y no se arrepiente.
+- **Lo que aporta:** noticias de fuera y la única puerta de salida para Dan. No se le compra ni se le engaña: solo
+  ayudaría si llegara a creer que lo justo y lo legal ya no son lo mismo.
+- **Lo que pregunta la historia:** ¿merece Dan que Shen se juegue la vida? ¿Se la jugaría Zhao Yun pidiéndoselo?
+
 ## El peligro
 
 Una concubina de Zhao y un rehén de Yan hablando a solas es motivo de sobra para acusarlos de traición. Los dos lo saben.
+
+Shen es ese peligro con cara: si los ve juntos, su deber es apuntarlo. La primera vez se hace oír al llegar y luego avisa a
+Zhao Yun. Tampoco él está a salvo: quien sepa lo del nombre raspado tiene su vida en la mano.
 
 ## Lo que aún no ha pasado
 
@@ -58,11 +76,14 @@ Nadie en el juego puede saberlo; sirve para sembrar pistas.
 
 ## Licencias
 
+- Shen, su hija, el aprendiz y su cargo exacto son inventados. Su aspecto sale de las estatuas de funcionarios de la tumba del
+  Primer Emperador y de pinturas antiguas; el manual que cita es auténtico.
 - No se sabe cuándo llegó Dan a Qin: tenerlo ya aquí en el 239 es cosa nuestra. Tampoco se sabe su edad.
 - Zhao Yun, su infancia con los dos y todo lo que pasa entre ellos es inventado.
 - El palacio copia el edificio nº 1 de Xianyang; no se sabe quién usaba cada sala.
 
 ## Por decidir
 
+- Qué pasa exactamente si Shen los apunta, y si Dan puede llegar a conseguir el salvoconducto.
 - Si Zheng aparece en persona más adelante.
 - Si la historia tiene finales distintos según lo que hable y haga Zhao Yun.

@@ -8,6 +8,8 @@ const ARRASTRE = 0.88;
 /** Cuánto puede entrar un punto hacia la espalda, y separarse de lado, en metros. */
 const HUNDE = 0.004;
 const LADO = 0.13;
+/** Altura de los hombros sobre el hueso del pecho, en metros: de ahí abajo hay espalda en que apoyarse. */
+const HOMBROS = 0.22;
 /** Lo que se dejan separar dos mechones vecinos, en veces su distancia de reposo. */
 const ABRE = 1.7;
 /** Si de una imagen a otra salta más que esto, se recoloca sin columpiarse. */
@@ -61,6 +63,8 @@ interface Eslabon {
   dobla: number;
   /** Lo separado que está de la falda al coserla. */
   aparte: number;
+  /** Su sitio en reposo visto desde la espalda, si cuelga de más arriba. */
+  posado?: THREE.Vector3;
   punto: THREE.Vector3;
   velocidad: THREE.Vector3;
   meta: THREE.Vector3;
@@ -81,6 +85,8 @@ const q3 = new THREE.Quaternion();
 export class Colgante {
   private readonly cadenas: Eslabon[][] = [];
   private readonly pecho?: THREE.Object3D;
+  /** La espalda en que descansa, cuando cuelga de la cabeza: al inclinarse el cuerpo, el pelo a plomo se metería en ella. */
+  private espalda?: THREE.Object3D;
   private reloj = 0;
   /** De 0 a 1, una manga que descansa en la forma que ya trae: no cuelga a plomo ni la aparta la falda. */
   posada = 0;
@@ -105,6 +111,10 @@ export class Colgante {
     if (!this.pecho) return;
     if (!caida.apoya) this.bulto = this.medirFalda();
     const alPecho = this.pecho.matrixWorld.clone().invert();
+    if (caida.apoya === 'espalda' && !/Spine2$/.test(this.pecho.name)) modelo.traverse((o) => {
+      if (/Spine2$/.test(o.name)) this.espalda = o;
+    });
+    const aLaEspalda = this.espalda?.matrixWorld.clone().invert().multiply(this.pecho.matrixWorld);
     for (let c = 0; huesos.has(`${c}_0`); c++) {
       const cadena: Eslabon[] = [];
       for (let i = 0; huesos.has(`${c}_${i}`); i++) {
@@ -121,6 +131,7 @@ export class Colgante {
         e.largo = i > 0 ? e.sitio.distanceTo(cadena[i - 1]!.sitio) : 0;
         e.dobla = THREE.MathUtils.lerp(...caida.dobla, i / n);
         e.firme = THREE.MathUtils.lerp(...caida.firme, (i / n) ** 0.6);
+        if (aLaEspalda) e.posado = e.sitio.clone().applyMatrix4(aLaEspalda);
       });
       this.cadenas.push(cadena);
     }
@@ -145,6 +156,7 @@ export class Colgante {
   actualizar(dt: number) {
     if (!this.pecho || dt <= 0) return;
     this.pecho.updateWorldMatrix(true, false);
+    this.espalda?.updateWorldMatrix(true, false);
     const raiz = this.cadenas[0]![0]!;
     const giroModelo = this.modelo.getWorldQuaternion(q1);
     // La primera vez está en la postura en que se cosió la ropa: así es como cuelga a plomo.
@@ -161,6 +173,7 @@ export class Colgante {
           v2.subVectors(e.sitio, cadena[0]!.sitio).applyQuaternion(aPlomo).add(cadena[0]!.meta);
           e.meta.lerp(v2, aplomo * Math.sqrt(i / (cadena.length - 1)));
         }
+        if (this.espalda && i > 0) this.descansar(e.meta, cadena);
         if (!this.colocada && !this.caida.apoya) {
           const p = this.modelo.worldToLocal(v2.copy(e.meta));
           e.aparte = THREE.MathUtils.clamp(Math.hypot(p.x, p.z) - this.hastaFalda(p), ...GROSOR);
@@ -222,6 +235,21 @@ export class Colgante {
         e.velocidad.copy(e.punto).sub(antes).divideScalar(h);
       });
     });
+  }
+
+  /** Saca de la espalda un punto que cuelga de la cabeza, hasta la hondura que tiene su cadena en reposo a esa altura. */
+  private descansar(punto: THREE.Vector3, cadena: Eslabon[]) {
+    const p = this.espalda!.worldToLocal(punto);
+    const k = cadena.findIndex((e) => e.posado!.y < p.y);
+    // Por encima del primer punto cuelga de la nuca, no de la espalda.
+    if (k !== 0) {
+      const abajo = cadena[k < 0 ? cadena.length - 1 : k]!.posado!;
+      const arriba = cadena[(k < 0 ? cadena.length - 1 : k) - 1]!.posado!;
+      const t = THREE.MathUtils.clamp((p.y - abajo.y) / (arriba.y - abajo.y), 0, 1);
+      const fondo = THREE.MathUtils.lerp(abajo.z, arriba.z, t);
+      if (p.z > fondo) p.z += (fondo - p.z) * THREE.MathUtils.smoothstep(HOMBROS - p.y, 0, 0.08);
+    }
+    this.espalda!.localToWorld(p);
   }
 
   /** Lo que sobresale la capa de fuera, la gasa de ella o el manto de él, alrededor del cuerpo. */
