@@ -36,7 +36,8 @@ provisional con colisiones (las medidas están en src/plano.ts).
 Las conversaciones van por voz, sin texto en pantalla: al acercarse al príncipe Dan sale el botón «Hablar» (o la E). src/charla.ts lleva la charla y la recuerda en el navegador; src/dictado.ts oye con el dictado del navegador; src/altavoz.ts hace sonar las frases, con eco de salón. servidor/charla.ts (sin saber quién lo sirve) pide la respuesta a Claude y la parte en frases; servidor/voz.ts les pone la voz masculina de Google, la misma de trainer; servidor/local.ts lo engancha a vite y servidor/lambda.ts lo sirve en internet (Lambda `PrimaverasStack`, en eu-west-1, montada en infra/; lee las claves de trainer en SSM). La ficha es personajes/dan.json y lo que sabe toda la corte, personajes/mundo.md: ahí nunca va nada del futuro. Claves en .env: ANTHROPIC_API_KEY y GOOGLE_TTS_API_KEY. La dirección del servidor está en .env.production. Tras cambiar servidor/ o personajes/ hay que volver a desplegar, con permiso del usuario:
   cd infra && npm ci && npx cdk deploy
 No hay tope de gasto: el usuario prefirió no ponerlo por ahora (25-12-2026).
-Falta: que Dan mueva la boca al hablar.
+La boca de Dan la mueve el juego, sin tocar su modelo: src/boca.ts calcula al cargar cuánto arrastra la mandíbula a cada punto de la piel y de la barba (medidas a mano de su cara: si cambia blender/cortesano.py, revisarlas), oscurece el hueco y pone los dientes; src/expresion.ts la abre según suena su voz (`voz`, en src/altavoz.ts) y suma los gestos de manos, cabeza y cejas al reposo. Son pequeños a propósito, por la ropa.
+Falta: que Dan parpadee.
 El usuario ha adelantado parte de la fase 3: la protagonista, con ropa, pelo y
 animaciones (reposo, andar, correr), ya está en el juego. Se genera con Blender y
 MPFB; tras cambiar algo en blender/*.py hay que volver a exportar:

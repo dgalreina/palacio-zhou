@@ -2,6 +2,7 @@ import type * as THREE from 'three/webgpu';
 import type { Frase, Turno } from '../servidor/charla';
 import { Altavoz } from './altavoz';
 import { Dictado } from './dictado';
+import type { Animo } from './expresion';
 
 /** El servidor de las conversaciones. El de la web publicada está en .env.production. */
 const SERVIDOR: string = import.meta.env.VITE_CHARLA ?? (import.meta.env.DEV ? '/api/charla' : '');
@@ -11,7 +12,7 @@ const LEJOS = 4.5;
 const RECUERDOS = 40;
 const MEMORIA = 'charla-dan';
 
-type Estado = 'libre' | 'escucha' | 'piensa' | 'habla';
+type Estado = Animo['estado'];
 const ROTULOS: Record<Estado, string> = { libre: 'Hablar', escucha: 'Te escucha…', piensa: '…', habla: 'Interrumpir' };
 
 function recordar(): Turno[] {
@@ -63,6 +64,11 @@ export class Charla {
     if (!cerca) this.cortar();
     // Lo despierta ya, para que la primera respuesta no tarde más que las otras.
     else fetch(SERVIDOR).catch(() => {});
+  }
+
+  /** Cómo está el personaje ahora mismo, para mover su boca y sus gestos. */
+  animo(): Animo {
+    return { estado: this.estado, ...this.altavoz.voz() };
   }
 
   private poner(estado: Estado) {

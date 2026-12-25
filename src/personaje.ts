@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Bloque } from './colisiones';
+import { Expresion, type Animo } from './expresion';
 import { Figura } from './figura';
 import { claridadEn } from './escena';
 import { Ambiente, type Luces } from './luz';
@@ -23,6 +24,7 @@ export class Personaje {
   /** Se cumple cuando ya se puede ver (o si no se ha podido cargar). */
   readonly lista: Promise<void>;
   private figura?: Figura;
+  private expresion?: Expresion;
   private readonly mirada: THREE.Object3D[] = [];
   private mezclador?: THREE.AnimationMixer;
   private giro = 0;
@@ -60,6 +62,7 @@ export class Personaje {
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) this.mezclador.clipAction(clip).play();
     this.grupo.add(scene);
+    this.expresion = new Expresion(scene, this.grupo);
   }
 
   /** Deja de dibujarse fuera de la vista: las mallas animadas no se descartan solas. */
@@ -69,9 +72,12 @@ export class Personaje {
     this.figura?.detallar(camara.position.distanceTo(this.volumen.center));
   }
 
-  actualizar(objetivo: THREE.Vector3, dt: number) {
+  /** `animo`, si está conversando: mueve la boca y gesticula. */
+  actualizar(objetivo: THREE.Vector3, dt: number, animo?: Animo) {
     if (!this.mezclador || !this.grupo.visible) return;
+    this.expresion?.retirar();
     this.mezclador.update(dt);
+    this.expresion?.actualizar(dt, animo);
 
     const dx = objetivo.x - this.grupo.position.x;
     const dz = objetivo.z - this.grupo.position.z;

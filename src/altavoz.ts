@@ -1,11 +1,17 @@
 /** Cuánto se oye el eco del salón frente a la voz, y cuánto dura. */
 const ECO = 0.16;
 const DURACION_ECO = 1.1;
+/** Volumen que se toma por silencio y por boca abierta del todo. */
+const SILENCIO = 0.012;
+const GRITO = 0.36;
 
 /** Hace sonar las frases de un personaje una detrás de otra, con un poco de eco de salón. */
 export class Altavoz {
   private contexto?: AudioContext;
   private salida?: AudioNode;
+  private oido?: AnalyserNode;
+  private onda = new Float32Array(0);
+  private tonos = new Uint8Array(0);
   private libreEn = 0;
   /** La última frase recibida: la siguiente no se coloca antes, aunque se descomprima más deprisa. */
   private ultima: Promise<unknown> = Promise.resolve();
@@ -30,6 +36,13 @@ export class Altavoz {
   private crearSalon(contexto: AudioContext) {
     const entrada = contexto.createGain();
     entrada.connect(contexto.destination);
+    // Se escucha la voz limpia, sin el eco: es lo que mueve la boca.
+    this.oido = contexto.createAnalyser();
+    this.oido.fftSize = 1024;
+    this.oido.smoothingTimeConstant = 0.35;
+    this.onda = new Float32Array(this.oido.fftSize);
+    this.tonos = new Uint8Array(this.oido.frequencyBinCount);
+    entrada.connect(this.oido);
     const largo = Math.round(contexto.sampleRate * DURACION_ECO);
     const impulso = contexto.createBuffer(2, largo, contexto.sampleRate);
     for (let canal = 0; canal < 2; canal++) {
@@ -66,6 +79,27 @@ export class Altavoz {
     });
     clearTimeout(aviso);
     this.sonando.delete(fuente);
+  }
+
+  /** Cómo suena ahora mismo: `fuerza` de 0 a 1 y `redonda` de -1 (una «i») a 1 (una «u»). */
+  voz() {
+    if (!this.oido || !this.sonando.size) return { fuerza: 0, redonda: 0 };
+    this.oido.getFloatTimeDomainData(this.onda as Float32Array<ArrayBuffer>);
+    let suma = 0;
+    for (const v of this.onda) suma += v * v;
+    const volumen = Math.sqrt(suma / this.onda.length);
+    const fuerza = Math.min(1, Math.max(0, (volumen - SILENCIO) / (GRITO - SILENCIO))) ** 0.8;
+    // En la «o» y la «u» casi todo es grave; en la «i» y la «e» hay mucho agudo.
+    this.oido.getByteFrequencyData(this.tonos as Uint8Array<ArrayBuffer>);
+    const hercios = this.contexto!.sampleRate / this.oido.fftSize;
+    const media = (desde: number, hasta: number) => {
+      const [a, b] = [Math.round(desde / hercios), Math.round(hasta / hercios)];
+      let total = 0;
+      for (let i = a; i < b; i++) total += this.tonos[i]!;
+      return total / (b - a);
+    };
+    const agudo = media(1500, 3000) / (media(250, 900) + 1);
+    return { fuerza, redonda: Math.min(1, Math.max(-1, (0.63 - agudo) * 3.5)) };
   }
 
   callar() {

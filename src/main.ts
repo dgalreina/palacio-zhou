@@ -67,7 +67,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, charla } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -167,7 +167,7 @@ renderer.setAnimationLoop(() => {
   vista.setFromProjectionMatrix(proyeccion, camara.camara.coordinateSystem);
   for (const p of gente) {
     p.mirarDesde(camara.camara, vista);
-    p.actualizar(jugadora.grupo.position, dt);
+    p.actualizar(jugadora.grupo.position, dt, p === gente[0] ? charla.animo() : undefined);
   }
   jugadora.iluminar(claridadEn(jugadora.grupo.position), dt);
   // Se mide donde está la cámara, que es lo que se ve.
