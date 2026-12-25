@@ -15,6 +15,8 @@ import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { INICIO, personajes, piezas } from './plano';
+import { Rutas } from './rutas';
+import { Vida } from './vida';
 
 const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: compatible });
 const nitidez = new Nitidez(renderer, Math.min(window.devicePixelRatio, compatible ? 1 : 2));
@@ -47,10 +49,12 @@ cargarCon(renderer);
 const { escena, lista: palacio } = crearEscena();
 const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
 const luces = new Luces(escena);
-const gente = personajes.map((puesto) => new Personaje(puesto, luces));
+const rutas = new Rutas(piezas);
+const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
 for (const { grupo } of gente) escena.add(grupo);
 const charla = new Charla(gente[0].grupo.position);
-const bloques = [...piezas, ...gente.map((p) => p.bloque)];
+const vida = new Vida(gente[0], charla, piezas);
+const bloques = [...piezas, ...gente.map((p) => p.caminante.bloque)];
 const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
@@ -67,7 +71,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, charla } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, charla, vida } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -158,16 +162,19 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(reloj.getDelta(), 0.1);
   if (!cargando) {
     nitidez.medir(reloj.getDelta());
-    charla.actualizar(jugadora.grupo.position);
+    charla.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);
+    vida.actualizar(dt, jugadora);
   }
-  jugadora.actualizar(camara.giro, dt);
-  camara.actualizar(jugadora.grupo.position, dt);
+  // Mientras él anda no hay cara a cara: la cámara la sigue a ella.
+  const interlocutor = gente[0].caminante.andando ? undefined : charla.interlocutor;
+  jugadora.actualizar(camara.giro, dt, interlocutor);
+  camara.actualizar(jugadora.grupo.position, dt, interlocutor);
   camara.camara.updateMatrixWorld();
   proyeccion.multiplyMatrices(camara.camara.projectionMatrix, camara.camara.matrixWorldInverse);
   vista.setFromProjectionMatrix(proyeccion, camara.camara.coordinateSystem);
   for (const p of gente) {
     p.mirarDesde(camara.camara, vista);
-    p.actualizar(jugadora.grupo.position, dt, p === gente[0] ? charla.animo() : undefined);
+    p.actualizar(jugadora.grupo.position, dt, p === gente[0] ? vida.animo() : undefined);
   }
   jugadora.iluminar(claridadEn(jugadora.grupo.position), dt);
   // Se mide donde está la cámara, que es lo que se ve.

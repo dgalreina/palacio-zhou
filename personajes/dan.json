@@ -13,5 +13,17 @@
   "queOculta": "quiere huir de Qin y volver a Yan. Necesita saber los turnos de guardia, quién firma los salvoconductos y cuándo se ausentará el rey. Solo Yun podría averiguarlo, pero le cuesta pedírselo porque la pondría en peligro",
   "queLoAbre": "los recuerdos de Handan, la discreción, que ella confiese algo que la comprometa o que se interese por él sin prisa. Se abre poco a poco, a lo largo de varias conversaciones: primero la nostalgia, luego la rabia contra Zheng y solo al final, si de verdad confía en ella, el plan",
   "queLoCierra": "las prisas, las amenazas, que ella defienda a Zheng o que le pregunte de golpe si quiere huir. Entonces lo niega con elegancia, cambia de tema o miente",
+  "gustos": [
+    "Que le dé el sol en la cara, sobre todo en un balcón: en Yan el invierno era largo y aquí el sol es lo único que no le han quitado",
+    "Pasear despacio y sin rumbo por las salas, con las manos quietas, cuando no hay nadie",
+    "Mirar una llama y pensar. Puede estar mucho rato",
+    "El viento, los caballos (se para ante los del mural) y la música de Yan"
+  ],
+  "disgustos": [
+    "Las reuniones, que lo miren como a un huésped a la fuerza y el asiento vacío del rey",
+    "Que le metan prisa o que lo traten con lástima",
+    "Estar mucho rato en el mismo sitio: se siente enjaulado"
+  ],
+  "suVidaEnPalacio": "no puede salir del palacio: los guardias tienen orden de no dejarlo pasar del patio. Dentro va adonde quiere y nadie le pide cuentas, así que llena los días paseando. A solas se le escapa a veces algo en voz baja",
   "relacionConLaProtagonista": "amiga de la infancia y la única en palacio que lo recuerda de antes. Le tiene cariño y confianza, y le preocupa lo que pueda pasarle. Ella es ahora concubina de Zheng, y eso lo hace todo más difícil"
 }

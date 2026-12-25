@@ -6,6 +6,7 @@ import { Figura } from './figura';
 import { Ambiente, type Luces } from './luz';
 import { cargarModelo } from './modelos';
 import { Colgante, MANGAS, PELO } from './melena';
+import { Parpadeo } from './parpadeo';
 
 const ANDAR = 2.2;
 const DEPRISA = 4.5;
@@ -23,6 +24,7 @@ export class Jugadora {
   private colgantes: Colgante[] = [];
   /** El ruedo de la falda, que barre el suelo. */
   private arrastre?: Arrastre;
+  private parpadeo?: Parpadeo;
   private claridad = 1;
   private readonly ambiente: Ambiente;
   private mezclador?: THREE.AnimationMixer;
@@ -30,6 +32,7 @@ export class Jugadora {
   private caida = 0;
   private readonly velocidad = new THREE.Vector3();
   private readonly pedida = new THREE.Vector3();
+  private readonly rumbo = new THREE.Vector3();
 
   constructor(
     private readonly bloques: readonly Bloque[],
@@ -43,6 +46,7 @@ export class Jugadora {
   private async cargar() {
     const { scene, animations } = await cargarModelo('protagonista.glb');
     this.figura = new Figura(scene, this.ambiente, true);
+    this.parpadeo = new Parpadeo(scene);
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) {
       clip.tracks = clip.tracks.filter((pista) => !/(Melena|Coleta|Manga(Left|Right)|Arrastre)\d/.test(pista.name)); // Esas las mueve la inercia.
@@ -63,7 +67,17 @@ export class Jugadora {
     reposo?.setEffectiveWeight(1);
   }
 
-  actualizar(giroCamara: number, dt: number) {
+  /** Va andando o corriendo porque lo pide quien juega. */
+  get enMarcha() {
+    return this.pedida.lengthSq() > 0;
+  }
+
+  get rapidez() {
+    return this.velocidad.length();
+  }
+
+  /** `interlocutor`: con quién habla; parada, se vuelve hacia él. */
+  actualizar(giroCamara: number, dt: number, interlocutor?: THREE.Vector3) {
     const { lado, frente, deprisa } = leerMovimiento();
     const sen = Math.sin(giroCamara);
     const cos = Math.cos(giroCamara);
@@ -79,15 +93,17 @@ export class Jugadora {
     this.apoyar(alturaPrevia, dt);
     this.animar(dt);
 
-    if (this.pedida.lengthSq() > 0) {
-      const rumbo = Math.atan2(this.pedida.x, this.pedida.z);
+    const hacia = this.enMarcha ? this.pedida : interlocutor && this.rumbo.subVectors(interlocutor, posicion);
+    if (hacia) {
+      const rumbo = Math.atan2(hacia.x, hacia.z);
       const actual = this.grupo.rotation.y;
       // Diferencia llevada a [-π, π] para girar siempre por el lado corto.
       const diferencia = Math.atan2(Math.sin(rumbo - actual), Math.cos(rumbo - actual));
-      this.grupo.rotation.y = actual + diferencia * (1 - Math.exp(-10 * dt));
+      this.grupo.rotation.y = actual + diferencia * (1 - Math.exp((this.enMarcha ? -10 : -4) * dt));
     }
     for (const colgante of this.colgantes) colgante.actualizar(dt);
     this.arrastre?.actualizar();
+    this.parpadeo?.actualizar(dt);
   }
 
   /** Mezcla reposo, andar y correr según la velocidad. */

@@ -37,7 +37,10 @@ Las conversaciones van por voz, sin texto en pantalla: al acercarse al príncipe
   cd infra && npm ci && npx cdk deploy
 No hay tope de gasto: el usuario prefirió no ponerlo por ahora (25-12-2026).
 La boca de Dan la mueve el juego, sin tocar su modelo: src/boca.ts calcula al cargar cuánto arrastra la mandíbula a cada punto de la piel y de la barba (medidas a mano de su cara: si cambia blender/cortesano.py, revisarlas), oscurece el hueco y pone los dientes; src/expresion.ts la abre según suena su voz (`voz`, en src/altavoz.ts) y suma los gestos de manos, cabeza y cejas al reposo. Son pequeños a propósito, por la ropa.
-Falta: que Dan parpadee.
+Los dos parpadean con src/parpadeo.ts, que mide él solo los párpados de cualquier cara. Al hablar, la cámara encuadra las dos caras (`CHARLA`, en src/camara.ts) y ella se vuelve hacia él; vuelve a su sitio si ella anda o tras 9 s de silencio.
+Dan tiene vida propia (src/vida.ts): a solas, la IA elige adónde va y qué piensa o murmura, según sus gustos (`gustos`, en dan.json) y lo hablado; el juego lo ejecuta. Los sitios están en src/lugares.ts, que también lee el servidor. No sale de la terraza (`SUELO_MINIMO`, en src/rutas.ts, que busca el camino). Ve con un campo de visión que tapan las paredes y oye si ella corre cerca; por la espalda y despacio no se entera, y entonces se le puede oír murmurar. Si la ve cerca, saluda él primero, se queja si no le contesta y acaba despidiéndose; en la charla puede aceptar o no ir a otro sitio, y si van juntos la espera. Sin conexión, o tras 10 minutos sin tocar el juego, pasea al azar.
+Lo que decide al hablar llega como marca al final de su respuesta («[ir balcon]», «[irse sitio]», «[esperar]»); servidor/charla.ts la separa de la voz. Tras usar el micrófono una vez, se vuelve a abrir solo en cada turno, si el navegador deja; si no, queda el botón.
+Su andar es del juego, no del modelo: src/andar.ts mueve los huesos y empuja la tela, que al cargar pasa a colgar entera de la cadera para que las capas no se crucen; src/caminante.ts lo lleva por el camino.
 El usuario ha adelantado parte de la fase 3: la protagonista, con ropa, pelo y
 animaciones (reposo, andar, correr), ya está en el juego. Se genera con Blender y
 MPFB; tras cambiar algo en blender/*.py hay que volver a exportar:

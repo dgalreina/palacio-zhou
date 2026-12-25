@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { LUGARES } from '../src/lugares.ts';
 import { decir } from './voz.ts';
 
 // La conversación, sin saber quién la sirve: en local, vite (servidor/local.ts); en internet, lo que toque.
@@ -16,7 +17,41 @@ const EVASIVA = 'Dejemos eso, señora. Las paredes de este palacio escuchan.';
 export interface Turno {
   de: 'ella' | 'personaje';
   texto: string;
+  /** Lo que hizo al decirlo: «ir balcon», «irse puente» o «esperar». */
+  hace?: string;
 }
+
+/** Por qué habla él sin que ella le haya dicho nada. */
+export const MOMENTOS = {
+  saludo: 'Yun se acerca y la ves. Salúdala tú, con naturalidad y en una frase corta, y si acaso interésate por ella o por qué hace aquí. Si hace poco que habéis hablado, no la saludes como si no la hubieras visto.',
+  silencio: 'Le has hablado y Yun sigue delante de ti, callada. Pregúntale por qué no contesta, en una frase muy corta.',
+  'se-va': 'Os habéis quedado callados y te apetece seguir a lo tuyo. Despídete de Yun en una frase corta y termina con [irse sitio], con el sitio al que vas.',
+  'no-sigue': 'Ibais juntos hacia allí, pero Yun se ha quedado atrás. Te paras y se lo dices, extrañado, en una frase corta.',
+  llegada: 'Acabáis de llegar juntos. Di algo breve sobre el sitio o sobre lo que te hace sentir.',
+} as const;
+export type Momento = keyof typeof MOMENTOS;
+
+/** Dónde está y qué hacía, tal como lo cuenta el juego. */
+export interface Situacion {
+  momento?: Momento;
+  lugar?: string;
+  /** Adónde van los dos juntos. */
+  hacia?: string;
+  pensaba?: string;
+  /** Minutos desde que hablaron por última vez en esta visita. */
+  minutos?: number;
+}
+
+/** Lo que decide hacer cuando está solo. `voz` es lo que murmura, ya hablado. */
+export interface Plan {
+  lugar: string;
+  segundos: number;
+  piensa: string;
+  murmura: string;
+  voz?: string;
+}
+
+export type Mensaje = Frase | { hace: string } | { plan: Plan };
 
 /** Una frase de la respuesta, con su voz (MP3 en base64). */
 export interface Frase {
@@ -31,20 +66,66 @@ export interface Claves {
 
 export class PeticionMala extends Error {}
 
+const HACE = /^(?:(?:ir|irse) [\w-]+|esperar)$/;
+const sitio = (id: unknown) => LUGARES.find((l) => l.id === id);
+const corta = (texto: unknown, largo: number) => (typeof texto === 'string' ? texto.replace(/[<>]/g, '').trim().slice(0, largo) : '');
+
+interface Peticion {
+  turnos: Turno[];
+  situacion: Situacion;
+  /** Si pide qué hacer ahora: los últimos sitios donde ha estado. */
+  recientes?: string[];
+}
+
 /** Comprueba lo que llega del navegador, del que no hay que fiarse. */
-export function leerTurnos(datos: unknown): Turno[] {
-  const turnos = (datos as { turnos?: unknown } | null)?.turnos;
+function leer(datos: unknown): Peticion {
+  const { turnos, situacion, recientes } = (datos ?? {}) as Record<string, unknown>;
   if (!Array.isArray(turnos)) throw new PeticionMala('Faltan los turnos');
   const buenos = turnos.slice(-TURNOS).map((t): Turno => {
     if ((t?.de !== 'ella' && t?.de !== 'personaje') || typeof t.texto !== 'string' || !t.texto.trim()) {
       throw new PeticionMala('Turno mal escrito');
     }
-    return { de: t.de, texto: t.texto.trim().slice(0, LETRAS) };
+    const hace = t.de === 'personaje' && typeof t.hace === 'string' && HACE.test(t.hace) ? t.hace : undefined;
+    return { de: t.de, texto: t.texto.trim().slice(0, LETRAS), hace };
   });
-  // La API pide que empiece hablando ella, y solo hay algo que contestar si también acaba ella.
-  while (buenos[0]?.de === 'personaje') buenos.shift();
-  if (buenos.at(-1)?.de !== 'ella') throw new PeticionMala('No hay nada que contestar');
-  return buenos;
+  const s = (situacion ?? {}) as Record<string, unknown>;
+  const limpia: Situacion = {
+    momento: Object.hasOwn(MOMENTOS, String(s.momento)) ? (s.momento as Momento) : undefined,
+    lugar: sitio(s.lugar)?.id,
+    hacia: sitio(s.hacia)?.id,
+    pensaba: corta(s.pensaba, 200),
+    minutos: typeof s.minutos === 'number' && s.minutos >= 0 ? Math.min(600, Math.round(s.minutos)) : undefined,
+  };
+  if (Array.isArray(recientes)) {
+    return { turnos: buenos, situacion: limpia, recientes: recientes.slice(-6).flatMap((id) => sitio(id)?.id ?? []) };
+  }
+  if (!limpia.momento && buenos.at(-1)?.de !== 'ella') throw new PeticionMala('No hay nada que contestar');
+  return { turnos: buenos, situacion: limpia };
+}
+
+/** Cómo le llega al modelo lo que pasa alrededor. */
+function contar({ momento, lugar, hacia, pensaba, minutos }: Situacion) {
+  const frases = [
+    lugar && `Estás en ${sitio(lugar)!.nombre}.`,
+    hacia && `Vas andando con Yun hacia ${sitio(hacia)!.nombre}.`,
+    pensaba && `Estabas a solas pensando: «${pensaba}»`,
+    minutos === undefined ? 'Hoy todavía no habíais hablado.' : minutos >= 2 && `Hace ${minutos} minutos que no hablabais.`,
+    momento && MOMENTOS[momento],
+  ];
+  return `<situacion>${frases.filter(Boolean).join(' ')}</situacion>`;
+}
+
+/** La charla en el formato de la API, con lo que pasa ahora en el último mensaje. */
+function mensajes(turnos: Turno[], ahora: string): Anthropic.MessageParam[] {
+  const lista = turnos.map(({ de, texto, hace }): Anthropic.MessageParam =>
+    de === 'ella' ? { role: 'user', content: texto } : { role: 'assistant', content: hace ? `${texto}\n[${hace}]` : texto },
+  );
+  // Tiene que empezar hablando ella.
+  if (lista[0]?.role === 'assistant') lista.unshift({ role: 'user', content: '<situacion>Os encontráis.</situacion>' });
+  const ultimo = lista.at(-1);
+  if (ultimo?.role === 'user') ultimo.content = `${ahora}\n${ultimo.content}`;
+  else lista.push({ role: 'user', content: ahora });
+  return lista;
 }
 
 const instrucciones = (ficha: string, mundo: string) => `Eres un personaje de un juego ambientado en la China de los Reinos Combatientes. Quien juega lleva a Zhao Yun y te habla con su propia voz; tú contestas como el personaje, también de viva voz.
@@ -60,11 +141,22 @@ ${ficha.trim()}
 Cómo contestas:
 - En español de España, como se habla de verdad cara a cara, y corto: una o dos frases, casi nunca más de treinta palabras en total. Solo si cuentas un recuerdo o te confías puedes llegar a cuatro frases. Di una sola cosa cada vez y deja sitio para que ella hable.
 - La tratas siempre de tú, también cuando la llamas señora. No hace falta nombrarla en cada respuesta.
-- Solo las palabras que dices en voz alta. Sin acotaciones ni gestos (nada de «sonríe» entre rayas), comillas, listas ni emojis: todo lo que escribas se lee tal cual.
+- Solo las palabras que dices en voz alta, siempre en primera persona: nunca cuentas lo que haces («Dan asiente», «la miro») ni te quedas sin decir nada. Sin acotaciones ni gestos (nada de «sonríe» entre rayas), comillas, listas ni emojis: todo lo que escribas se lee tal cual.
 - Tienes voluntad propia. Puedes preguntar, callarte algo, discrepar, molestarte o mentir. No acabes siempre con una pregunta ni repitas ideas o fórmulas que ya hayas usado: que os pueden oír lo dices una vez, no en cada respuesta.
 - Contesta a lo que te dice. Si te saluda, saluda; si bromea, puedes bromear.
 - Lo que ocultas no lo anuncias ni insinúas que tienes un secreto; se nota, si acaso, en lo que evitas.
 - Puedes inventar pequeños recuerdos y detalles que encajen con tu ficha, y luego los mantienes. Lo que ella cuente de vuestra infancia, si encaja, lo das por bueno.
+
+Dónde estás y qué haces:
+- Te mueves por el palacio a tu gusto. Estos son los sitios, con su nombre corto entre corchetes:
+${LUGARES.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
+- Entre etiquetas <situacion> te llega lo que pasa a tu alrededor. Eso no lo dice Yun: tenlo en cuenta sin repetirlo.
+- Si decides moverte, acaba tu respuesta con una de estas marcas, sola, después de lo que dices. Sin la marca no te mueves, así que ponla siempre que digas que vas:
+  [ir sitio] cuando vais juntos: aceptas lo que te propone ella, o ella acepta lo que propusiste tú. Si solo lo propones o se lo preguntas, no pongas marca y espera a que conteste. Por ejemplo: Vamos, que aún da el sol. [ir balcon]
+  [irse sitio] cuando te despides y te vas solo.
+  [esperar] cuando te pide que la esperes y aceptas.
+- Si te propone ir a algún lado, decide tú, según tus gustos, tu humor y cómo te trate. Puedes decir que no, que te apetece más quedarte. Si te pide salir del palacio, no puedes.
+- Si se despide, despídete.
 
 Lo que no sabes:
 - Nada posterior a este otoño ni nada de fuera de tu mundo. Si te nombra algo que no existe para ti, te extraña, como extrañaría una palabra extranjera. No adivinas el futuro.
@@ -88,10 +180,13 @@ function cortar(texto: string): [frases: string[], resto: string] {
 }
 
 /** Por si se le escapa alguna marca o acotación, que la voz leería. */
-const limpiar = (texto: string) => texto.replace(/\*[^*]*\*|\([^)]*\)|—[^—]*—|[*_#«»"—]/g, '').replace(/\s+/g, ' ').trim();
+const limpiar = (texto: string) => texto.replace(/\[[^\]]*\]?|<[^>]*>|\*[^*]*\*|\([^)]*\)|—[^—]*—|[*_#«»"—]/g, '').replace(/\s+/g, ' ').trim();
 
-async function* escribir(turnos: Turno[], ficha: string, mundo: string, clave: string, corte?: AbortSignal) {
-  const cliente = new Anthropic({ apiKey: clave, logLevel: 'off' });
+/** `espera`, en milisegundos: lo normal es que empiece a contestar en uno o dos segundos; si se cuelga, se reintenta pronto. */
+const conectar = (clave: string, espera: number) => new Anthropic({ apiKey: clave, logLevel: 'off', timeout: espera, maxRetries: 3 });
+
+async function* escribir({ turnos, situacion }: Peticion, ficha: string, mundo: string, clave: string, corte?: AbortSignal) {
+  const cliente = conectar(clave, 4000);
   const respuesta = cliente.messages.stream(
     {
       model: MODELO,
@@ -99,7 +194,7 @@ async function* escribir(turnos: Turno[], ficha: string, mundo: string, clave: s
       // Sin pensar antes: en una charla se nota más la espera.
       thinking: { type: 'disabled' },
       system: [{ type: 'text', text: instrucciones(ficha, mundo), cache_control: { type: 'ephemeral' } }],
-      messages: turnos.map(({ de, texto }) => ({ role: de === 'ella' ? 'user' : 'assistant', content: texto })),
+      messages: mensajes(turnos, contar(situacion)),
     },
     { signal: corte },
   );
@@ -121,14 +216,17 @@ async function* escribir(turnos: Turno[], ficha: string, mundo: string, clave: s
 }
 
 /** Contesta frase a frase: mientras suena una, se prepara la siguiente. */
-export async function* contestar(turnos: Turno[], ficha: string, mundo: string, claves: Claves, corte?: AbortSignal): AsyncGenerator<Frase> {
+async function* contestar(peticion: Peticion, ficha: string, mundo: string, claves: Claves, corte?: AbortSignal): AsyncGenerator<Mensaje> {
   const cola: Promise<Frase>[] = [];
   let avisar = () => {};
   let acabado = false;
   let fallo: unknown;
+  let hace: string | undefined;
   const escritura = (async () => {
     try {
-      for await (const cruda of escribir(turnos, ficha, mundo, claves.anthropic, corte)) {
+      for await (const cruda of escribir(peticion, ficha, mundo, claves.anthropic, corte)) {
+        const marca = /\[\s*(irse|ir|esperar)\b[\s:]*([\w-]*)/.exec(cruda);
+        if (marca && (marca[1] === 'esperar' || sitio(marca[2]))) hace = marca[1] === 'esperar' ? 'esperar' : `${marca[1]} ${marca[2]}`;
         const texto = limpiar(cruda);
         if (!/\p{L}/u.test(texto)) continue;
         const frase = decir(texto, claves.google, corte).then((audio) => ({ texto, audio }));
@@ -150,4 +248,46 @@ export async function* contestar(turnos: Turno[], ficha: string, mundo: string, 
   }
   await escritura;
   if (fallo) throw fallo;
+  if (hace) yield { hace };
+}
+
+const forma = (aqui?: string) => ({
+  type: 'object',
+  properties: {
+    piensa: { type: 'string', description: 'Lo que le ronda la cabeza, en primera persona y una frase' },
+    lugar: { type: 'string', enum: LUGARES.map((l) => l.id).filter((id) => id !== aqui) },
+    segundos: { type: 'integer', description: 'Cuánto se queda allí: de 20 (de paso) a 120 (ensimismado)' },
+    murmura: { type: 'string', description: 'Lo que se le escapa en voz baja creyéndose solo, de tres a quince palabras; vacío si nada' },
+  },
+  required: ['piensa', 'lugar', 'segundos', 'murmura'],
+  additionalProperties: false,
+});
+
+/** Qué hace ahora que está a solas. */
+async function decidir({ turnos, situacion, recientes }: Peticion, ficha: string, mundo: string, claves: Claves, corte?: AbortSignal): Promise<Plan> {
+  const ahora = `${contar(situacion).replace('</situacion>', '')} Ahora estás a solas y nadie te oye. Has estado hace poco en: ${recientes!.join(', ') || 'ningún sitio'}. Decide adónde vas, según tus gustos, tu humor y lo que hayáis hablado: varía de sitio. Lo que murmures, solo si te sale de dentro, puede dejar ver lo que callas ante los demás; no repitas lo que ya hayas dicho.</situacion>`;
+  const respuesta = await conectar(claves.anthropic, 8000).messages.create(
+    {
+      model: MODELO,
+      max_tokens: RESPUESTA,
+      thinking: { type: 'disabled' },
+      system: [{ type: 'text', text: instrucciones(ficha, mundo), cache_control: { type: 'ephemeral' } }],
+      messages: mensajes(turnos, ahora),
+      output_config: { format: { type: 'json_schema', schema: forma(situacion.lugar) } },
+    },
+    { signal: corte },
+  );
+  if (respuesta.stop_reason !== 'end_turn') throw new Error(`Plan sin acabar: ${respuesta.stop_reason}`);
+  const plan = JSON.parse(respuesta.content.map((b) => (b.type === 'text' ? b.text : '')).join('')) as Plan;
+  const murmura = limpiar(plan.murmura).slice(0, 160);
+  // Si la voz falla, se queda en pensamiento.
+  const voz = /\p{L}/u.test(murmura) ? await decir(murmura, claves.google, corte).catch(() => undefined) : undefined;
+  return { lugar: plan.lugar, segundos: Math.min(120, Math.max(20, plan.segundos)), piensa: plan.piensa.slice(0, 200), murmura, voz };
+}
+
+/** Atiende lo que pide el juego: contestar, hablar por iniciativa propia o decidir qué hace. */
+export async function* atender(datos: unknown, ficha: string, mundo: string, claves: Claves, corte?: AbortSignal): AsyncGenerator<Mensaje> {
+  const peticion = leer(datos);
+  if (peticion.recientes) yield { plan: await decidir(peticion, ficha, mundo, claves, corte) };
+  else yield* contestar(peticion, ficha, mundo, claves, corte);
 }

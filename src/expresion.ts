@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { FORMAS, prepararBoca } from './boca';
+import { ALTO, FRENTE, LADO, type Huesos } from './huesos';
 
 /** Lo que está haciendo quien conversa, y cómo suena su voz en este instante. */
 export interface Animo {
@@ -11,10 +12,7 @@ export interface Animo {
 }
 
 const QUIETO: Animo = { estado: 'libre', fuerza: 0, redonda: 0 };
-const LADO = new THREE.Vector3(1, 0, 0);
-const ALTO = new THREE.Vector3(0, 1, 0);
-const FRENTE = new THREE.Vector3(0, 0, 1);
-const { damp, clamp, randFloat, degToRad } = THREE.MathUtils;
+const { damp, clamp, randFloat } = THREE.MathUtils;
 
 /**
  * Los gestos, en grados como mucho: pequeños, que la ropa está cosida para esta postura. `mano` es la derecha, la que
@@ -51,9 +49,6 @@ const AL_PENSAR: Gesto = { asiente: 5, gira: -7, ladea: -2, abre: 0.2 };
 /** La boca y los gestos de alguien que conversa, sumados a su postura de reposo. */
 export class Expresion {
   private readonly caras: THREE.Mesh[];
-  private readonly huesos = new Map<string, THREE.Object3D>();
-  /** Cómo deja cada hueso la animación, sin los gestos: hay que devolverlo así antes de que la animación siga. */
-  private readonly limpios = new Map<THREE.Object3D, THREE.Quaternion>();
   private readonly rectos = new Map<THREE.Object3D, THREE.Quaternion>();
   private readonly pose = Object.fromEntries(CANALES.map((c) => [c, 0])) as Pose;
   private gesto: Gesto = {};
@@ -61,40 +56,24 @@ export class Expresion {
   private estado: Animo['estado'] = 'libre';
   private abre = 0;
   private redonda = 0;
-  private readonly q = new THREE.Quaternion();
-  private readonly eje = new THREE.Vector3();
 
   constructor(
     modelo: THREE.Object3D,
-    private readonly grupo: THREE.Object3D,
+    private readonly huesos: Huesos,
   ) {
     this.caras = prepararBoca(modelo);
-    let esqueleto: THREE.Skeleton | undefined;
-    modelo.traverse((o) => {
-      if (o instanceof THREE.SkinnedMesh) esqueleto ??= o.skeleton;
-    });
-    const nombres = /^mixamorig(Head|Neck|Spine[12]?|(Left|Right)(Shoulder|ForeArm|Hand(\w+[123])?))$/;
-    for (const [i, hueso] of esqueleto!.bones.entries()) {
-      const nombre = nombres.exec(hueso.name)?.[1];
-      if (!nombre) continue;
-      this.huesos.set(nombre, hueso);
-      this.limpios.set(hueso, hueso.quaternion.clone());
-      if (!/Hand\w/.test(nombre)) continue;
-      // El dedo estirado: como venía el esqueleto antes de ponerle postura.
-      const padre = esqueleto!.boneInverses[esqueleto!.bones.indexOf(hueso.parent as THREE.Bone)]!;
-      const recto = padre.clone().multiply(esqueleto!.boneInverses[i]!.clone().invert());
+    // Los dedos estirados: como venía el esqueleto antes de ponerle postura.
+    const { bones, boneInverses } = huesos.esqueleto;
+    for (const [i, hueso] of bones.entries()) {
+      if (!/Hand[A-Z]\w*[123]$/.test(hueso.name)) continue;
+      const padre = boneInverses[bones.indexOf(hueso.parent as THREE.Bone)]!;
+      const recto = padre.clone().multiply(boneInverses[i]!.clone().invert());
       this.rectos.set(hueso, new THREE.Quaternion().setFromRotationMatrix(recto));
     }
   }
 
-  /** Antes de la animación: le devuelve los huesos como los dejó. */
-  retirar() {
-    for (const [hueso, limpio] of this.limpios) hueso.quaternion.copy(limpio);
-  }
-
   /** Después de la animación. */
   actualizar(dt: number, { estado, fuerza, redonda }: Animo = QUIETO) {
-    for (const [hueso, limpio] of this.limpios) limpio.copy(hueso.quaternion);
     this.elegir(estado, dt);
     // Las manos llegan más despacio que la cabeza, y todo vuelve al reposo con calma.
     for (const c of CANALES) {
@@ -133,32 +112,23 @@ export class Expresion {
     }
   }
 
-  /** Gira un hueso alrededor de un eje de la persona: su lado, su vertical o su frente. */
-  private girar(nombre: string, eje: THREE.Vector3, grados: number) {
-    const hueso = this.huesos.get(nombre);
-    if (!hueso || Math.abs(grados) < 0.01) return;
-    hueso.parent!.updateWorldMatrix(true, false);
-    hueso.parent!.getWorldQuaternion(this.q).invert();
-    this.eje.copy(eje).applyQuaternion(this.grupo.quaternion).applyQuaternion(this.q);
-    hueso.quaternion.premultiply(this.q.setFromAxisAngle(this.eje, degToRad(grados)));
-  }
-
   private mover(p: Pose, fuerza: number) {
-    this.girar('Spine1', LADO, p.inclina);
-    this.girar('Spine2', ALTO, p.gira * 0.35);
-    this.girar('LeftShoulder', FRENTE, p.hombros);
-    this.girar('RightShoulder', FRENTE, -p.hombros);
-    this.girar('Neck', LADO, p.asiente * 0.4);
-    this.girar('Neck', FRENTE, p.ladea * 0.4);
+    const girar = this.huesos.girar.bind(this.huesos);
+    girar('Spine1', LADO, p.inclina);
+    girar('Spine2', ALTO, p.gira * 0.35);
+    girar('LeftShoulder', FRENTE, p.hombros);
+    girar('RightShoulder', FRENTE, -p.hombros);
+    girar('Neck', LADO, p.asiente * 0.4);
+    girar('Neck', FRENTE, p.ladea * 0.4);
     // La cabeza acompaña un poco a la voz.
-    this.girar('Head', LADO, p.asiente * 0.6 - p.inclina * 0.5 + fuerza * 1.6);
-    this.girar('Head', FRENTE, p.ladea * 0.6);
-    this.girar('Head', ALTO, p.gira * 0.65);
-    this.girar('RightForeArm', LADO, -p.mano);
-    this.girar('RightHand', ALTO, -p.palma);
-    this.girar('RightHand', LADO, -p.palma * 0.5);
-    this.girar('LeftForeArm', LADO, -p.suelta);
-    this.girar('LeftHand', ALTO, p.suelta);
+    girar('Head', LADO, p.asiente * 0.6 - p.inclina * 0.5 + fuerza * 1.6);
+    girar('Head', FRENTE, p.ladea * 0.6);
+    girar('Head', ALTO, p.gira * 0.65);
+    girar('RightForeArm', LADO, -p.mano);
+    girar('RightHand', ALTO, -p.palma);
+    girar('RightHand', LADO, -p.palma * 0.5);
+    girar('LeftForeArm', LADO, -p.suelta);
+    girar('LeftHand', ALTO, p.suelta);
     if (p.abre < 0.01) return;
     for (const [dedo, recto] of this.rectos) dedo.quaternion.slerp(recto, p.abre * 0.55);
   }

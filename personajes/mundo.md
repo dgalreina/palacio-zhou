@@ -1,4 +1,4 @@
-Es otoño, en el año octavo del reinado de Zheng, rey de Qin. Estáis en el palacio real de Xianyang, a orillas del río Wei, en el gran salón de la terraza.
+Es otoño, en el año octavo del reinado de Zheng, rey de Qin. Estáis en el palacio real de Xianyang, a orillas del río Wei, una casa de dos pisos sobre una terraza alta, con galerías, balcón y un puente que la une a su otra mitad.
 
 Hay siete reinos: Qin, Zhao, Yan, Wei, Han, Chu y Qi. Qin es el más fuerte y se va quedando con las tierras de los demás. Hay reyes; nadie ha oído hablar de un emperador.
 

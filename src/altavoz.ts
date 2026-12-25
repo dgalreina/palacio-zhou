@@ -9,6 +9,7 @@ const GRITO = 0.36;
 export class Altavoz {
   private contexto?: AudioContext;
   private salida?: AudioNode;
+  private lejania?: GainNode;
   private oido?: AnalyserNode;
   private onda = new Float32Array(0);
   private tonos = new Uint8Array(0);
@@ -18,12 +19,21 @@ export class Altavoz {
   private readonly sonando = new Set<AudioBufferSourceNode>();
 
   /** El navegador solo deja sonar lo que se prepara dentro de un toque. */
-  preparar() {
+  preparar(modo?: 'playback') {
     if (!this.contexto) {
       this.contexto = new AudioContext();
       this.salida = this.crearSalon(this.contexto);
     }
-    this.despertar();
+    this.despertar(modo);
+  }
+
+  get listo() {
+    return this.contexto?.state === 'running';
+  }
+
+  /** Lo fuerte que llega a quien escucha, de 0 a 1: de lejos se oye menos. */
+  alejar(volumen: number) {
+    if (this.lejania) this.lejania.gain.setTargetAtTime(volumen, this.contexto!.currentTime, 0.1);
   }
 
   /** Al soltar el micrófono, el iPhone puede dejar el sonido parado o por el auricular de llamadas. */
@@ -35,7 +45,9 @@ export class Altavoz {
 
   private crearSalon(contexto: AudioContext) {
     const entrada = contexto.createGain();
-    entrada.connect(contexto.destination);
+    this.lejania = contexto.createGain();
+    this.lejania.connect(contexto.destination);
+    entrada.connect(this.lejania);
     // Se escucha la voz limpia, sin el eco: es lo que mueve la boca.
     this.oido = contexto.createAnalyser();
     this.oido.fftSize = 1024;
@@ -53,7 +65,7 @@ export class Altavoz {
     eco.buffer = impulso;
     const nivel = contexto.createGain();
     nivel.gain.value = ECO;
-    entrada.connect(eco).connect(nivel).connect(contexto.destination);
+    entrada.connect(eco).connect(nivel).connect(this.lejania);
     return entrada;
   }
 

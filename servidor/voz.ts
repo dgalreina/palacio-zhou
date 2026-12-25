@@ -5,10 +5,15 @@ const ENDPOINT = 'https://eu-texttospeech.googleapis.com/v1/text:synthesize';
 const VOZ = { languageCode: 'es-ES', name: 'es-ES-Wavenet-E' };
 /** Algo más pausada que la normal. */
 const RITMO = 0.94;
-const ESPERA = 12_000;
+/** Lo normal es medio segundo o uno. A veces una petición se queda colgada: se vuelve a pedir en vez de esperarla. */
+const ESPERA = 5000;
+const INTENTOS = 3;
+
+/** Google ha contestado que no. */
+class Rechazo extends Error {}
 
 /** Una frase → MP3 en base64. */
-export async function decir(texto: string, clave: string, corte?: AbortSignal): Promise<string> {
+async function pedir(texto: string, clave: string, corte?: AbortSignal): Promise<string> {
   const tope = AbortSignal.timeout(ESPERA);
   const respuesta = await fetch(ENDPOINT, {
     method: 'POST',
@@ -16,8 +21,20 @@ export async function decir(texto: string, clave: string, corte?: AbortSignal): 
     body: JSON.stringify({ input: { text: texto }, voice: VOZ, audioConfig: { audioEncoding: 'MP3', speakingRate: RITMO } }),
     signal: corte ? AbortSignal.any([tope, corte]) : tope,
   });
-  if (!respuesta.ok) throw new Error(`La voz de Google respondió ${respuesta.status}`);
+  if (!respuesta.ok) throw new Rechazo(`La voz de Google respondió ${respuesta.status}`, { cause: respuesta.status });
   const { audioContent } = (await respuesta.json()) as { audioContent?: string };
   if (!audioContent) throw new Error('La voz de Google no devolvió audio');
   return audioContent;
+}
+
+/** Lo mismo, con reintentos si se cuelga, se corta la conexión o Google tiene un fallo suyo. */
+export async function decir(texto: string, clave: string, corte?: AbortSignal): Promise<string> {
+  for (let intento = 1; ; intento++) {
+    try {
+      return await pedir(texto, clave, corte);
+    } catch (error) {
+      const inutil = error instanceof Rechazo && (error.cause as number) < 500;
+      if (intento === INTENTOS || inutil || corte?.aborted) throw error;
+    }
+  }
 }

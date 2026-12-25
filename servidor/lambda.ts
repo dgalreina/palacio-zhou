@@ -2,7 +2,7 @@ import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import type { Writable } from 'node:stream';
 import ficha from '../personajes/dan.json';
 import mundo from '../personajes/mundo.md';
-import { contestar, leerTurnos, PeticionMala, type Claves } from './charla.ts';
+import { atender, PeticionMala, type Claves } from './charla.ts';
 
 // Las conversaciones en internet: una Lambda con dirección propia que va soltando las frases según salen.
 
@@ -51,8 +51,8 @@ export const handler = awslambda.streamifyResponse(async (peticion, salida) => {
     // El juego llama al acercarse al personaje, para que esto ya esté despierto cuando le hablen.
     if (peticion.requestContext.http.method === 'GET') await leerClaves();
     else {
-      const turnos = leerTurnos(JSON.parse(Buffer.from(peticion.body ?? '', peticion.isBase64Encoded ? 'base64' : 'utf8').toString()));
-      for await (const frase of contestar(turnos, JSON.stringify(ficha, null, 2), mundo, await leerClaves())) {
+      const datos: unknown = JSON.parse(Buffer.from(peticion.body ?? '', peticion.isBase64Encoded ? 'base64' : 'utf8').toString());
+      for await (const frase of atender(datos, JSON.stringify(ficha, null, 2), mundo, await leerClaves())) {
         respuesta ??= responder(200);
         respuesta.write(`${JSON.stringify(frase)}\n`);
       }

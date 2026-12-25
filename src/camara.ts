@@ -11,6 +11,19 @@ const MARGEN = 0.2;
 const HOLGURA = 1.9;
 const ALZAS = [0, 0.2, 0.4];
 const DISTANCIA = { min: 2.5, max: 10 };
+/**
+ * Al conversar se acerca a las dos caras. `abre`: cuánto se aparta de la espalda de ella, en radianes; en una pantalla
+ * alargada, menos, que de lado no cabrían los dos. `mira`: a qué altura. `aire`: lo que deja a los lados.
+ */
+const CHARLA = {
+  apaisada: { abre: 1.2, mira: 1.48, aire: 0.3 },
+  vertical: { abre: 0.65, mira: 1.32, aire: 0.13 },
+  inclinacion: 0.05,
+  alto: 0.5,
+};
+/** Lo deprisa que se coloca para la charla, y lo que tarda en volver a ir pegada a ella. */
+const RITMO_CHARLA = 2.6;
+const VUELTA = 1.6;
 
 /** Cámara en tercera persona que orbita alrededor de un objetivo. */
 export class CamaraOrbital {
@@ -26,6 +39,13 @@ export class CamaraOrbital {
   private iniciada = false;
   /** Lo que se levanta de más por falta de sitio. */
   private alza = 0;
+  private conversaba = false;
+  /** Se está colocando para la charla; en cuanto quien juega mueve la cámara, manda quien juega. */
+  private colocando = false;
+  private rumbo = 0;
+  /** Hasta dónde se aleja ahora mismo, y lo que queda (de 1 a 0) de la vuelta desde una charla. */
+  private alcance = 6;
+  private calma = 0;
 
   constructor(private readonly bloques: readonly Bloque[]) {}
 
@@ -35,10 +55,10 @@ export class CamaraOrbital {
   }
 
   /** Apunta la cámara con esa inclinación y dice cuánto puede alejarse. */
-  private probar(inclinacion: number) {
+  private probar(inclinacion: number, maxima: number) {
     const plano = Math.cos(inclinacion);
     this.direccion.set(Math.sin(this.giro) * plano, Math.sin(inclinacion), Math.cos(this.giro) * plano);
-    return distanciaLibre(this.bloques, this.mirada, this.direccion, this.distanciaPedida, MARGEN);
+    return distanciaLibre(this.bloques, this.mirada, this.direccion, maxima, MARGEN);
   }
 
   ajustarTamano(ancho: number, alto: number) {
@@ -46,7 +66,36 @@ export class CamaraOrbital {
     this.camara.updateProjectionMatrix();
   }
 
-  actualizar(objetivo: THREE.Vector3, dt: number) {
+  private get plano() {
+    return this.camara.aspect > 1 ? CHARLA.apaisada : CHARLA.vertical;
+  }
+
+  /** A qué distancia caben las dos cabezas, vistas desde ese giro. */
+  private encuadre(ella: THREE.Vector3, otro: THREE.Vector3, giro: number) {
+    const [dx, dz] = [(ella.x - otro.x) / 2, (ella.z - otro.z) / 2];
+    const lado = Math.abs(dx * Math.cos(giro) - dz * Math.sin(giro));
+    const fondo = Math.abs(dx * Math.sin(giro) + dz * Math.cos(giro));
+    const alto = Math.tan(THREE.MathUtils.degToRad(this.camara.fov / 2));
+    return Math.max((lado + this.plano.aire) / (alto * this.camara.aspect), CHARLA.alto / alto) + fondo;
+  }
+
+  /** Desde qué lado mirar a los dos: el que pille más a mano, salvo que haya un muro. */
+  private elegirLado(ella: THREE.Vector3, otro: THREE.Vector3) {
+    const eje = Math.atan2(ella.x - otro.x, ella.z - otro.z);
+    const { abre } = this.plano;
+    const giro = this.giro;
+    let mejor = Infinity;
+    for (const rumbo of [eje - abre, eje + abre]) {
+      this.giro = rumbo;
+      const hace = this.encuadre(ella, otro, rumbo);
+      const coste = Math.abs(Math.atan2(Math.sin(rumbo - giro), Math.cos(rumbo - giro))) + 10 * (hace - this.probar(CHARLA.inclinacion, hace));
+      if (coste < mejor) [mejor, this.rumbo] = [coste, rumbo];
+    }
+    this.giro = giro;
+  }
+
+  /** `otro`: con quién está conversando. */
+  actualizar(objetivo: THREE.Vector3, dt: number, otro?: THREE.Vector3) {
     const gesto = leerCamara();
     const { clamp, damp } = THREE.MathUtils;
     this.giro -= gesto.giroX * SENSIBILIDAD;
@@ -63,21 +112,40 @@ export class CamaraOrbital {
 
     this.destino.copy(objetivo);
     this.destino.y += ALTURA_MIRADA;
-    if (this.iniciada) this.mirada.lerp(this.destino, 1 - Math.exp(-12 * dt));
+    let pedida = this.distanciaPedida;
+    if (otro) {
+      this.destino.lerpVectors(objetivo, otro, 0.5).y += this.plano.mira;
+      if (!this.conversaba) {
+        this.colocando = true;
+        this.elegirLado(objetivo, otro);
+      }
+      if (Math.abs(gesto.giroX) + Math.abs(gesto.giroY) > 2) this.colocando = false;
+      if (this.colocando) {
+        const falta = Math.atan2(Math.sin(this.rumbo - this.giro), Math.cos(this.rumbo - this.giro));
+        this.giro += falta * (1 - Math.exp(-RITMO_CHARLA * dt));
+        this.inclinacion = damp(this.inclinacion, CHARLA.inclinacion, RITMO_CHARLA, dt);
+      }
+      pedida = this.encuadre(objetivo, otro, this.giro);
+    }
+    this.conversaba = !!otro;
+    this.calma = otro ? 1 : Math.max(0, this.calma - dt / VUELTA);
+    this.alcance = this.calma ? damp(this.alcance, pedida, RITMO_CHARLA, dt) : pedida;
+    const sigue = otro ? RITMO_CHARLA : THREE.MathUtils.lerp(12, RITMO_CHARLA, this.calma);
+    if (this.iniciada) this.mirada.lerp(this.destino, 1 - Math.exp(-sigue * dt));
     else this.mirada.copy(this.destino);
     this.iniciada = true;
 
     // En un rincón no cabría detrás de ella: se levanta hasta donde haya sitio.
-    const holgura = Math.min(HOLGURA, this.distanciaPedida);
+    const holgura = Math.min(HOLGURA, this.alcance);
     let quiere = 0;
     let mejor = -1;
     for (const alza of ALZAS) {
-      const cabe = this.probar(Math.min(this.inclinacion + alza, INCLINACION.max));
+      const cabe = this.probar(Math.min(this.inclinacion + alza, INCLINACION.max), this.alcance);
       if (cabe > mejor + 0.2) [mejor, quiere] = [cabe, alza];
       if (cabe >= holgura) break;
     }
     this.alza = damp(this.alza, quiere, 5, dt);
-    const libre = this.probar(Math.min(this.inclinacion + this.alza, INCLINACION.max));
+    const libre = this.probar(Math.min(this.inclinacion + this.alza, INCLINACION.max), this.alcance);
     // Se acerca de golpe para no atravesar el muro y se aleja con suavidad.
     this.distancia = Math.min(libre, damp(this.distancia, libre, 6, dt));
     this.camara.position.copy(this.mirada).addScaledVector(this.direccion, this.distancia);

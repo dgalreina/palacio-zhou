@@ -1,17 +1,18 @@
 import * as THREE from 'three/webgpu';
-import type { Bloque } from './colisiones';
+import { Andar } from './andar';
+import { Caminante } from './caminante';
 import { Expresion, type Animo } from './expresion';
 import { Figura } from './figura';
+import { Huesos } from './huesos';
 import { claridadEn } from './escena';
 import { Ambiente, type Luces } from './luz';
 import type { Archivo } from './carga';
 import { cargarModelo } from './modelos';
+import { Parpadeo } from './parpadeo';
 import type { Puesto } from './plano';
+import type { Rutas } from './rutas';
 
-const RADIO = 0.28;
 const ALTURA = 1.8;
-/** Desde qué distancia se fija en la protagonista. */
-const ATENCION = 7;
 /** Hasta dónde gira la cabeza, sumando cuello y cabeza. */
 const GIRO_MAXIMO = 1.1;
 
@@ -20,14 +21,23 @@ const VERTICAL = new THREE.Vector3(0, 1, 0);
 /** Alguien del palacio: respira y sigue con la mirada a quien se acerca. */
 export class Personaje {
   readonly grupo = new THREE.Group();
-  readonly bloque: Bloque;
+  readonly caminante: Caminante;
   /** Se cumple cuando ya se puede ver (o si no se ha podido cargar). */
   readonly lista: Promise<void>;
   private figura?: Figura;
+  private readonly ambiente: Ambiente;
+  private huesos?: Huesos;
+  private andar?: Andar;
   private expresion?: Expresion;
+  private parpadeo?: Parpadeo;
   private readonly mirada: THREE.Object3D[] = [];
   private mezclador?: THREE.AnimationMixer;
+  /** Si la ha visto: la sigue con la mirada. Si no, va mirando a su aire. */
+  atiende = false;
   private giro = 0;
+  private aire = 0;
+  private relojAire = 0;
+  private claridad = 1;
   private readonly volumen = new THREE.Sphere(undefined, 1.2);
   private readonly q = new THREE.Quaternion();
   private readonly eje = new THREE.Vector3();
@@ -35,34 +45,38 @@ export class Personaje {
   constructor(
     { modelo, x, y, z, giro }: Puesto,
     luces: Luces,
+    rutas: Rutas,
   ) {
     this.grupo.position.set(x, y, z);
     this.grupo.rotation.y = giro;
-    this.bloque = {
-      x0: x - RADIO,
-      x1: x + RADIO,
-      y0: y,
-      y1: y + ALTURA,
-      z0: z - RADIO,
-      z1: z + RADIO,
-      dejaVer: true,
-    };
-    const ambiente = new Ambiente(luces.fotos);
-    ambiente.situar(this.grupo.position, claridadEn(this.grupo.position));
-    this.lista = this.cargar(modelo, ambiente);
+    this.caminante = new Caminante(this.grupo, rutas);
+    this.ambiente = new Ambiente(luces.fotos);
+    this.ambiente.situar(this.grupo.position, claridadEn(this.grupo.position));
+    this.claridad = claridadEn(this.grupo.position);
+    this.lista = this.cargar(modelo);
   }
 
-  private async cargar(modelo: string, ambiente: Ambiente) {
+  private async cargar(modelo: string) {
     const { scene, animations } = await cargarModelo(`${modelo}.glb` as Archivo);
-    this.figura = new Figura(scene, ambiente);
+    this.figura = new Figura(scene, this.ambiente);
     for (const nombre of ['mixamorigNeck', 'mixamorigHead']) {
       const hueso = scene.getObjectByName(nombre);
       if (hueso) this.mirada.push(hueso);
     }
     this.mezclador = new THREE.AnimationMixer(scene);
     for (const clip of animations) this.mezclador.clipAction(clip).play();
+    // En su postura desde ya: la tela se ajusta a ella al cargar.
+    this.mezclador.update(0);
     this.grupo.add(scene);
-    this.expresion = new Expresion(scene, this.grupo);
+    this.huesos = new Huesos(scene, this.grupo);
+    this.expresion = new Expresion(scene, this.huesos);
+    this.andar = new Andar(scene, this.huesos);
+    this.parpadeo = new Parpadeo(scene);
+  }
+
+  /** Hacia dónde tiene vuelta la cara. */
+  get cara() {
+    return this.grupo.rotation.y + this.giro;
   }
 
   /** Deja de dibujarse fuera de la vista: las mallas animadas no se descartan solas. */
@@ -74,19 +88,33 @@ export class Personaje {
 
   /** `animo`, si está conversando: mueve la boca y gesticula. */
   actualizar(objetivo: THREE.Vector3, dt: number, animo?: Animo) {
+    this.caminante.actualizar(dt, objetivo);
+    if (this.caminante.rapidez > 0.01) {
+      this.claridad = THREE.MathUtils.damp(this.claridad, claridadEn(this.grupo.position), 5, dt);
+      this.ambiente.situar(this.grupo.position, this.claridad);
+    }
     if (!this.mezclador || !this.grupo.visible) return;
-    this.expresion?.retirar();
+    this.huesos?.retirar();
     this.mezclador.update(dt);
+    this.huesos?.guardar();
+    const { rapidez, giro, cuesta } = this.caminante;
+    this.andar?.actualizar(dt, rapidez, giro, cuesta);
     this.expresion?.actualizar(dt, animo);
+    this.parpadeo?.actualizar(dt);
 
     const dx = objetivo.x - this.grupo.position.x;
     const dz = objetivo.z - this.grupo.position.z;
     const rumbo = Math.atan2(dx, dz) - this.grupo.rotation.y;
     const angulo = Math.atan2(Math.sin(rumbo), Math.cos(rumbo));
     // Si pasa por detrás deja de seguirla, en vez de girar el cuello de golpe.
-    const atiende = Math.hypot(dx, dz) < ATENCION && Math.abs(angulo) < 2.2;
-    const pedido = atiende ? THREE.MathUtils.clamp(angulo, -GIRO_MAXIMO, GIRO_MAXIMO) : 0;
-    this.giro = THREE.MathUtils.damp(this.giro, pedido, 3.5, dt);
+    const alcanza = this.atiende && Math.abs(angulo) < 2.2;
+    this.relojAire -= dt;
+    if (this.relojAire < 0) {
+      this.relojAire = THREE.MathUtils.randFloat(2.5, 7);
+      this.aire = Math.random() < 0.4 ? 0 : THREE.MathUtils.randFloatSpread(rapidez > 0.1 ? 0.35 : 0.7);
+    }
+    const pedido = alcanza ? THREE.MathUtils.clamp(angulo, -GIRO_MAXIMO, GIRO_MAXIMO) : this.aire;
+    this.giro = THREE.MathUtils.damp(this.giro, pedido, alcanza ? 3.5 : 1.2, dt);
 
     for (const hueso of this.mirada) {
       // Giro sobre la vertical del mundo, expresado en los ejes del hueso padre.
