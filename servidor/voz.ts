@@ -1,8 +1,9 @@
 /**
- * El único sitio que sabe con qué voz se habla: la masculina de Google que usa también el proyecto trainer.
+ * La voz de siempre: Chirp 3 HD de Google, rápida y sin cupo diario. Hace los murmullos y sigue cuando Gemini (actor.ts), con el
+ * mismo locutor, no da más de sí.
  */
 const ENDPOINT = 'https://eu-texttospeech.googleapis.com/v1/text:synthesize';
-const VOZ = { languageCode: 'es-ES', name: 'es-ES-Wavenet-E' };
+const VOZ = { languageCode: 'es-ES', name: 'es-ES-Chirp3-HD-Umbriel' };
 /** Algo más pausada que la normal. */
 const RITMO = 0.94;
 /** Lo normal es medio segundo o uno. A veces una petición se queda colgada: se vuelve a pedir en vez de esperarla. */

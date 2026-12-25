@@ -69,15 +69,17 @@ export class Altavoz {
     return entrada;
   }
 
-  /** Pone una frase (MP3 en base64) a la cola. Avisa cuando empieza a sonar y se cumple cuando acaba o se corta. */
+  /** Pone una frase (MP3 o WAV, en base64) a la cola. Avisa cuando empieza a sonar y se cumple cuando acaba o se corta. */
   async decir(mp3: string, alEmpezar: () => void, corte: AbortSignal): Promise<void> {
     const contexto = this.contexto!;
     const bytes = Uint8Array.from(atob(mp3), (c) => c.charCodeAt(0));
     const anterior = this.ultima;
-    const lectura = contexto.decodeAudioData(bytes.buffer);
+    // Si un trozo llega mal, se salta: no vale la pena callarlo todo.
+    const lectura = contexto.decodeAudioData(bytes.buffer).catch(() => undefined);
     this.ultima = Promise.allSettled([anterior, lectura]);
     const [audio] = await Promise.all([lectura, anterior]);
     if (corte.aborted) return;
+    if (!audio) return alEmpezar();
     const fuente = contexto.createBufferSource();
     fuente.buffer = audio;
     fuente.connect(this.salida!);

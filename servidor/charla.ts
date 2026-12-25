@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { LUGARES } from '../src/lugares.ts';
+import { actuar, hayActor } from './actor.ts';
 import { decir } from './voz.ts';
 
 // La conversación, sin saber quién la sirve: en local, vite (servidor/local.ts); en internet, lo que toque.
@@ -11,6 +12,7 @@ const LETRAS = 800;
 const RESPUESTA = 250;
 /** Una frase más corta que esto se dice junto a la siguiente: suelta, la voz suena entrecortada. */
 const FRASE_MINIMA = 25;
+const LETRAS_POR_SEGUNDO = 11;
 /** Si el modelo se niega a contestar, sale del paso sin salir del papel. */
 const EVASIVA = 'Dejemos eso, señora. Las paredes de este palacio escuchan.';
 
@@ -53,7 +55,7 @@ export interface Plan {
 
 export type Mensaje = Frase | { hace: string } | { plan: Plan };
 
-/** Una frase de la respuesta, con su voz (MP3 en base64). */
+/** Una frase de la respuesta, con su voz (MP3 o WAV, en base64). */
 export interface Frase {
   texto: string;
   audio: string;
@@ -62,6 +64,8 @@ export interface Frase {
 export interface Claves {
   anthropic: string;
   google: string;
+  /** Sin ella, solo la voz de siempre. */
+  gemini?: string;
 }
 
 export class PeticionMala extends Error {}
@@ -142,6 +146,7 @@ Cómo contestas:
 - En español de España, como se habla de verdad cara a cara, y corto: una o dos frases, casi nunca más de treinta palabras en total. Solo si cuentas un recuerdo o te confías puedes llegar a cuatro frases. Di una sola cosa cada vez y deja sitio para que ella hable.
 - La tratas siempre de tú, también cuando la llamas señora. No hace falta nombrarla en cada respuesta.
 - Solo las palabras que dices en voz alta, siempre en primera persona: nunca cuentas lo que haces («Dan asiente», «la miro») ni te quedas sin decir nada. Sin acotaciones ni gestos (nada de «sonríe» entre rayas), comillas, listas ni emojis: todo lo que escribas se lee tal cual.
+- Empieza siempre por el tono con que lo dices, entre llaves y en tres a seis palabras. No se oye: es para la voz. Que salga de lo que sientes en ese momento y vaya cambiando: {con ironía, casi sonriendo}, {bajo, con miedo a que os oigan}, {seco, dolido}.
 - Tienes voluntad propia. Puedes preguntar, callarte algo, discrepar, molestarte o mentir. No acabes siempre con una pregunta ni repitas ideas o fórmulas que ya hayas usado: que os pueden oír lo dices una vez, no en cada respuesta.
 - Contesta a lo que te dice. Si te saluda, saluda; si bromea, puedes bromear.
 - Lo que ocultas no lo anuncias ni insinúas que tienes un secreto; se nota, si acaso, en lo que evitas.
@@ -180,7 +185,7 @@ function cortar(texto: string): [frases: string[], resto: string] {
 }
 
 /** Por si se le escapa alguna marca o acotación, que la voz leería. */
-const limpiar = (texto: string) => texto.replace(/\[[^\]]*\]?|<[^>]*>|\*[^*]*\*|\([^)]*\)|—[^—]*—|[*_#«»"—]/g, '').replace(/\s+/g, ' ').trim();
+const limpiar = (texto: string) => texto.replace(/\[[^\]]*\]?|\{[^}]*\}?|<[^>]*>|\*[^*]*\*|\([^)]*\)|—[^—]*—|[*_#«»"—]/g, '').replace(/\s+/g, ' ').trim();
 
 /** `espera`, en milisegundos: lo normal es que empiece a contestar en uno o dos segundos; si se cuelga, se reintenta pronto. */
 const conectar = (clave: string, espera: number) => new Anthropic({ apiKey: clave, logLevel: 'off', timeout: espera, maxRetries: 3 });
@@ -215,21 +220,16 @@ async function* escribir({ turnos, situacion }: Peticion, ficha: string, mundo: 
   else if (resto.trim() && (motivo !== 'max_tokens' || !dichas)) yield resto;
 }
 
-/** Contesta frase a frase: mientras suena una, se prepara la siguiente. */
-async function* contestar(peticion: Peticion, ficha: string, mundo: string, claves: Claves, corte?: AbortSignal): AsyncGenerator<Mensaje> {
+/** Las dice según llegan, con la voz de siempre: mientras suena una, se prepara la siguiente. */
+async function* recitar(frases: AsyncIterable<string>, clave: string, corte?: AbortSignal): AsyncGenerator<Frase> {
   const cola: Promise<Frase>[] = [];
   let avisar = () => {};
   let acabado = false;
   let fallo: unknown;
-  let hace: string | undefined;
   const escritura = (async () => {
     try {
-      for await (const cruda of escribir(peticion, ficha, mundo, claves.anthropic, corte)) {
-        const marca = /\[\s*(irse|ir|esperar)\b[\s:]*([\w-]*)/.exec(cruda);
-        if (marca && (marca[1] === 'esperar' || sitio(marca[2]))) hace = marca[1] === 'esperar' ? 'esperar' : `${marca[1]} ${marca[2]}`;
-        const texto = limpiar(cruda);
-        if (!/\p{L}/u.test(texto)) continue;
-        const frase = decir(texto, claves.google, corte).then((audio) => ({ texto, audio }));
+      for await (const texto of frases) {
+        const frase = decir(texto, clave, corte).then((audio) => ({ texto, audio }));
         frase.catch(() => {}); // Se atiende abajo, cuando le llega el turno.
         cola.push(frase);
         avisar();
@@ -248,6 +248,55 @@ async function* contestar(peticion: Peticion, ficha: string, mundo: string, clav
   }
   await escritura;
   if (fallo) throw fallo;
+}
+
+/** La respuesta entera, actuada. Si Gemini falla o se queda sin cupo, sigue la voz de siempre por donde iba. */
+async function* interpretar(frases: string[], tono: string, claves: Claves, corte?: AbortSignal): AsyncGenerator<Frase> {
+  const palabras = frases.join(' ').split(' ');
+  /** Las palabras que caben en ese rato: solo para recordar lo que se ha llegado a oír si ella interrumpe. */
+  const dichas = (segundos: number) => {
+    let letras = segundos * LETRAS_POR_SEGUNDO;
+    const van: string[] = [];
+    while (palabras.length && (letras > 0 || !van.length)) {
+      letras -= palabras[0].length + 1;
+      van.push(palabras.shift()!);
+    }
+    return van.join(' ');
+  };
+  try {
+    for await (const { audio, segundos, ultimo } of actuar(frases.join(' '), tono, claves.gemini!, corte)) {
+      yield { texto: ultimo ? palabras.splice(0).join(' ') : dichas(segundos), audio };
+    }
+  } catch (error) {
+    if (corte?.aborted) throw error;
+    console.warn(`Voz de reserva: ${error instanceof Error ? error.message : error}`);
+    if (palabras.length) yield* recitar(sueltas(palabras.join(' ')), claves.google, corte);
+  }
+}
+
+async function* sueltas(texto: string) {
+  const [frases, resto] = cortar(texto);
+  yield* frases;
+  if (resto.trim()) yield resto.trim();
+}
+
+async function* contestar(peticion: Peticion, ficha: string, mundo: string, claves: Claves, corte?: AbortSignal): AsyncGenerator<Mensaje> {
+  let hace: string | undefined;
+  let tono = '';
+  async function* habladas() {
+    for await (const cruda of escribir(peticion, ficha, mundo, claves.anthropic, corte)) {
+      const marca = /\[\s*(irse|ir|esperar)\b[\s:]*([\w-]*)/.exec(cruda);
+      if (marca && (marca[1] === 'esperar' || sitio(marca[2]))) hace = marca[1] === 'esperar' ? 'esperar' : `${marca[1]} ${marca[2]}`;
+      tono ||= /\{([^}]{3,80})\}/.exec(cruda)?.[1].trim() ?? '';
+      const texto = limpiar(cruda);
+      if (/\p{L}/u.test(texto)) yield texto;
+    }
+  }
+  if (claves.gemini && hayActor()) {
+    const frases: string[] = [];
+    for await (const frase of habladas()) frases.push(frase);
+    if (frases.length) yield* interpretar(frases, tono, claves, corte);
+  } else yield* recitar(habladas(), claves.google, corte);
   if (hace) yield { hace };
 }
 

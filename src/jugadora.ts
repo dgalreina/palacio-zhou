@@ -9,7 +9,9 @@ import { Colgante, MANGAS, PELO } from './melena';
 import { Parpadeo } from './parpadeo';
 
 const ANDAR = 2.2;
-const DEPRISA = 4.5;
+const DEPRISA = 6.2;
+/** A la que se animó la carrera: más deprisa, la zancada se acelera con ella. */
+const CARRERA = 4.5;
 const RADIO = 0.3;
 const GRAVEDAD = 12;
 
@@ -118,7 +120,10 @@ export class Jugadora {
       .get('Andar')
       ?.setEffectiveWeight(andar * (1 - correr))
       .setEffectiveTimeScale(clamp(rapidez / ANDAR, 0.5, 1.3));
-    this.acciones.get('Correr')?.setEffectiveWeight(andar * correr);
+    this.acciones
+      .get('Correr')
+      ?.setEffectiveWeight(andar * correr)
+      .setEffectiveTimeScale(clamp(rapidez / CARRERA, 0.8, 1.3));
     this.mezclador.update(dt);
   }
 

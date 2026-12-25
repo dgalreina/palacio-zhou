@@ -270,6 +270,7 @@ export class Charla {
       this.poner('habla');
       this.hablada = performance.now();
       if (momento && this.cerca && !this.enMarcha) this.queda = SOBREMESA;
+      if (!texto) return; // Solo la cola de lo que estaba diciendo.
       if (contestado) contestado.texto += ` ${texto}`;
       else this.turnos.push(...nuevos, (contestado = { de: 'personaje', texto }));
       this.guardar();

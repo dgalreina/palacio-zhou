@@ -18,17 +18,17 @@ declare const awslambda: {
   HttpResponseStream: { from(salida: Writable, datos: { statusCode: number; headers?: Record<string, string> }): Writable };
 };
 
-const { ORIGEN, CLAVE_ANTHROPIC, CLAVE_GOOGLE } = process.env as Record<string, string>;
+const { ORIGEN, CLAVE_ANTHROPIC, CLAVE_GOOGLE, CLAVE_GEMINI } = process.env as Record<string, string>;
 let claves: Promise<Claves> | undefined;
 
 async function pedirClaves(): Promise<Claves> {
-  const { Parameters = [] } = await new SSMClient().send(new GetParametersCommand({ Names: [CLAVE_ANTHROPIC, CLAVE_GOOGLE], WithDecryption: true }));
+  const { Parameters = [] } = await new SSMClient().send(new GetParametersCommand({ Names: [CLAVE_ANTHROPIC, CLAVE_GOOGLE, CLAVE_GEMINI], WithDecryption: true }));
   const clave = (nombre: string) => {
     const valor = Parameters.find((p) => p.Name === nombre)?.Value;
     if (!valor) throw new Error(`Falta ${nombre}`);
     return valor;
   };
-  return { anthropic: clave(CLAVE_ANTHROPIC), google: clave(CLAVE_GOOGLE) };
+  return { anthropic: clave(CLAVE_ANTHROPIC), google: clave(CLAVE_GOOGLE), gemini: Parameters.find((p) => p.Name === CLAVE_GEMINI)?.Value };
 }
 
 /** Se piden una vez y sirven mientras la Lambda siga despierta; si falla, se vuelve a intentar. */
