@@ -6,7 +6,7 @@ from mathutils import Vector, kdtree
 
 import vestuario as v
 
-COLOR = (0.092, 0.060, 0.050)  # El castaño oscuro de las cejas.
+COLOR = (0.060, 0.036, 0.026)  # El castaño de la melena.
 GROSOR = 0.00024
 
 

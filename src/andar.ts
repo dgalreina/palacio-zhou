@@ -9,54 +9,14 @@ export const PASEO = 0.8;
 /** Grados que se adelanta y se atrasa cada pierna, y lo que dobla la rodilla al pasar. */
 const PIERNA = 15;
 const RODILLA = 34;
+/** Grados que se cierran las piernas. */
+const JUNTA = 5;
 const [MUSLO, PANTORRILLA] = [0.46, 0.435];
 /** Desde qué altura cuelga la tela, en metros del modelo. */
 const CADERA = 0.93;
-/** Las telas que caen hasta el suelo. */
-const TELAS = /^(ropa|bordado|lino-blanco.*)$/;
+/** Las telas que caen hasta el suelo: van cosidas a la cadera, no a las piernas (blender/ropaje.py). */
+const TELAS = /^(manto|tunica|bordado|lino-blanco)$/;
 const { degToRad, damp, clamp, smoothstep: rampa } = THREE.MathUtils;
-
-/**
- * La tela venía sujeta a las piernas, y cada capa a su manera: al andar, la túnica se salía del manto. Aquí pasa a
- * colgar entera de la cadera, y sus puntos se corrigen para que en la postura de ahora caiga igual que antes.
- */
-function soltarPiernas(malla: THREE.SkinnedMesh) {
-  const { position, normal, skinIndex, skinWeight } = malla.geometry.attributes as Record<string, THREE.BufferAttribute>;
-  const { bones, boneInverses } = malla.skeleton;
-  bones[0]!.updateWorldMatrix(true, true);
-  malla.updateWorldMatrix(true, false);
-  const alMundo = malla.matrixWorld.clone().invert();
-  const matrices = bones.map((b, i) => alMundo.clone().multiply(b.matrixWorld).multiply(boneInverses[i]!));
-  const cadera = bones.findIndex((b) => b.name.endsWith('Hips'));
-  const pierna = bones.map((b) => /(Leg|Foot|Toe\w*)$/.test(b.name));
-  const [antes, luego] = [new THREE.Matrix4(), new THREE.Matrix4()];
-  const [p, n, q] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Matrix3()];
-  for (let i = 0; i < position!.count; i++) {
-    let suelta = 0;
-    antes.elements.fill(0);
-    luego.elements.fill(0);
-    const huesos = [0, 1, 2, 3].map((k) => [skinIndex!.getComponent(i, k), skinWeight!.getComponent(i, k)] as const);
-    for (const [k, [hueso, peso]] of huesos.entries()) {
-      if (!peso) continue;
-      const nuevo = pierna[hueso] ? cadera : hueso;
-      if (nuevo !== hueso) {
-        suelta += peso;
-        skinIndex!.setComponent(i, k, cadera);
-      }
-      for (let e = 0; e < 16; e++) {
-        antes.elements[e]! += matrices[hueso]!.elements[e]! * peso;
-        luego.elements[e]! += matrices[nuevo]!.elements[e]! * peso;
-      }
-    }
-    if (!suelta) continue;
-    const cambio = luego.invert().multiply(antes);
-    p.fromBufferAttribute(position!, i).applyMatrix4(cambio);
-    position!.setXYZ(i, p.x, p.y, p.z);
-    n.fromBufferAttribute(normal!, i).applyMatrix3(q.getNormalMatrix(cambio)).normalize();
-    normal!.setXYZ(i, n.x, n.y, n.z);
-  }
-  for (const a of [position, normal, skinIndex]) a!.needsUpdate = true;
-}
 
 /**
  * El andar de un hombre con túnica larga: se suma a la postura de reposo. Las piernas apenas se ven; lo que se ve es
@@ -83,7 +43,6 @@ export class Andar {
       const material = o.material as THREE.MeshStandardNodeMaterial;
       if (!TELAS.test(material.name) || vistos.has(material)) return;
       vistos.add(material);
-      if (o instanceof THREE.SkinnedMesh) soltarPiernas(o);
       material.positionNode = positionLocal.add(this.empujar());
     });
   }
@@ -92,7 +51,7 @@ export class Andar {
   private empujar() {
     const p = positionGeometry;
     // Las mangas también bajan de la cadera, pero cuelgan más afuera y siguen al brazo.
-    const suya = smoothstep(0.42, 0.33, p.x.abs());
+    const suya = smoothstep(0.47, 0.4, p.x.abs());
     const baja = smoothstep(CADERA, 0.05, p.y).mul(suya);
     const pierna = (d: THREE.UniformNode<'vec2', THREE.Vector2>) =>
       mix(d.x.mul(smoothstep(CADERA, 0.51, p.y)), d.y, smoothstep(0.51, 0.08, p.y));
@@ -128,6 +87,11 @@ export class Andar {
     this.rezago.value.y = damp(this.rezago.value.y, -0.05 * c, 3, dt);
     this.cuesta.value = damp(this.cuesta.value, clamp(cuesta, -0.4, 0.4), 6, dt);
     this.onda.value.set(this.fase * 2, 0.009 * Math.min(1, brio));
+    // Los pies, más juntos que en el modelo: separados, asomaban por los lados de la túnica.
+    for (const [lado, s] of [['Left', 1], ['Right', -1]] as const) {
+      this.huesos.girar(`${lado}UpLeg`, FRENTE, -JUNTA * s);
+      this.huesos.girar(`${lado}Foot`, FRENTE, JUNTA * s);
+    }
     if (brio < 0.02) {
       this.izquierda.value.set(0, 0);
       this.derecha.value.set(0, 0);

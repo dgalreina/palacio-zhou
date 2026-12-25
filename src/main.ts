@@ -5,7 +5,7 @@ import { CamaraOrbital } from './camara';
 import { paso } from './campo';
 import { Charla } from './charla';
 import { abrir, avanzar, compatible, fallar, romper } from './carga';
-import { iniciarEntrada } from './entrada';
+import { iniciarEntrada, leerMando } from './entrada';
 import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
@@ -160,6 +160,7 @@ renderer.setAnimationLoop(() => {
   reloj.update();
   // Tope para que una pausa larga (pestaña oculta) no provoque un salto.
   const dt = Math.min(reloj.getDelta(), 0.1);
+  leerMando(dt);
   if (!cargando) {
     nitidez.medir(reloj.getDelta());
     charla.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);

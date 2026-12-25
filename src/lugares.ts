@@ -1,4 +1,4 @@
-import { CENTRO_SALON, SALON, SALON_ALTO } from './plano.ts';
+import { CENTRO_SALON, piezas, SALON, SALON_ALTO } from './plano.ts';
 
 /** Un sitio del palacio donde pararse. `giro`, hacia dónde se mira: 0 es el sur. */
 export interface Lugar {
@@ -11,10 +11,12 @@ export interface Lugar {
   y: number;
   z: number;
   giro: number;
+  /** La madera de la baranda en que se apoya. */
+  baranda?: { x: number; y: number; z: number };
 }
 
-/** Hacia el sol, que cae del suroeste (SOL, en src/escena.ts). */
-const AL_SOL = Math.atan2(-18, 33);
+/** Hacia dónde queda el sol, que cae del suroeste (SOL, en src/escena.ts). */
+export const AL_SOL = Math.atan2(-18, 33);
 const [SUR, NORTE, OESTE, ESTE] = [0, Math.PI, -Math.PI / 2, Math.PI / 2];
 const { x: CX, z: CZ } = CENTRO_SALON;
 const abajo = SALON.y0;
@@ -25,13 +27,33 @@ const V = (v: number) => -17 - v;
 
 const lugar = (id: string, nombre: string, que: string, x: number, y: number, z: number, giro: number): Lugar => ({ id, nombre, que, x, y, z, giro });
 
+/** Altura de la madera y separación de sus remates de bronce (`barandilla`, en blender/palacio.py). */
+const MADERA = 0.795;
+const REMATES = 1.5;
+/** Lo cerca que se pone: lo justo para llegar con las manos. */
+const CERCA = 0.345;
+
+/** Lo arrima a la baranda que tiene al sur o al norte, entre dos remates, para que se apoye. */
+function apoyado(l: Lugar): Lugar {
+  const s = Math.cos(l.giro) > 0 ? 1 : -1;
+  const suyas = piezas.filter((p) => p.forma === 'baranda' && Math.abs(p.y0 - l.y) < 0.1 && p.x1 - p.x0 > 1 && l.x > p.x0 && l.x < p.x1);
+  const lejos = (p: (typeof suyas)[number]) => ((p.z0 + p.z1) / 2 - l.z) * s;
+  const p = suyas.filter((b) => lejos(b) > 0).sort((a, b) => lejos(a) - lejos(b))[0];
+  if (!p) return l;
+  const [a, b] = [p.x0 + 0.05, p.x1 - 0.05];
+  const n = Math.max(1, Math.round((b - a) / REMATES));
+  const x = a + ((Math.min(Math.max(Math.floor(((l.x - a) / (b - a)) * n), 0), n - 1) + 0.5) * (b - a)) / n;
+  const z = (p.z0 + p.z1) / 2;
+  return { ...l, x, z: z - s * CERCA, giro: s > 0 ? SUR : NORTE, baranda: { x, y: l.y + MADERA, z } };
+}
+
 export const LUGARES: Lugar[] = [
-  lugar('balcon', 'el balcón del piso alto', 'da el sol en la cara y se ve hasta el río Wei y los montes', CX - 3.1, arriba, V(9.75), AL_SOL),
-  lugar('balcon-este', 'el otro lado del balcón', 'da el sol y se ven el puente y el camino hundido', CX + 3.1, arriba, V(9.75), AL_SOL),
-  lugar('terraza-sur', 'la baranda de la terraza, al sur', 'sol, el patio debajo y los sauces del foso', U(26), abajo, V(0.8), AL_SOL),
-  lugar('esquina', 'la esquina suroeste de la terraza', 'el rincón con más sol de la tarde, y nadie pasa por allí', U(0.9), abajo, V(0.9), AL_SOL),
-  lugar('puente', 'el puente entre las dos mitades', 'corre el viento y se ve pasar el camino por debajo', U(60), abajo, V(14.45), SUR),
-  lugar('terraza-norte', 'la baranda del norte', 'sombra y silencio; hacia allí queda Yan, muy lejos', U(24), abajo, V(32.3), NORTE),
+  apoyado(lugar('balcon', 'el balcón del piso alto', 'da el sol en la cara y se ve hasta el río Wei y los montes', CX - 3.1, arriba, V(9.75), AL_SOL)),
+  apoyado(lugar('balcon-este', 'el otro lado del balcón', 'da el sol y se ven el puente y el camino hundido', CX + 3.1, arriba, V(9.75), AL_SOL)),
+  apoyado(lugar('terraza-sur', 'la baranda de la terraza, al sur', 'sol, el patio debajo y los sauces del foso', U(26), abajo, V(0.8), AL_SOL)),
+  apoyado(lugar('esquina', 'la esquina suroeste de la terraza', 'el rincón con más sol de la tarde, y nadie pasa por allí', U(0.9), abajo, V(0.9), AL_SOL)),
+  apoyado(lugar('puente', 'el puente entre las dos mitades', 'corre el viento y se ve pasar el camino por debajo', U(60), abajo, V(14.45), SUR)),
+  apoyado(lugar('terraza-norte', 'la baranda del norte', 'sombra y silencio; hacia allí queda Yan, muy lejos', U(24), abajo, V(32.3), NORTE)),
   lugar('sala-norte', 'la sala abierta detrás del salón', 'columnas, aire y sombra: buena para pasear', U(22.4), abajo, V(29.4), NORTE),
   lugar('lampara-oeste', 'la lámpara del lado oeste del salón', 'una llama que mirar, junto al mural de los carros', SALON.x0 + 1.15, abajo, V(18.5), OESTE),
   lugar('lampara-estrado', 'la lámpara junto al estrado', 'una llama que mirar, cerca del asiento vacío del rey', CX + 1.95, abajo, SALON.z0 + 3.2, NORTE),

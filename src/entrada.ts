@@ -1,10 +1,12 @@
 import { Joystick } from './joystick';
+import { Mando } from './mando';
 
-// Teclado, ratón y pantalla táctil. El resto del juego solo lee el estado.
+// Teclado, ratón, pantalla táctil y mando de consola. El resto del juego solo lee el estado.
 const PIXELES_POR_PASO_DE_ZOOM = 30;
 
 const teclas = new Set<string>();
 const joystick = new Joystick();
+const mando = new Mando();
 /** Punteros que están moviendo la cámara (ratón o dedos), con su última posición. */
 const arrastres = new Map<number, { x: number; y: number }>();
 let giroX = 0;
@@ -95,12 +97,20 @@ export function iniciarEntrada(lienzo: HTMLCanvasElement) {
   );
 }
 
+/** El mando no avisa de nada: hay que mirarlo en cada fotograma. */
+export function leerMando(dt: number) {
+  const gesto = mando.leer(dt);
+  giroX += gesto.giroX;
+  giroY += gesto.giroY;
+  zoom += gesto.zoom;
+}
+
 /** Dirección pedida: `lado` positivo es derecha y `frente` positivo es adelante. */
 export function leerMovimiento() {
   return {
-    lado: pulsada('KeyD', 'ArrowRight') - pulsada('KeyA', 'ArrowLeft') + joystick.lado,
-    frente: pulsada('KeyW', 'ArrowUp') - pulsada('KeyS', 'ArrowDown') + joystick.frente,
-    deprisa: pulsada('ShiftLeft', 'ShiftRight') === 1 || joystick.corre,
+    lado: pulsada('KeyD', 'ArrowRight') - pulsada('KeyA', 'ArrowLeft') + joystick.lado + mando.lado,
+    frente: pulsada('KeyW', 'ArrowUp') - pulsada('KeyS', 'ArrowDown') + joystick.frente + mando.frente,
+    deprisa: pulsada('ShiftLeft', 'ShiftRight') === 1 || joystick.corre || mando.corre,
   };
 }
 

@@ -8,12 +8,14 @@ const DISTANCIA_PUNTAS = 5;
 /** El pelo de ella es casi negro: ver `hebras` y `lustre` en vivo.ts. */
 const HEBRAS_NEGRO = 24;
 const LUSTRE_NEGRO = 0.55;
+/** Y el de él, castaño oscuro. */
+const HEBRAS_CASTANO = 7;
 /** Más lejos basta el pelo liso que hay debajo de los mechones. */
 const DISTANCIA_MECHONES = 14;
 /** Repeticiones de la trama en la textura de la ropa: hilos de medio milímetro. */
 const TRAMA_REPITE = 170;
 /** Lo mismo en las telas de la protagonista, que se repiten: cuántas veces cabe la trama en cada una. */
-const TRAMA_TELAS: Record<string, readonly [number, number]> = { ropa: [TRAMA_REPITE, TRAMA_REPITE], seda: [80, 80], falda: [80, 80], lazo: [80, 80], brocado: [70, 50] };
+const TRAMA_TELAS: Record<string, readonly [number, number]> = { ropa: [TRAMA_REPITE, TRAMA_REPITE], seda: [80, 80], falda: [80, 80], lazo: [80, 80], brocado: [70, 50], manto: [110, 110], tunica: [42, 42] };
 const TRAMA_FUERZA = 0.55;
 let trama: THREE.DataTexture | undefined;
 /** Repeticiones de los poros en la textura de la piel: uno cada medio milímetro. */
@@ -164,7 +166,10 @@ function peinar(material: THREE.MeshStandardMaterial, negro: boolean) {
   const pelo = con('pelo') ? new MaterialPelo() : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(pelo, material);
   pelo.name = material.name;
-  if (negro && pelo instanceof MaterialPelo) ennegrecer(pelo);
+  if (pelo instanceof MaterialPelo) {
+    if (negro) ennegrecer(pelo);
+    else pelo.hebras = HEBRAS_CASTANO;
+  }
   const normal = normalMap(texture(material.normalMap!), vec2(material.normalScale.x, material.normalScale.y)).mul(faceDirection);
   pelo.normalNode = vec3(normal.xy, normal.z.abs());
   return pelo;

@@ -28,7 +28,14 @@ CINTURA = 1.050 + SUBE
 # se estrecha: si no, la manga tira del costado y el talle queda holgado.
 CUELGA = ((0.165, 0.300), (0.205, 0.235), (0.26, 0.245), (0.32, 0.275), (0.40, 0.315), (0.45, 0.335), (0.618, 0.340))
 PASO = 0.0115
+TALLE = 0.40  # Del hombro a la cintura, para repartir el dibujo de la tela.
+RECOGE = 0.30  # Lo que se frunce la cintura.
 SESGO, DOBLEZ, DOBLEZ_PUNO = 15, 2.5, 70
+
+
+def ajustar(**medidas):
+    """Cambia las medidas del patrón: con las de serie se corta para ella."""
+    globals().update(medidas)
 
 
 def pose_en_cruz(rig, postura):
@@ -37,7 +44,10 @@ def pose_en_cruz(rig, postura):
     giros = {}
     for s, lado in ((1, "Left"), (-1, "Right")):
         b = rig.data.bones
-        previo = llega = Quaternion()
+        hombro = b[f"{H}{lado}Shoulder"].matrix_local.to_quaternion()
+        previo = llega = hombro @ postura.get(f"{lado}Shoulder", Quaternion()) @ hombro.inverted()
+        if f"{lado}Shoulder" in postura:  # Los hombros caídos, desde el principio.
+            giros[f"{lado}Shoulder"] = postura[f"{lado}Shoulder"]
         for nombre in ("Arm", "ForeArm", "Hand"):
             h = b[f"{H}{lado}{nombre}"]
             d = (h.tail_local - h.head_local).normalized()
@@ -86,7 +96,7 @@ def patron(rig):
             y = -0.028 + cara * (cuerpo + (manga - cuerpo) * v.suave(0.09, 0.27, a))
             if a > COSTADO and q == 1:
                 y = -0.028
-            recoge = 1 - 0.30 * v.suave(0.55, 1.0, q) * v.suave(0.30, 0.165, a)  # La cintura, fruncida.
+            recoge = 1 - RECOGE * v.suave(0.55, 1.0, q) * v.suave(0.30, 0.165, a)  # La cintura, fruncida.
             puntos.append(Vector((x * recoge, y, z)))
             datos.append((x, t))
     columnas = len(xs)
@@ -106,8 +116,11 @@ def escote(x, t, arriba=1.462):
     return a < 0.060 * (1 - baja / 0.155) if baja < 0.155 else False
 
 
-def tunica(cuerpo, rig, postura, pasos=(50, 45)):
-    """Corta, viste y deja caer la túnica. La devuelve en su postura de modelado."""
+def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obstaculos=(), luego=None, engorda=0.0):
+    """Corta, viste y deja caer la túnica. La devuelve en su postura de modelado.
+
+    `alarga` le cose más paño por abajo; `agarra(x, t, u)` dice entonces qué sujeta la faja. Con
+    `luego`, (postura, pasos), sigue cayendo hasta otra postura y devuelve también cómo queda en ella."""
     escena = bpy.context.scene
     guardada = rig.animation_data.action
     rig.animation_data.action = None
@@ -122,7 +135,9 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45)):
     puntos, caras, datos, filas, columnas = patron(rig)
     caras = [c for c in caras if not escote(*np.mean([datos[k] for k in c], axis=0))]
     bm = bmesh.new()
-    capa = bm.verts.layers.float_vector.new("patron")
+    bm.verts.layers.float_vector.new("patron")
+    bm.verts.layers.float_vector.new("arco")  # Para `alarga`: añadir capas después invalidaría los puntos.
+    capa = bm.verts.layers.float_vector["patron"]
     vs = [bm.verts.new(p) for p in puntos]
     for w, (x, t) in zip(vs, datos):
         w[capa] = (x, t, 0)
@@ -134,6 +149,8 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45)):
         if abs(datos[j * filas][0]) > COSTADO:
             unir[vs[j * filas + filas - 1]] = vs[j * filas]
     bmesh.ops.weld_verts(bm, targetmap=unir)
+    if alarga:
+        alarga(bm, vs, datos, filas, columnas, capa)
     bmesh.ops.delete(bm, geom=[w for w in bm.verts if not w.link_faces], context="VERTS")
     malla = bpy.data.meshes.new("tunica")
     bm.to_mesh(malla)
@@ -146,12 +163,12 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45)):
     # Se sujeta de la cintura, del cuello y, en el puño, de la muñeca.
     grupo = paño.vertex_groups.new(name="sujeta")
     huesos = {}
-    for i, (x, t, _) in enumerate(sitio):
+    for i, (x, t, u) in enumerate(sitio):
         a, lado = abs(x), "Left" if x > 0 else "Right"
         z = malla.vertices[i].co.z
-        cintura = v.suave(0.94, 1.0, abs(t)) if a <= COSTADO + 0.01 else 0
+        cintura = agarra(x, t, u) if agarra else v.suave(0.94, 1.0, abs(t)) if a <= COSTADO + 0.01 else 0
         nuca = v.suave(0.080, 0.062, a) * v.suave(0.22, 0.10, abs(t))
-        puno = v.suave(0.525, 0.55, a) * v.suave(0.20, 0.08, abs(t))
+        puno = v.suave(PUNO - 0.093, PUNO - 0.068, a) * v.suave(0.20, 0.08, abs(t))
         grupo.add([i], max(cintura, nuca, puno), "REPLACE")
         for nombre, peso in ((f"{lado}ForeArm", puno), ("Spine2", nuca), ("Spine", 1.0 - max(puno, nuca))):
             if peso > 0:
@@ -170,13 +187,22 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45)):
     for w, m in zip(malla.vertices, telas.matrices(paño, rig)):
         w.co = m.inverted_safe() @ w.co
     bajar_brazos(rig, mueve, cruz, postura, pasos[0])
+    if luego:
+        bajar_brazos(rig, mueve, postura, luego[0], luego[1][0], sum(pasos))
 
     # El maniquí contra el que choca: sin manos, que solo engancharían la tela.
     maniqui = cuerpo.copy()
     maniqui.data = cuerpo.data.copy()
     escena.collection.objects.link(maniqui)
+    if engorda:  # Los antebrazos, con el bulto de las mangas de debajo.
+        suyos = {g.index for g in maniqui.vertex_groups if g.name.endswith("ForeArm")}
+        for w in maniqui.data.vertices:
+            w.co += w.normal * engorda * sum(g.weight for g in w.groups if g.group in suyos)
     telas.obstaculo(maniqui, 0.005)
     maniqui.collision.cloth_friction = 4
+    for o in obstaculos:
+        telas.obstaculo(o, 0.005)
+        o.collision.cloth_friction = 4
 
     mod = paño.modifiers.new("tela", "CLOTH")
     s = mod.settings
@@ -190,36 +216,38 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45)):
     choque = mod.collision_settings
     choque.collision_quality, choque.distance_min = 3, 0.004
     choque.use_self_collision, choque.self_distance_min = True, 0.004
-    fin = sum(pasos)
+    medio = sum(pasos)
+    fin = medio + (sum(luego[1]) if luego else 0)
     mod.point_cache.frame_start, mod.point_cache.frame_end = 1, fin
+    caidas = {}
     for f in range(1, fin + 1):
         escena.frame_set(f)
         MIRAR(f)
-    dep = bpy.context.evaluated_depsgraph_get()
-    final = [w.co.copy() for w in paño.evaluated_get(dep).data.vertices]
-    final = alisar(paño.data, final, 3)
-    redondear_puños(final, sitio)
+        if f in (medio, fin):
+            dep = bpy.context.evaluated_depsgraph_get()
+            caidas[f] = alisar(paño.data, [w.co.copy() for w in paño.evaluated_get(dep).data.vertices], 3)
+            redondear_puños(caidas[f], sitio)
     bpy.data.objects.remove(maniqui, do_unlink=True)
     paño.modifiers.remove(mod)
     rig.animation_data.action = guardada
     bpy.data.actions.remove(mueve)
     escena.frame_set(0)
     bpy.context.view_layer.update()
-    return paño, final, sitio
+    return (paño, caidas[medio], sitio, caidas[fin]) if luego else (paño, caidas[fin], sitio)
 
 
-def redondear_puños(final, sitio, ondas=3):
+def redondear_puños(final, sitio, ondas=3, largo=0.0):
     """El puño, forrado y tieso, abre en óvalo: de cada vuelta se quedan solo las curvas amplias."""
     vueltas = {}
     for i, (x, t, _) in enumerate(sitio):
-        if abs(x) > PUNO - 0.113:
+        if abs(x) > PUNO - 0.113 - largo:
             vueltas.setdefault(round(x, 5), []).append((t, i))
     for x, vuelta in vueltas.items():
         ind = [i for _, i in sorted(vuelta)]
         p = np.array([final[i] for i in ind])
         f = np.fft.rfft(p, axis=0)
         f[ondas + 1 :] = 0
-        liso, k = np.fft.irfft(f, len(p), axis=0), v.suave(PUNO - 0.113, PUNO - 0.095, abs(x))
+        liso, k = np.fft.irfft(f, len(p), axis=0), v.suave(PUNO - 0.113 - largo, PUNO - 0.095, abs(x))
         for i, a, b in zip(ind, p, liso):
             final[i] = Vector(a + (b - a) * k)
 
@@ -238,18 +266,20 @@ def alisar(malla, puntos, veces, fuerza=0.5):
     return [Vector(q) for q in p]
 
 
-def bajar_brazos(rig, mueve, cruz, postura, pasos):
+def bajar_brazos(rig, mueve, cruz, postura, pasos, empieza=1):
     rig.animation_data.action = mueve
     for nombre in {**cruz, **postura}:
         pb = rig.pose.bones.get(H + nombre)
         pb.rotation_mode = "QUATERNION"
         desde, hasta = cruz.get(nombre, Quaternion()), postura.get(nombre, Quaternion())
+        if desde.dot(pb.rotation_quaternion) < 0:  # Sigue desde donde estaba: con el otro signo daría una vuelta entera.
+            desde = -desde
         if desde.dot(hasta) < 0:
             hasta = -hasta
         for k in range(9):
             t = k / 8
             pb.rotation_quaternion = desde.slerp(hasta, v.suave(0, 1, t))
-            pb.keyframe_insert("rotation_quaternion", frame=1 + round(t * (pasos - 1)))
+            pb.keyframe_insert("rotation_quaternion", frame=empieza + round(t * (pasos - 1)))
 
 
 # --- Montaje ----------------------------------------------------------------
@@ -654,7 +684,7 @@ def coser_tunica(paño, rig, final, sitio, mats):
         c.material_index = int(puno)
         for bucle, (x, t, _) in zip(c.loop_indices, s):
             t = abs(t) * (1 if atras else -1)  # La costura de abajo pertenece a las dos caras.
-            hondo = t * (largo_en(abs(x)) if abs(x) > COSTADO else 0.40)
+            hondo = t * (largo_en(abs(x)) if abs(x) > COSTADO else TALLE)
             capa.data[bucle].uv = (en_franja("puno", (abs(x) - PUNO + BANDA) / BANDA), hondo / sedas.BROCADO) if puno else (x / sedas.DAMASCO, hondo / sedas.DAMASCO)
 
 
@@ -699,6 +729,11 @@ def adornos_manga(rig, busca, mats):
 FILO = ((0, 0.050, 1.448), (0.047, 0.036, 1.452), (0.067, -0.011, 1.443), (0.056, -0.058, 1.402), (0.031, -0.090, 1.352),
         (0, -0.115, 1.300), (-0.046, -0.130, 1.243), (-0.090, -0.125, 1.188), (-0.114, -0.115, 1.150))
 ANCHO_FILO = 0.030
+DENTRO = ((0, 0.046, 1.464), (0.045, 0.032, 1.464), (0.063, -0.013, 1.452), (0.050, -0.057, 1.423),
+          (0.020, -0.080, 1.386), (-0.014, -0.095, 1.346), (-0.044, -0.105, 1.312))
+ANCHO_DENTRO = 0.070
+ALZA_DENTRO, ENTRETELA_DENTRO = 0.0020, 6
+ENTRETELA, ALZA, CANTO = 6, 0.0022, 0.0015  # Lo liso que va el filo, lo que se levanta y lo que cae en los bordes.
 
 
 def como_la_tunica(paño, sitio):
@@ -722,15 +757,13 @@ def cuello(rig, maniqui, paño, radio, mats, cosido):
     """Cuello cruzado de hanfu, siempre el lado izquierdo por encima. Pegada a la piel, la túnica blanca de
     debajo; sobre ella, el filo blanco de la túnica roja, que baja en diagonal y se mete por dentro de la faja."""
     piezas, columnas = [], 9
-    dentro = ((0, 0.046, 1.464), (0.045, 0.032, 1.464), (0.063, -0.013, 1.452), (0.050, -0.057, 1.423),
-              (0.020, -0.080, 1.386), (-0.014, -0.095, 1.346), (-0.044, -0.105, 1.312))
     raya = [(x - 0.022, y, z + 0.013) for x, y, z in FILO[5:]]
     otra = ((0.004, -0.115, 1.292), (0.026, -0.13, 1.243), (0.049, -0.125, 1.188), (0.062, -0.12, 1.150))
     tiras = (  # Nombre, lado, camino, ancho, lo que se alza, tela y sobre qué va.
-        ("cuello-blanco-R", -1, dentro[:-1], 0.070, 0.0020, "cuello", False), ("cuello-blanco-L", 1, dentro, 0.070, 0.0020, "cuello", False),
+        ("cuello-blanco-R", -1, DENTRO[:-1], ANCHO_DENTRO, ALZA_DENTRO, "cuello", False), ("cuello-blanco-L", 1, DENTRO, ANCHO_DENTRO, ALZA_DENTRO, "cuello", False),
         # Dibujadas en la seda roja: apenas se levantan de ella.
         ("pintada-R", 1, raya, 0.021, 0.0018, None, True), ("pintada-L", 1, otra, 0.022, 0.0018, None, True),
-        ("cuello-filo-R", -1, (*FILO[:5], (0.003, -0.115, 1.304)), ANCHO_FILO, 0.0022, "ribete", True), ("cuello-filo-L", 1, FILO, ANCHO_FILO, 0.0022, "ribete", True))
+        ("cuello-filo-R", -1, (*FILO[:5], (0.003, -0.115, 1.304)), ANCHO_FILO, ALZA, "ribete", True), ("cuello-filo-L", 1, FILO, ANCHO_FILO, ALZA, "ribete", True))
     for nombre, s, camino, ancho, alza, franja, encima in tiras:
         debajo = de_objetos(maniqui, *([paño] if encima else []), *piezas)
         filas = 28 if nombre.startswith("pintada") else 72
@@ -752,11 +785,11 @@ def cuello(rig, maniqui, paño, radio, mats, cosido):
             normales.append(n)
         P, N = np.array([[tuple(q) for q in fila] for fila in tira]), np.array([tuple(n) for n in normales])[:, None]
         base = P.copy()
-        for _ in range(6 if franja else 1):  # Entretelada: no copia cada arruga de debajo.
+        for _ in range((ENTRETELA if encima else ENTRETELA_DENTRO) if franja else 1):  # Entretelada: no copia cada arruga de debajo.
             P[1:-1] = (P[:-2] + 2 * P[1:-1] + P[2:]) / 4
             P[:, 1:-1] = (P[:, :-2] + 2 * P[:, 1:-1] + P[:, 2:]) / 4
         P += N * np.maximum(((base - P) * N).sum(2, keepdims=True), 0)  # Pero tampoco se hunde en ella.
-        P += N * (alza - (0.0015 if franja else 0.0016) * np.abs(np.linspace(-1, 1, columnas)) ** 4)[None, :, None]
+        P += N * (alza - ((CANTO if encima else 0.0015) if franja else 0.0016) * np.abs(np.linspace(-1, 1, columnas)) ** 4)[None, :, None]
         for q in P.reshape(-1, 3):  # Al llegar a la faja, por dentro.
             r, suelta = math.hypot(q[0], q[1] - CENTRO_Y), max(q[2] - FAJA_ALTA + 0.008, 0)
             tope = radio((math.atan2(q[0], CENTRO_Y - q[1]) / (2 * math.pi) % 1) * 96, min(max(q[2], FAJA_BAJA), FAJA_ALTA)) - 0.0015 + 1.1 * suelta
@@ -827,8 +860,9 @@ def fuera_del_cuerpo(paño, arbol, sitio, hueco=0.0055):
     paño.data.update()
 
 
-def librar_munecas(malla, final, sitio, arbol, hueco=0.013):
-    """El puño no corta la muñeca ni la mano: lo que las roza se separa, y lo de al lado lo acompaña."""
+def librar_munecas(malla, final, sitio, arbol, hueco=0.013, mas=0.0):
+    """El puño no corta la muñeca ni la mano: lo que las roza se separa, y lo de al lado lo acompaña. `mas`, lo que se
+    separa de más junto al puño."""
     final = [p.copy() for p in final]
     for vuelta in range(5):
         mueve = np.zeros((len(final), 3))
@@ -836,7 +870,7 @@ def librar_munecas(malla, final, sitio, arbol, hueco=0.013):
             if abs(x) < 0.42:
                 continue
             pie, normal, _, _ = arbol.find_nearest(final[i])
-            hondo = hueco - (final[i] - pie).dot(normal)
+            hondo = hueco + mas * v.suave(0.44, 0.57, abs(x)) - (final[i] - pie).dot(normal)
             if hondo > 0:
                 # La parte de arriba de la manga va por encima del brazo: nunca sale por debajo.
                 sale = (normal + Vector((0, 0, 1.2 * v.suave(0.45, 0.15, abs(t))))).normalized()
@@ -863,7 +897,7 @@ def asentar_escote(paño, maniqui):
     paño.data.update()
 
 
-def abrir_escote(paño):
+def abrir_escote(paño, puede=lambda cara: True):
     """La túnica roja acaba en su filo: lo que queda por dentro se quita para que se vea la blanca."""
     xs, _, zs = np.array(FILO[2:6][::-1]).T
     bm = bmesh.new()
@@ -873,7 +907,7 @@ def abrir_escote(paño):
             return p.z > zs[0] and abs(p.x) < np.interp(p.z, zs, xs)
         return p.z > 1.40 and abs(p.x) < np.interp(p.y, (-0.011, 0.036, 0.050), (0.066, 0.046, 0.006))
 
-    sobra = [c for c in bm.faces if dentro(c.calc_center_median())]
+    sobra = [c for c in bm.faces if puede(c) and dentro(c.calc_center_median())]
     bmesh.ops.delete(bm, geom=sobra, context="FACES")
     bm.to_mesh(paño.data)
     bm.free()
@@ -1078,8 +1112,8 @@ def lazo(rig, arbol, en, mats, sigue):
     return piezas
 
 
-def sombrear(objetos, rayos=20, alcance=0.16):
-    """Pinta en cada punto lo tapado que está por la ropa de alrededor y el tono de la seda."""
+def sombrear(objetos, rayos=20, alcance=0.16, tiñe=True):
+    """Pinta en cada punto lo tapado que está por la ropa de alrededor y, si `tiñe`, el tono de la seda roja."""
     todo = de_objetos(*[o for o in objetos if o.name not in ("gasa", "joya-collar")])
     # Las mangas se mueven: su sombra no puede quedarse pintada en la falda ni en la faja.
     sin_mangas = de_objetos(*[o for o in objetos if o.name not in ("gasa", "joya-collar", "tunica") and not o.name.startswith(("medallon", "forro"))])
@@ -1112,6 +1146,9 @@ def sombrear(objetos, rayos=20, alcance=0.16):
             if o.name.startswith("faja-vivo"):  # Ribete anaranjado.
                 tono = Vector((1, 1, 0.7))
             # En la seda roja la sombra se tiñe: el rojo rebota entre los pliegues.
+            if not tiñe:
+                valores += [luz, luz, luz, 1]
+                continue
             valores += [tono.x * luz ** 0.8, tono.y * luz ** 1.15, tono.z * luz ** 1.15, 1]
         capa.data.foreach_set("color", valores)
 

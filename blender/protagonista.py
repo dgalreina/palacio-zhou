@@ -238,6 +238,7 @@ def exportar(ruta, lado_textura=2048, comprimir=False):
         export_animations=True,
         export_animation_mode="ACTIONS",
         export_optimize_animation_size=True,
+        export_attributes=True,  # Solo los que empiezan por «_».
         export_draco_mesh_compression_enable=comprimir,
         export_draco_mesh_compression_level=6,
         export_draco_position_quantization=15,

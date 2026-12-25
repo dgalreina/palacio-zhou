@@ -71,8 +71,13 @@ export class Charla {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyE' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.cerca) this.pulsar();
     });
+    window.addEventListener('mando-hablar', () => this.cerca && this.pulsar());
+    window.addEventListener('gamepadconnected', (e) => {
+      if (e.gamepad.mapping === 'standard') this.avisar('Mando listo. ✕ para hablar; L2 y R2, alejar y acercar.');
+      else this.avisar('Este navegador no reconoce bien el mando. Prueba con Chrome o Edge.');
+    });
     // El navegador solo deja sonar tras un toque: se aprovecha cualquiera, para que él pueda hablar el primero.
-    for (const toque of ['pointerup', 'keydown']) {
+    for (const toque of ['pointerup', 'keydown', 'mando-hablar']) {
       window.addEventListener(toque, () => !this.altavoz.listo && this.estado === 'libre' && this.altavoz.preparar('playback'));
     }
     document.addEventListener('visibilitychange', () => document.hidden && this.cortar());

@@ -4,9 +4,12 @@ import { Caminante } from './caminante';
 import { Expresion, type Animo } from './expresion';
 import { Figura } from './figura';
 import { Huesos } from './huesos';
+import { AL_SOL } from './lugares';
+import { Manos } from './manos';
 import { claridadEn } from './escena';
 import { Ambiente, type Luces } from './luz';
 import type { Archivo } from './carga';
+import { Colgante, MANGAS, PELO_DAN } from './melena';
 import { cargarModelo } from './modelos';
 import { Parpadeo } from './parpadeo';
 import type { Puesto } from './plano';
@@ -28,8 +31,12 @@ export class Personaje {
   private readonly ambiente: Ambiente;
   private huesos?: Huesos;
   private andar?: Andar;
+  private manos?: Manos;
+  /** La baranda en que se apoya, si está en una. */
+  baranda?: Manos['baranda'];
   private expresion?: Expresion;
   private parpadeo?: Parpadeo;
+  private melena: Colgante[] = [];
   private readonly mirada: THREE.Object3D[] = [];
   private mezclador?: THREE.AnimationMixer;
   /** Si la ha visto: la sigue con la mirada. Si no, va mirando a su aire. */
@@ -71,7 +78,9 @@ export class Personaje {
     this.huesos = new Huesos(scene, this.grupo);
     this.expresion = new Expresion(scene, this.huesos);
     this.andar = new Andar(scene, this.huesos);
+    this.manos = new Manos(scene, this.huesos, this.grupo);
     this.parpadeo = new Parpadeo(scene);
+    this.melena = [...PELO_DAN, ...MANGAS].map((caida) => new Colgante(scene, caida));
   }
 
   /** Hacia dónde tiene vuelta la cara. */
@@ -93,13 +102,20 @@ export class Personaje {
       this.claridad = THREE.MathUtils.damp(this.claridad, claridadEn(this.grupo.position), 5, dt);
       this.ambiente.situar(this.grupo.position, this.claridad);
     }
-    if (!this.mezclador || !this.grupo.visible) return;
+    if (this.manos) this.manos.baranda = this.caminante.andando ? undefined : this.baranda;
+    if (!this.mezclador || !this.grupo.visible) {
+      this.manos?.saltar();
+      for (const cae of this.melena) cae.recolocar();
+      return;
+    }
     this.huesos?.retirar();
     this.mezclador.update(dt);
     this.huesos?.guardar();
     const { rapidez, giro, cuesta } = this.caminante;
     this.andar?.actualizar(dt, rapidez, giro, cuesta);
-    this.expresion?.actualizar(dt, animo);
+    this.manos?.inclinar(dt);
+    const apoyado = (this.manos?.apoyo ?? 0) > 0.5;
+    this.expresion?.actualizar(dt, apoyado && animo?.estado === 'piensa' ? undefined : animo);
     this.parpadeo?.actualizar(dt);
 
     const dx = objetivo.x - this.grupo.position.x;
@@ -113,6 +129,9 @@ export class Personaje {
       this.relojAire = THREE.MathUtils.randFloat(2.5, 7);
       this.aire = Math.random() < 0.4 ? 0 : THREE.MathUtils.randFloatSpread(rapidez > 0.1 ? 0.35 : 0.7);
     }
+    // Apoyado, busca el sol con la cara y a ratos mira a otro lado.
+    const sol = Math.atan2(Math.sin(AL_SOL - this.grupo.rotation.y), Math.cos(AL_SOL - this.grupo.rotation.y));
+    if (apoyado && Math.abs(sol) < GIRO_MAXIMO) this.aire = sol + THREE.MathUtils.clamp(this.aire - sol, -0.12, 0.12);
     const pedido = alcanza ? THREE.MathUtils.clamp(angulo, -GIRO_MAXIMO, GIRO_MAXIMO) : this.aire;
     this.giro = THREE.MathUtils.damp(this.giro, pedido, alcanza ? 3.5 : 1.2, dt);
 
@@ -122,6 +141,11 @@ export class Personaje {
       hueso.parent!.getWorldQuaternion(this.q).invert();
       this.eje.copy(VERTICAL).applyQuaternion(this.q);
       hueso.quaternion.premultiply(this.q.setFromAxisAngle(this.eje, this.giro / this.mirada.length));
+    }
+    this.manos?.colocar();
+    for (const cae of this.melena) {
+      cae.posada = this.manos?.apoyo ?? 0;
+      cae.actualizar(dt);
     }
   }
 }

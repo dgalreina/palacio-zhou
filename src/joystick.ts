@@ -9,6 +9,13 @@ const PASO = 0.45;
 const CORRER = 0.75;
 const DEJAR_DE_CORRER = 0.62;
 
+/** De lo que se empuja la palanca (`y`, hacia abajo) a lo que anda; `corria` evita que dude entre andar y correr. */
+export function empujar(x: number, y: number, corria: boolean) {
+  const largo = Math.hypot(x, y);
+  const paso = largo > ZONA_MUERTA ? Math.min(1, largo / PASO) / largo : 0;
+  return { lado: x * paso, frente: -y * paso, corre: largo > (corria ? DEJAR_DE_CORRER : CORRER) };
+}
+
 /** Joystick táctil, fijo en su esquina: moverlo poco es andar y moverlo mucho, correr. */
 export class Joystick {
   /** Desplazamiento de -1 a 1; `frente` positivo es hacia arriba. */
@@ -52,11 +59,7 @@ export class Joystick {
     const dy = (y - this.centroY) / RADIO;
     const largo = Math.hypot(dx, dy);
     const escala = largo > 1 ? 1 / largo : 1;
-    const activo = largo > ZONA_MUERTA;
-    this.corre = largo > (this.corre ? DEJAR_DE_CORRER : CORRER);
-    const paso = activo ? Math.min(1, largo / PASO) / largo : 0;
-    this.lado = dx * paso;
-    this.frente = -dy * paso;
+    ({ lado: this.lado, frente: this.frente, corre: this.corre } = empujar(dx, dy, this.corre));
     this.mando.style.transform = `translate(${dx * escala * RADIO}px, ${dy * escala * RADIO}px)`;
   }
 

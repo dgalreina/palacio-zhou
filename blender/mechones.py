@@ -13,8 +13,8 @@ TOPE = 2.4  # El color de cada mechón solo puede oscurecer: la textura va así 
 FONDO, LUZ, RAIZ, SUELTO, CLARO = (0, 1, 2), (3, 4, 5), (3, 4), (6, 7), (4, 5, 5)
 
 
-def textura_mechones(azar, color):
-    """Un mechón por tira, pelo a pelo: puntas desiguales y brillo propio."""
+def textura_mechones(azar, color, ceniciento=0.6):
+    """Un mechón por tira, pelo a pelo: puntas desiguales y brillo propio. `ceniciento`, cuánto tira a gris lo claro."""
     ancho, alto = 4096, 1024
     hueco = ancho // len(TIRAS)
     alfa, tono, bulto = (np.zeros((alto, ancho), np.float32) for _ in range(3))
@@ -61,7 +61,7 @@ def textura_mechones(azar, color):
     # Lo oscuro tira a castaño y lo claro a ceniza.
     ceniza = np.array(color) * tono * TOPE
     gris = ceniza.mean(2, keepdims=True) * np.array([1.04, 0.98, 0.97])
-    return (ceniza + (gris - ceniza) * np.clip((tono - 0.9) / 2.5, 0, 0.6)).astype(np.float32), alfa, normal.astype(np.float32)
+    return (ceniza + (gris - ceniza) * np.clip((tono - 0.9) / 2.5, 0, ceniciento)).astype(np.float32), alfa, normal.astype(np.float32)
 
 
 def material_melena(rgb, alfa, normal):

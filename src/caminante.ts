@@ -7,7 +7,7 @@ const RADIO = 0.28;
 const ALTURA = 1.8;
 /** A esta distancia de una esquina ya mira a la siguiente. */
 const DOBLA = 0.45;
-const LLEGA = 0.06;
+const LLEGA = 0.025;
 const { damp, clamp, smoothstep } = THREE.MathUtils;
 const vuelta = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 

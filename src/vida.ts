@@ -68,7 +68,7 @@ export class Vida {
   ) {
     charla.situacion = () => ({ lugar: this.aqui.id, hacia: this.estado === 'juntos' ? this.destino?.id : undefined, pensaba: this.piensa });
     charla.alActuar = (hace) => this.hacer(hace);
-    for (const gesto of ['pointerdown', 'keydown']) window.addEventListener(gesto, () => (this.toque = performance.now()));
+    for (const gesto of ['pointerdown', 'keydown', 'mando']) window.addEventListener(gesto, () => (this.toque = performance.now()));
   }
 
   /** Cómo mover su boca y sus gestos. */
@@ -78,6 +78,7 @@ export class Vida {
   }
 
   actualizar(dt: number, jugadora: Jugadora) {
+    this.dan.baranda = this.estado === 'esta' || this.estado === 'decide' || this.contempla() ? this.aqui.baranda : undefined;
     const ella = jugadora.grupo.position;
     const el = this.dan.grupo.position;
     const lejos = ella.distanceTo(el);
@@ -170,9 +171,16 @@ export class Vida {
     this.calla = 0;
   }
 
+  /** Juntos y callados en una baranda, vuelve a apoyarse; a ella la mira volviendo la cara. */
+  private contempla() {
+    const { baranda, x, z } = this.aqui;
+    const p = this.dan.grupo.position;
+    return this.estado === 'trato' && !!baranda && !this.charla.activa && this.calla > 4 && Math.hypot(p.x - x, p.z - z) < 0.12;
+  }
+
   /** Cara a cara: espera a que hable, se queja si no contesta y acaba volviendo a lo suyo. */
   private tratar(dt: number, lejos: number, haciaElla: number) {
-    this.dan.caminante.mirar(haciaElla);
+    this.dan.caminante.mirar(this.contempla() ? this.aqui.giro : haciaElla);
     if (this.charla.activa) {
       this.calla = 0;
       return;

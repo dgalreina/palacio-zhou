@@ -30,16 +30,21 @@ export interface Caida {
   dobla: readonly [number, number];
   /** Cuánto sigue colgando a plomo cuando gira aquello de lo que cuelga, de 0 a 1. */
   aplomo: number;
-  /** Descansa en la espalda: ni la atraviesa ni se sale por el costado. */
-  espalda: boolean;
+  /** Dónde descansa: ni lo atraviesa ni se sale por el costado. */
+  apoya?: 'espalda' | 'pecho';
 }
 
 export const PELO: readonly Caida[] = [
-  { huesos: /Melena(\d+)_(\d+)$/, firme: [170, 34], freno: 5, dobla: [0.3, 0.75], aplomo: 0, espalda: true },
+  { huesos: /Melena(\d+)_(\d+)$/, firme: [170, 34], freno: 5, dobla: [0.3, 0.75], aplomo: 0, apoya: 'espalda' },
   // La de encima sale de debajo del lazo: arriba apenas cede y se va soltando hacia las puntas.
-  { huesos: /Coleta(\d+)_(\d+)$/, firme: [520, 34], freno: 5.5, dobla: [0.05, 0.6], aplomo: 0.85, espalda: true },
+  { huesos: /Coleta(\d+)_(\d+)$/, firme: [520, 34], freno: 5.5, dobla: [0.05, 0.6], aplomo: 0.85, apoya: 'espalda' },
 ];
-const MANGA = { firme: [130, 48], freno: 11, dobla: [0.2, 0.4], aplomo: 0.8, espalda: false } as const;
+/** La del príncipe: por la espalda y, a cada lado, lo que cae ante el hombro. */
+export const PELO_DAN: readonly Caida[] = [
+  { huesos: /Melena(\d+)_(\d+)$/, firme: [170, 40], freno: 5, dobla: [0.2, 0.6], aplomo: 0.5, apoya: 'espalda' },
+  { huesos: /Frente(\d+)_(\d+)$/, firme: [200, 60], freno: 6, dobla: [0.12, 0.4], aplomo: 0.6, apoya: 'pecho' },
+];
+const MANGA = { firme: [130, 48], freno: 11, dobla: [0.2, 0.4], aplomo: 0.8 } as const;
 export const MANGAS: readonly Caida[] = [
   { huesos: /MangaLeft(\d+)_(\d+)$/, ...MANGA },
   { huesos: /MangaRight(\d+)_(\d+)$/, ...MANGA },
@@ -77,7 +82,10 @@ export class Colgante {
   private readonly cadenas: Eslabon[][] = [];
   private readonly pecho?: THREE.Object3D;
   private reloj = 0;
+  /** De 0 a 1, una manga que descansa en la forma que ya trae: no cuelga a plomo ni la aparta la falda. */
+  posada = 0;
   private colocada = false;
+  private suelto = false;
   /** Giro que tiene en reposo aquello de lo que cuelga, visto desde el modelo. */
   private readonly plomo = new THREE.Quaternion();
   /** Hasta dónde llega la falda en cada piso y rumbo, para que las mangas resbalen por fuera. */
@@ -95,7 +103,7 @@ export class Colgante {
     });
     this.pecho = huesos.get('0_0')?.parent ?? undefined;
     if (!this.pecho) return;
-    if (!caida.espalda) this.bulto = this.medirFalda();
+    if (!caida.apoya) this.bulto = this.medirFalda();
     const alPecho = this.pecho.matrixWorld.clone().invert();
     for (let c = 0; huesos.has(`${c}_0`); c++) {
       const cadena: Eslabon[] = [];
@@ -128,6 +136,11 @@ export class Colgante {
     return { hueso, sitio, giro, largo: 0, firme: 0, dobla: 0, aparte: 0, punto, velocidad, meta, metaPrevia };
   }
 
+  /** Ha estado sin moverse un rato (fuera de la vista): que vuelva a su sitio sin columpiarse. */
+  recolocar() {
+    this.suelto = true;
+  }
+
   /** Después de mover el cuerpo y aplicar su animación. */
   actualizar(dt: number) {
     if (!this.pecho || dt <= 0) return;
@@ -137,16 +150,18 @@ export class Colgante {
     // La primera vez está en la postura en que se cosió la ropa: así es como cuelga a plomo.
     if (!this.colocada) this.plomo.copy(giroModelo).invert().multiply(this.pecho.getWorldQuaternion(q2));
     const aPlomo = q2.copy(giroModelo).multiply(this.plomo);
-    const salta = v1.copy(raiz.sitio).applyMatrix4(this.pecho.matrixWorld).distanceTo(raiz.meta) > SALTO;
+    const salta = v1.copy(raiz.sitio).applyMatrix4(this.pecho.matrixWorld).distanceTo(raiz.meta) > SALTO || this.suelto;
+    this.suelto = false;
     for (const cadena of this.cadenas) {
       for (const [i, e] of cadena.entries()) {
         e.metaPrevia.copy(e.meta);
         e.meta.copy(e.sitio).applyMatrix4(this.pecho.matrixWorld);
-        if (this.caida.aplomo && i > 0) {
+        const aplomo = this.caida.aplomo * (this.caida.apoya ? 1 : 1 - this.posada);
+        if (aplomo && i > 0) {
           v2.subVectors(e.sitio, cadena[0]!.sitio).applyQuaternion(aPlomo).add(cadena[0]!.meta);
-          e.meta.lerp(v2, this.caida.aplomo * Math.sqrt(i / (cadena.length - 1)));
+          e.meta.lerp(v2, aplomo * Math.sqrt(i / (cadena.length - 1)));
         }
-        if (!this.colocada && !this.caida.espalda) {
+        if (!this.colocada && !this.caida.apoya) {
           const p = this.modelo.worldToLocal(v2.copy(e.meta));
           e.aparte = THREE.MathUtils.clamp(Math.hypot(p.x, p.z) - this.hastaFalda(p), ...GROSOR);
         }
@@ -160,7 +175,7 @@ export class Colgante {
     this.colocada = true;
 
     // El modelo mira hacia +Z: la espalda queda detrás.
-    const atras = new THREE.Vector3(0, 0, -1).applyQuaternion(this.modelo.getWorldQuaternion(q1));
+    const atras = new THREE.Vector3(0, 0, this.caida.apoya === 'pecho' ? 1 : -1).applyQuaternion(this.modelo.getWorldQuaternion(q1));
     const lado = new THREE.Vector3(-atras.z, 0, atras.x);
     const pasos = Math.min(Math.ceil(dt / PASO_MAXIMO), PASOS_MAXIMOS);
     const h = Math.min(dt, PASOS_MAXIMOS * PASO_MAXIMO) / pasos;
@@ -190,7 +205,7 @@ export class Colgante {
         const vecina = this.cadenas[c - 1]?.[i];
         if (vecina) this.juntar(e, vecina);
         // Ni atraviesa la espalda ni se sale por el costado.
-        if (this.caida.espalda) {
+        if (this.caida.apoya) {
           const dentro = e.punto.dot(atras) - meta.dot(atras) + HUNDE;
           if (dentro < 0) e.punto.addScaledVector(atras, -dentro);
           const fuera = e.punto.dot(lado) - meta.dot(lado);
@@ -209,13 +224,18 @@ export class Colgante {
     });
   }
 
-  /** Lo que sobresale la gasa, que es la capa de fuera, alrededor del cuerpo. */
+  /** Lo que sobresale la capa de fuera, la gasa de ella o el manto de él, alrededor del cuerpo. */
   private medirFalda() {
     const bulto = new Float32Array(RUMBOS * PISOS);
     this.modelo.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || (o.material as THREE.Material).name !== 'gasa') return;
+      if (!(o instanceof THREE.Mesh) || !/^(gasa|manto)$/.test((o.material as THREE.Material).name)) return;
       const p = o.geometry.getAttribute('position');
+      const { skinIndex, skinWeight } = o.geometry.attributes;
+      // Las mangas del manto son de la misma pieza: no cuentan.
+      const brazo = o instanceof THREE.SkinnedMesh ? o.skeleton.bones.map((b) => /Arm|Manga|Hand/.test(b.name)) : [];
+      const deManga = (i: number) => [0, 1, 2, 3].some((k) => brazo[skinIndex!.getComponent(i, k)] && skinWeight!.getComponent(i, k) > 0.05);
       for (let i = 0; i < p.count; i++) {
+        if (brazo.length && deManga(i)) continue;
         const piso = Math.floor(p.getY(i) / PISO);
         if (piso < 0 || piso >= PISOS) continue;
         const k = piso * RUMBOS + (Math.floor((Math.atan2(p.getX(i), p.getZ(i)) / (2 * Math.PI) + 1) * RUMBOS) % RUMBOS);
@@ -242,7 +262,7 @@ export class Colgante {
     const lejos = Math.hypot(p.x, p.z);
     if (lejos >= tope || lejos < 0.01) return;
     // Poco a poco: de golpe rebotaría en cada paso.
-    const empuje = 1 + (tope / lejos - 1) * 0.35;
+    const empuje = 1 + (tope / lejos - 1) * 0.35 * (1 - this.posada);
     p.x *= empuje;
     p.z *= empuje;
     e.punto.copy(this.modelo.localToWorld(p));

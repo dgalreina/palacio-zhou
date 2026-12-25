@@ -238,6 +238,17 @@ canvas {
   }
 }
 
+[data-mando] .joystick {
+  display: none;
+}
+
+[data-mando] #hablar::before {
+  content: '✕';
+  margin-right: 0.55em;
+  color: #9db8f0;
+  font-family: sans-serif;
+}
+
 /* Solo con ?medir. */
 #medidas {
   position: fixed;

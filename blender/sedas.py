@@ -208,6 +208,22 @@ def filigrana(lado=1024):
     return color, altura, 0.42 - 0.17 * bola, 0.18 * hilo * (1 - bola), np.maximum(hilo, bola)
 
 
+def teñible(mat):
+    """El color de cada vértice (sombra y tono) multiplica al de la tela."""
+    nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links
+    base = nodos["Principled BSDF"].inputs["Base Color"]
+    tono, mezcla = nodos.new("ShaderNodeVertexColor"), nodos.new("ShaderNodeMix")
+    tono.layer_name = "mechon"
+    mezcla.data_type, mezcla.blend_type = "RGBA", "MULTIPLY"
+    mezcla.inputs[0].default_value = 1.0
+    if base.links:
+        enlaces.new(base.links[0].from_socket, mezcla.inputs[6])
+    else:
+        mezcla.inputs[6].default_value = base.default_value
+    enlaces.new(tono.outputs[0], mezcla.inputs[7])
+    enlaces.new(mezcla.outputs[2], base)
+
+
 def materiales():
     """Los materiales de Blender: seda, brocado, filigrana y gasa."""
     import vestuario as v
@@ -227,19 +243,8 @@ def materiales():
     salida["cuentas"] = v.material("cuentas", None, 0.28, (1, 1, 1))  # El color de cada una va en sus vértices.
     # Aparte, para que el juego sepa cuáles son: la falda y los cabos del lazo van siempre detrás de lo que los roza, y el zapato no la atraviesa.
     salida["zapato"] = v.material("zapato", None, 0.55, tuple(float(c) for c in CORAL))
-    for mat in salida.values():  # El color de cada vértice (sombra y tono) multiplica al de la tela.
-        nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links
-        base = nodos["Principled BSDF"].inputs["Base Color"]
-        tono, mezcla = nodos.new("ShaderNodeVertexColor"), nodos.new("ShaderNodeMix")
-        tono.layer_name = "mechon"
-        mezcla.data_type, mezcla.blend_type = "RGBA", "MULTIPLY"
-        mezcla.inputs[0].default_value = 1.0
-        if base.links:
-            enlaces.new(base.links[0].from_socket, mezcla.inputs[6])
-        else:
-            mezcla.inputs[6].default_value = base.default_value
-        enlaces.new(tono.outputs[0], mezcla.inputs[7])
-        enlaces.new(mezcla.outputs[2], base)
+    for mat in salida.values():
+        teñible(mat)
     for nombre in ("falda", "lazo"):
         salida[nombre] = salida["seda"].copy()
         salida[nombre].name = nombre
