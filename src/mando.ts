@@ -3,8 +3,8 @@ import { empujar } from './joystick';
 /** Lo que gira la cámara con la palanca a fondo y lo que acercan los gatillos, por segundo. */
 const GIRO = { x: 520, y: 320 };
 const ZOOM = 7;
-/** Botones del mando normalizado del navegador; en el de PlayStation, ✕, L2, R2 y la cruceta. */
-const [EQUIS, L2, R2, ARRIBA, ABAJO, IZQUIERDA, DERECHA] = [0, 6, 7, 12, 13, 14, 15];
+/** Botones del mando normalizado del navegador; en el de PlayStation, ✕, ○, L2, R2, Options y la cruceta. */
+const [EQUIS, CIRCULO, L2, R2, OPTIONS, ARRIBA, ABAJO, IZQUIERDA, DERECHA] = [0, 1, 6, 7, 9, 12, 13, 14, 15];
 const MUERTA = 0.12;
 
 /** La palanca de la cámara: fina cerca del centro y rápida al fondo. */
@@ -15,13 +15,13 @@ const curva = (v: number) => {
 
 /**
  * Mando de consola, por USB o Bluetooth. Palanca izquierda, andar y correr; derecha, la cámara; gatillos, el zoom;
- * ✕, hablar. Avisa con «mando» al tocarlo y con «mando-hablar» al pulsar ✕.
+ * ✕, hablar; Options, los ajustes, donde ✕ cambia el interruptor y ○ cierra. Lo avisa con sucesos de la ventana; «mando», al tocarlo.
  */
 export class Mando {
   lado = 0;
   frente = 0;
   corre = false;
-  private equis = false;
+  private antes: number[] = [];
 
   constructor() {
     // Manda lo último que se toca: con el mando en uso se esconde el joystick de la pantalla.
@@ -37,7 +37,8 @@ export class Mando {
     const mando = listos.find(tocado) ?? listos[0];
     if (!mando) {
       this.lado = this.frente = 0;
-      this.corre = this.equis = false;
+      this.corre = false;
+      this.antes = [];
       return { giroX: 0, giroY: 0, zoom: 0 };
     }
     const boton = (n: number) => mando.buttons[n]?.value ?? 0;
@@ -46,9 +47,12 @@ export class Mando {
       document.body.dataset.mando = '';
       window.dispatchEvent(new Event('mando'));
     }
-    const equis = boton(EQUIS) > 0.5;
-    if (equis && !this.equis) window.dispatchEvent(new Event('mando-hablar'));
-    this.equis = equis;
+    const apretados = [EQUIS, CIRCULO, OPTIONS].filter((b) => boton(b) > 0.5);
+    const recien = (b: number) => apretados.includes(b) && !this.antes.includes(b);
+    const enAjustes = !!document.querySelector('.ajustes.visible');
+    if (recien(EQUIS)) window.dispatchEvent(new Event(enAjustes ? 'mando-marcar' : 'mando-hablar'));
+    if (recien(OPTIONS) || (enAjustes && recien(CIRCULO))) window.dispatchEvent(new Event('mando-ajustes'));
+    this.antes = apretados;
 
     const paso = empujar(x, y, this.corre);
     this.corre = paso.corre;

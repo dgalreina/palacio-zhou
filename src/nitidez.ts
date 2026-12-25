@@ -25,7 +25,6 @@ export class Nitidez {
   private esperaBajar = 0;
   private esperaSubir = 0;
   private castigo = 20;
-  private readonly letrero?: HTMLElement;
 
   constructor(
     private readonly renderer: THREE.WebGPURenderer,
@@ -33,12 +32,11 @@ export class Nitidez {
   ) {
     this.actual = maxima;
     renderer.setPixelRatio(maxima);
-    // Con `?medir` en la dirección se ven los números, para probar en el móvil.
-    if (new URLSearchParams(location.search).has('medir')) {
-      this.letrero = document.createElement('div');
-      this.letrero.id = 'medidas';
-      document.body.append(this.letrero);
-    }
+  }
+
+  /** De toda la resolución que podría usar, de 0 a 1, la que usa ahora. */
+  get parte() {
+    return this.actual / this.maxima;
   }
 
   private poner(resolucion: number) {
@@ -59,10 +57,6 @@ export class Nitidez {
     this.esperaBajar -= MEDIDA;
     this.esperaSubir -= MEDIDA;
     this.decidir(fps);
-    if (this.letrero) {
-      const { triangles, drawCalls } = this.renderer.info.render;
-      this.letrero.textContent = `${Math.round(fps)} fps · resolución ${this.actual.toFixed(2)} de ${this.maxima.toFixed(2)} · ${(triangles / 1e6).toFixed(1)} M · ${drawCalls}`;
-    }
   }
 
   private decidir(fps: number) {

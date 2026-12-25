@@ -71,6 +71,13 @@ export class Vida {
     for (const gesto of ['pointerdown', 'keydown', 'mando']) window.addEventListener(gesto, () => (this.toque = performance.now()));
   }
 
+  /** Para el letrero de medir: dónde está y en qué anda. */
+  get resumen() {
+    const hace: Record<Estado, string> = { va: 'de camino', esta: 'a solas', decide: 'decidiendo', trato: 'contigo', juntos: 'andando contigo', espera: 'esperándote' };
+    const hacia = (this.estado === 'va' || this.estado === 'juntos') && this.destino ? `, hacia ${this.destino.nombre}` : `, en ${this.aqui.nombre}`;
+    return hace[this.estado] + hacia;
+  }
+
   /** Cómo mover su boca y sus gestos. */
   animo(): Animo {
     const animo = this.charla.animo();

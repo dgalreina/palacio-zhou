@@ -15,6 +15,11 @@ const SOBREMESA = 9;
 /** Cuánto se espera a que conteste cuando es él quien ha hablado, en segundos. */
 const PENDIENTE = 25;
 const MEMORIA = 'charla-dan';
+const CUENTA = 'gemini-hoy';
+/** El cupo de Google se renueva a medianoche de California. */
+const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+/** Gemini manda WAV y la voz de reserva, MP3: por ahí se sabe quién habla. */
+const esGemini = (audio: string) => audio.startsWith('UklG');
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -56,6 +61,8 @@ export class Charla {
   /** Dónde está y qué hacía. */
   situacion: () => Situacion = () => ({});
   private enMarcha = false;
+  private voz?: string;
+  private espera?: number;
   private murmura = false;
 
   constructor(private readonly sitio: THREE.Vector3) {
@@ -104,6 +111,32 @@ export class Charla {
     }
     // Lo despierta ya, para que la primera respuesta no tarde más que las otras.
     else fetch(SERVIDOR).catch(() => {});
+  }
+
+  /** Para el letrero de medir: qué voz ha sonado, lo que tardó en empezar y las respuestas de Gemini gastadas en este aparato. */
+  get medidas() {
+    return { voz: this.voz, espera: this.espera, gemini: this.gastadas() };
+  }
+
+  private gastadas(): number {
+    try {
+      const [dia, cuantas] = (localStorage.getItem(CUENTA) ?? '').split(' ');
+      return dia === hoy() ? Number(cuantas) || 0 : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private contar() {
+    try {
+      localStorage.setItem(CUENTA, `${hoy()} ${this.gastadas() + 1}`);
+    } catch {
+      // Sin almacén, no se cuentan.
+    }
+  }
+
+  private suena(audio: string) {
+    this.voz = esGemini(audio) ? 'Gemini' : 'Umbriel (reserva)';
   }
 
   /** Con quién está cara a cara, mientras dure la charla. */
@@ -226,7 +259,7 @@ export class Charla {
     const corte = (this.corte = new AbortController()).signal;
     this.murmura = true;
     this.poner('habla');
-    await this.altavoz.decir(voz, () => {}, corte).catch(() => {});
+    await this.altavoz.decir(voz, () => this.suena(voz), corte).catch(() => {});
     if (corte.aborted) return;
     this.murmura = false;
     this.poner('libre');
@@ -255,6 +288,8 @@ export class Charla {
   private async responder(corte: AbortSignal, dicho?: string, momento?: Momento): Promise<string | undefined> {
     const fallo = () => new Error('Ahora no puede contestarte. Prueba otra vez.');
     const nuevos: Turno[] = dicho ? [{ de: 'ella', texto: dicho }] : [];
+    const pedida = performance.now();
+    let gastada = false;
     const respuesta = await fetch(SERVIDOR, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -265,8 +300,10 @@ export class Charla {
 
     // Solo se recuerda lo que ha llegado a oírse: si lo interrumpe, el resto no se ha dicho.
     let contestado: Turno | undefined;
-    const oida = (texto: string) => {
+    const oida = (texto: string, audio: string) => {
       if (corte.aborted) return;
+      this.suena(audio);
+      if (!contestado) this.espera = (performance.now() - pedida) / 1000;
       this.poner('habla');
       this.hablada = performance.now();
       if (momento && this.cerca && !this.enMarcha) this.queda = SOBREMESA;
@@ -289,7 +326,13 @@ export class Charla {
         const mensaje = JSON.parse(linea) as Mensaje | { fin: true };
         if ('fin' in mensaje) entera = true;
         else if ('hace' in mensaje) hace = mensaje.hace;
-        else if ('texto' in mensaje) sonando.push(this.altavoz.decir(mensaje.audio, () => oida(mensaje.texto), corte));
+        else if ('texto' in mensaje) {
+          if (!gastada && esGemini(mensaje.audio)) {
+            gastada = true;
+            this.contar();
+          }
+          sonando.push(this.altavoz.decir(mensaje.audio, () => oida(mensaje.texto, mensaje.audio), corte));
+        }
       }
     }
     await Promise.all(sonando);

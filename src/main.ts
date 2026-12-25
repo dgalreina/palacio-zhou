@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
+import { Ajustes } from './ajustes';
 import { podarArboles } from './arboles';
 import { CamaraOrbital } from './camara';
 import { paso } from './campo';
@@ -60,6 +61,7 @@ jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
 const camara = new CamaraOrbital(bloques);
+const ajustes = new Ajustes(renderer, nitidez, charla, vida);
 const rayos = new Rayos(escena);
 const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 
@@ -195,5 +197,6 @@ renderer.setAnimationLoop(() => {
   paso.value.copy(jugadora.grupo.position);
   montes.position.set(camara.camara.position.x, camara.camara.position.y - 2, camara.camara.position.z);
   acabado.render();
+  ajustes.actualizar(reloj.getDelta()); // Después de dibujar, que es cuando se sabe cuánto se ha dibujado.
   if (cargando) abrirPuertas();
 });
