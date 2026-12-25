@@ -166,6 +166,67 @@ def sujeta(x, t, u):
     return v.suave(0.098, 0.070, abs(x)) * v.suave(0.93, 1.0, -t) * v.suave(0.115, 0.075, u)
 
 
+# Por dónde baja la orilla del manto: altura y distancia al centro.
+ORILLA = ((1.445, 0.060), (1.425, 0.0645), (1.40, 0.0695), (1.34, 0.0765), (1.28, 0.081), (1.20, 0.085), (1.12, 0.088), (1.07, 0.090))
+
+
+def enderezar(malla, final, sitio):
+    """La orilla del manto baja por una línea limpia aunque la tela caiga ondulada: mide desde ella, en el espacio, lo que
+    hay a cada punto (`lejos`, que es por donde se corta) y le quita al pecho el entrar y salir. Devuelve los puntos."""
+    arcos = [tuple(a.vector) for a in malla.attributes["arco"].data]
+    lejos = np.array([fuera(*s, a) for s, a in zip(sitio, arcos)])
+    P = np.array([tuple(p) for p in final])
+    zs = np.linspace(ORILLA[-1][0], ORILLA[0][0], 90)
+    alturas, distancias = np.array(ORILLA)[::-1].T
+    xs = np.interp(zs, alturas, distancias)
+    for _ in range(40):
+        xs[1:-1] = (xs[:-2] + 2 * xs[1:-1] + xs[2:]) / 4
+    for lado in (1, -1):
+        delante = np.array([i for i, (x, t, u) in enumerate(sitio) if u == 0 and t <= 0 and 0.02 < x * lado < 0.20])
+        X, Y, Z = P[delante].T
+        X = X * lado
+        w = np.exp(-(((X[None] - xs[:, None]) / 0.008) ** 2) - ((Z[None] - zs[:, None]) / 0.008) ** 2) + 1e-12
+        ys = (w @ Y) / w.sum(1)
+        # En el pecho la hondura sigue una curva suave.
+        pecho = (zs > 1.11) & (zs < 1.37)
+        curva = np.polyval(np.polyfit(zs[pecho], ys[pecho], 3), zs)
+        mueve = np.clip(curva - ys, -0.020, 0.006) * np.array([v.suave(1.11, 1.15, z) * v.suave(1.37, 1.33, z) for z in zs])
+        print("ORILLA", lado, "hondura", np.round(ys[::9] * 1000), "mueve", np.round(mueve[::9] * 1000, 1))
+        ys = ys + mueve
+        for _ in range(12):
+            ys[1:-1] = (ys[:-2] + 2 * ys[1:-1] + ys[2:]) / 4
+        C = np.column_stack([xs, ys, zs])
+        T = np.gradient(C, axis=0)
+        T /= np.linalg.norm(T, axis=1, keepdims=True)
+        for i in delante:
+            x, t, u = sitio[i]
+            h = arcos[i][1]
+            q = np.array([P[i][0] * lado, P[i][1], P[i][2]])
+            q[1] += np.interp(q[2], zs, mueve) * v.suave(0.075, 0.025, abs(q[0] - np.interp(q[2], zs, xs)))
+            P[i][1] = q[1]
+            n = int(np.argmin(((C - q) ** 2).sum(1)))
+            d = q - C[n]
+            alto = v.suave(1.36, 1.44, C[n][2])
+            normal = np.array([0.25, -1 + 0.6 * alto, 0.9 * alto])
+            normal -= T[n] * normal.dot(T[n])
+            normal /= np.linalg.norm(normal)
+            costado = np.cross(T[n], normal)
+            costado *= np.sign(costado[0])
+            al_lado, hondo = d.dot(costado), d.dot(normal)
+            real = math.copysign(math.hypot(al_lado, hondo * v.suave(0.005, 0.03, abs(al_lado))), al_lado)
+            k = v.suave(0.0, 0.012 + 0.7 * min(abs(lejos[i]), 0.055), h) * v.suave(1.08, 1.13, q[2]) * v.suave(0.20, 0.17, abs(x))
+            lejos[i] += (real - lejos[i]) * k
+    # En el hombro, donde se juntan las dos medidas, sin picos.
+    e = np.array([a.vertices[:] for a in malla.edges])
+    cuantos = np.bincount(e.ravel(), minlength=len(P))
+    blando = np.array([v.suave(0.16, 0.09, a[1]) * v.suave(0.21, 0.17, abs(s[0])) * v.suave(-0.06, -0.02, d) if s[2] == 0 else 0 for s, a, d in zip(sitio, arcos, lejos)])
+    for _ in range(40):
+        suma = np.bincount(e[:, 0], lejos[e[:, 1]], len(P)) + np.bincount(e[:, 1], lejos[e[:, 0]], len(P))
+        lejos += 0.6 * blando * (suma / cuantos - lejos)
+    malla.attributes.new("lejos", "FLOAT", "POINT").data.foreach_set("value", lejos.astype(np.float32))
+    return [Vector(p) for p in P]
+
+
 def fuera(x, t, u, arco):
     """Metros que hay de un punto del patrón a la orilla del manto; negativo, la túnica."""
     if t >= 0 and u == 0:
@@ -212,7 +273,8 @@ def repartir(paño, final, mats):
         w.co = p
     capa, arco = bm.verts.layers.float_vector["patron"], bm.verts.layers.float_vector["arco"]
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
-    lejos = lambda w: fuera(*w[capa], w[arco])
+    mide = bm.verts.layers.float["lejos"]
+    lejos = lambda w: w[mide]
     # Las solapas van entreteladas: sin las arrugas menudas del resto.
     plancha = [(w, 0.6 * v.suave(0.10, 0.04, abs(lejos(w))) * v.suave(1.20, 1.28, w.co.z)) for w in bm.verts]
     plancha = [(w, k, [e.other_vert(w) for e in w.link_edges]) for w, k in plancha if k > 0.01]
@@ -593,6 +655,7 @@ def coser(cuerpo, rig, fajin, lazo, paño, final, sitio, otra):
     otra = rematar(cuerpo, paño.data, otra, sitio, 0.013, (3, 2, 3), 0.10)  # Por encima de los manguitos.
     volver()
     final = rematar(cuerpo, paño.data, final, sitio)
+    final = enderezar(paño.data, final, sitio)
     otro = paño.copy()
     otro.data = paño.data.copy()
     bpy.context.scene.collection.objects.link(otro)

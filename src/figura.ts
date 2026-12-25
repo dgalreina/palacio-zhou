@@ -189,11 +189,11 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean) 
   if (maquillada && nuevo instanceof MaterialPelo) ennegrecer(nuevo);
   if (nuevo instanceof MaterialPiel) {
     nuevo.empolvada = maquillada;
-    if (maquillada && nuevo.map && nuevo.normalMap && nuevo.roughnessMap) darPoros(nuevo);
+    if (nuevo.map && nuevo.normalMap && nuevo.roughnessMap) darPoros(nuevo);
   }
   if (material.name === 'gasa') velar(nuevo);
   if (material.name === 'hilo') hilvanar(nuevo);
-  if (maquillada && material.name === 'ojo') {
+  if (material.name === 'ojo') {
     // La sombra se mira un poco por delante del ojo: si no, el párpado lo corta a franjas.
     nuevo.receivedShadowPositionNode = positionWorld.add(normalWorldGeometry.mul(0.03));
   }

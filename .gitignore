@@ -7,3 +7,6 @@ dist/
 __pycache__/
 blender/plano.json
 cdk.out/
+# Son de otras personas y el repositorio es público.
+referencias/*
+!referencias/LEEME.txt

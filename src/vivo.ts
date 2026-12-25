@@ -30,7 +30,7 @@ function leer(entrada: THREE.LightingModelDirectInput) {
 const lambert = (color: Vec3) => BRDF_Lambert({ diffuseColor: color }) as unknown as Vec3;
 
 /** Cuánto se cuela la luz bajo la piel en rojo, verde y azul: el rojo llega más lejos. */
-const PIEL_ALCANCE = vec3(0.52, 0.18, 0.09);
+const PIEL_ALCANCE = vec3(0.34, 0.18, 0.12);
 /** Brillo fino de la grasa de la piel, encima del suyo. */
 const PIEL_GRASA = 0.38;
 const PIEL_GRASA_RUGOSIDAD = 0.34;

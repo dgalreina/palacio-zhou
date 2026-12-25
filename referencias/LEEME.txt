@@ -1,1 +1,10 @@
-Pon aquí imágenes de referencia (arquitectura, ropa, luz).
+Imágenes de referencia que manda el usuario (arquitectura, ropa, caras, luz).
+Son de otras personas y el repositorio es público: git no las sube, solo están en este ordenador.
+
+dan-cara: la cara del príncipe Dan (y de ahí se calcaron las cejas).
+dan-ropa: solo la ropa de Dan, no su cara.
+yun-cara-y-maquillaje: la cara de Zhao Yun.
+yun-pelo: solo el pelo de Zhao Yun, no sus rasgos.
+yun-ropa: la ropa de Zhao Yun.
+titulo-escritura: el estilo de trazo del título.
+palacio-maqueta: la maqueta del palacio en el museo.

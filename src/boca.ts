@@ -200,7 +200,7 @@ export function prepararBoca(modelo: THREE.Object3D): THREE.Mesh[] {
 
   cuerpo.geometry.setAttribute('garganta', new THREE.Float32BufferAttribute(garganta, 1));
   const material = cuerpo.material as THREE.MeshStandardNodeMaterial;
-  material.colorNode = texture(material.map!).mul(mix(vec3(1), vec3(...GARGANTA), attribute<'float'>('garganta', 'float')));
+  material.colorNode = ((material.colorNode as THREE.Node<'vec4'> | null) ?? texture(material.map!)).mul(mix(vec3(1), vec3(...GARGANTA), attribute<'float'>('garganta', 'float')));
   dientes(cuerpo, cuerpo.skeleton.bones.findIndex((b) => b.name === 'mixamorigHead'));
   return [cuerpo, barba];
 }

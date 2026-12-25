@@ -128,8 +128,8 @@ RADIO_OJO = (0.0185, 0.0125, 0.0185)
 IRIS = 0.0067
 
 
-def textura_ojo(tinte=(1, 1)):
-    """Ojo de frente: blanco con sombra del párpado, iris con fibras y un reflejo."""
+def textura_ojo(tinte=(1, 1), castaño=False):
+    """Ojo de frente: blanco con sombra del párpado, iris con fibras y un reflejo. `castaño`: iris menor y más claro, con la pupila a la vista."""
     n = 1024
     eje = ((np.arange(n) + 0.5) / n * 2 - 1) * RADIO_OJO[0]
     X, Z = np.meshgrid(eje, eje)
@@ -143,25 +143,27 @@ def textura_ojo(tinte=(1, 1)):
         img[:] = img * (1 - m) + lineal(*rgb) * m
 
     capa(0.75 * suave(0.0085, 0.0155, np.abs(X)), 196, 128, 120)  # Rosado hacia los lagrimales.
-    q = r / IRIS
+    q = r / (0.88 * IRIS if castaño else IRIS)
     fibras = sum(np.sin(ang * k + azar.uniform(0, 6)) for k in (23, 37, 58, 91)) / 4
-    capa(suave(1.05, 0.95, q), 34, 20, 17)
-    capa(suave(0.98, 0.72, q) * suave(0.30, 0.52, q) * (0.60 + 0.30 * fibras), 60, 37, 29)
+    fondo, fibra, claro = ((44, 27, 19), (104, 66, 42), (146, 98, 62)) if castaño else ((34, 20, 17), (60, 37, 29), (104, 68, 50))
+    capa(suave(1.05, 0.90 if castaño else 0.95, q), *fondo)
+    capa(suave(0.98, 0.72, q) * suave(0.30, 0.52, q) * (0.60 + 0.30 * fibras), *fibra)
     # Por abajo el iris se aclara: es lo que le da profundidad.
-    capa(0.55 * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), 104, 68, 50)
+    capa(0.55 * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), *claro)
     capa(suave(0.46, 0.38, q), 5, 4, 5)
-    capa(0.78 * suave(-0.0012, 0.0052, Z), 40, 22, 22)  # Sombra del párpado de arriba.
+    capa((0.62 if castaño else 0.78) * suave(-0.0012, 0.0052, Z), 40, 22, 22)  # Sombra del párpado de arriba.
     img *= np.where(q < 1.02, *tinte)[..., None].astype(np.float32)
-    capa(suave(0.00115, 0.00085, np.hypot(X + 0.0020, Z - 0.0021)), 255, 255, 255)
+    brillo = 0.00075 if castaño else 0.00115
+    capa(suave(brillo, 0.74 * brillo, np.hypot(X + 0.0020, Z - 0.0021)), 255, 255, 255)
     return img
 
 
 # Ojo abierto: medio ancho, altura por encima y por debajo del eje, y cuánto sube el rabillo.
-APERTURA = (0.0143, 0.0050, 0.0033, 0.0046)
+APERTURA = (0.0143, 0.0055, 0.0033, 0.0046)
 SEPARA = 0.0050  # Cuánto se abren los ojos hacia fuera.
 
 
-def ojos(rig, separa=SEPARA, tinte=(1, 1), radio=RADIO_OJO, hunde=0.0):
+def ojos(rig, separa=SEPARA, tinte=(1, 1), radio=RADIO_OJO, hunde=0.0, castaño=False):
     """Cambia los ojos de MPFB por otros más anchos. `tinte` oscurece el iris y el blanco; `hunde` los mete en la cara."""
     viejo = next(o for o in bpy.data.objects if "low-poly" in o.name)
     p = [w.co for w in viejo.data.vertices if w.co.x > 0]
@@ -169,7 +171,7 @@ def ojos(rig, separa=SEPARA, tinte=(1, 1), radio=RADIO_OJO, hunde=0.0):
     frente = min(q.y for q in p)
     print(f"OJO centro {tuple(round(k, 4) for k in centro)}, radio {(max(q.x for q in p) - min(q.x for q in p)) / 2:.4f}")
     bpy.data.objects.remove(viejo, do_unlink=True)
-    mat = v.material("ojo", v.imagen("ojo", textura_ojo(tinte)), 0.12)
+    mat = v.material("ojo", v.imagen("ojo", textura_ojo(tinte, castaño)), 0.12)
     a, b, h = radio
     for lado, s in (("L", 1), ("R", -1)):
         c = Vector(((centro.x + separa) * s, frente + hunde + b, centro.z))
@@ -256,6 +258,39 @@ def perfilar(cuerpo, medidas):
         saliente = 0.0020 * g(0.050, nariz + 0.020, 0.013, 0.009) + 0.0016 * g(0.046, boca - 0.012, 0.012, 0.010)
         z += float(np.interp(z, alturas, corre)) * v.suave(delante + 0.085, delante + 0.045, y)
         w.co = Vector((x * s, y, z)) + w.normal * (saliente - hundido)
+
+
+def esconder_pestañas(pestañas, medidas):
+    """Pasado el rabillo, la tira de las pestañas se mete bajo la piel: si no, asoma como un parche gris."""
+    fuera = float(medidas.parpados()[0][-1])
+    for w in pestañas.data.vertices:
+        hondo = v.suave(fuera, fuera + 0.0012, abs(w.co.x))
+        if hondo > 0:
+            w.co.y += max(medidas.fondo(w.co.x, w.co.z) + 0.0015 - w.co.y, 0) * hondo
+
+
+# Hueso de la ceja y cuenca, en metros: altura sobre el ojo, distancia al centro, cuánto sale (o entra) y radios a lo ancho y a lo alto.
+CUENCAS = (
+    (0.0190, 0.034, 0.0034, 0.022, 0.0100),  # Hueso de la ceja: lo que más sale.
+    (0.0180, 0.000, 0.0014, 0.014, 0.0100),  # Entrecejo.
+    (0.0030, 0.000, -0.0022, 0.0080, 0.0085),  # Arranque de la nariz: el escalón del perfil.
+    (0.0000, 0.032, -0.0050, 0.017, 0.0110),  # Cuenca: mete el ojo bajo la ceja.
+    (0.0480, 0.000, -0.0018, 0.050, 0.0200),  # Frente menos abombada.
+)
+HUNDE_OJO = 0.0038  # Algo menos que la cuenca: si no, se ve el hueco tras el párpado.
+
+
+def encuencar(mallas, medidas):
+    """Hueso de la ceja que sobresale y ojo metido debajo: sin esto, de perfil el ojo sale como el de una rana."""
+    ojo, delante = medidas.ojo.z, medidas.fondo(0, medidas.nariz)
+    for w in (w for malla in mallas for w in malla.data.vertices):
+        x, y, z = abs(w.co.x), w.co.y, w.co.z - ojo
+        if x > 0.09 or not -0.05 < z < 0.11 or y > delante + 0.085:
+            continue
+        sale = v.suave(delante + 0.085, delante + 0.050, y) * sum(
+            s * float(campana(x - cx, rx) * campana(z - cz, rz)) for cz, cx, s, rx, rz in CUENCAS)
+        w.co.x += math.copysign(0.25 * max(sale, 0) * min(x / 0.02, 1), w.co.x)
+        w.co.y -= sale
 
 
 def cerrar_boca(cuerpo, medidas):
@@ -428,10 +463,10 @@ def pintar(medidas, base):
     capa(0.40 * en_labio * campana(D + 0.0044, 0.0010) * campana(A - 0.0035, 0.0045) * (0.6 + 0.4 * grietas), 255, 214, 214)
     capa(0.97 * campana(D, 0.00062) * suave(W * 1.05, W * 0.90, A), 64, 12, 18)
 
-    # Sombra de la barba: tiñe la piel entre los pelos y es lo que se ve de lejos.
+    # Sombra de la barba: tiñe la piel entre los mechones y es lo que se ve de lejos.
     bigote, perilla = barba.densidad(X.astype(np.float32), Z, medidas)
     sombra = np.maximum(bigote, 0.6 * perilla) * (1 - en_labio)
-    capa(0.55 * sombra * (1 + 0.25 * nube(300)), 112, 80, 72)
+    capa(0.62 * sombra * (1 + 0.20 * nube(300)), 92, 64, 56)
     # Y un velo muy leve donde se afeita: labio, barbilla y quijada.
     afeitado = suave(nariz - 0.010, nariz - 0.016, Z) * suave(0.062, 0.040, A) * (1 - en_labio)
     capa(0.13 * afeitado * (1 + 0.3 * nube(260)), 150, 118, 112)
