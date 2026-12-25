@@ -1,5 +1,5 @@
 import type * as THREE from 'three/webgpu';
-import type { Mensaje, Momento, Plan, Situacion, Turno } from '../servidor/charla';
+import type { Frase, Mensaje, Momento, Plan, Situacion, Turno } from '../servidor/charla';
 import type { Quien } from '../servidor/personas';
 import { Altavoz } from './altavoz';
 import { Dictado } from './dictado';
@@ -15,12 +15,20 @@ const RECUERDOS = 40;
 const SOBREMESA = 9;
 /** Cuánto se espera a que conteste cuando es él quien ha hablado, en segundos. */
 const PENDIENTE = 25;
+/** Se repasa lo hablado, para no olvidarlo, tras estos segundos sin hablar y con estas intervenciones nuevas; o ya, si son muchas. */
+const REPOSO = 12;
+const REPASO = 4;
+const REPASO_YA = 30;
 const CUENTA = 'gemini-hoy';
 /** El cupo de Google se renueva a medianoche de California. */
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
 /** Gemini manda WAV y la voz de reserva, MP3: por ahí se sabe quién habla. */
 const esGemini = (audio: string) => audio.startsWith('UklG');
 
+const pasan = (segundos: number) => new Promise<void>((sigue) => setTimeout(sigue, segundos * 1000));
+/** Lo que se tarda en decir algo, para cuando no se oye. */
+const LETRAS_POR_SEGUNDO = 13;
+export const aTexto = (frases: readonly Frase[]) => frases.map((f) => f.texto).join(' ').trim();
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 type Estado = Animo['estado'];
@@ -33,6 +41,22 @@ function recordar(memoria: string): Turno[] {
   } catch {
     return [];
   }
+}
+
+/** Lo que no olvida, en notas suyas, y cuántas intervenciones quedan por repasar. */
+interface Memoria {
+  notas: string[];
+  nuevas: number;
+}
+
+function rememorar(donde: string, turnos: number): Memoria {
+  try {
+    const { notas, nuevas } = JSON.parse(localStorage.getItem(donde) ?? '{}') as Partial<Memoria>;
+    if (Array.isArray(notas) && typeof nuevas === 'number') return { notas, nuevas };
+  } catch {
+    // Como si no hubiera nada apuntado.
+  }
+  return { notas: [], nuevas: turnos };
 }
 
 /** Lo que comparten todas las conversaciones: el botón, el micrófono y el altavoz. Solo se habla con uno a la vez: el más cercano. */
@@ -49,6 +73,8 @@ export class Charlas {
   oidoSolo = false;
   private voz?: string;
   espera?: number;
+  /** A quien estaba escuchándola cuando otro se metió por medio, para que vuelva a escucharla. */
+  interrumpida?: Charla;
 
   constructor() {
     this.boton.id = 'hablar';
@@ -99,6 +125,11 @@ export class Charlas {
   /** Alguien está hablando, escuchando o a punto. */
   get ocupada() {
     return this.todas.some((c) => c.activa);
+  }
+
+  /** Se puede intervenir sin pisar a nadie: nadie habla y ella, si la escuchan, no ha empezado. */
+  get hueco() {
+    return this.todas.every((c) => !c.activa || (c.estado === 'escucha' && !this.dictado.oyendo));
   }
 
   /** La conversación en que están cara a cara. */
@@ -152,6 +183,11 @@ export class Charlas {
 /** Hablar de viva voz con un personaje: se le habla por el micrófono y contesta con su voz. */
 export class Charla {
   private readonly turnos: Turno[];
+  private readonly recuerdos: Memoria;
+  private callados = 0;
+  /** Un repaso detrás de otro: cada uno parte de las notas del anterior. */
+  private repaso: Promise<unknown> = Promise.resolve();
+  private repasando = false;
   estado: Estado = 'libre';
   /** Está a mano para hablar con él. */
   cerca = false;
@@ -166,10 +202,14 @@ export class Charla {
   intervenciones = 0;
   /** Lo que él decide hacer al terminar de hablar. */
   alActuar: (hace: string) => void = () => {};
+  /** Ha terminado de contestarle a ella. */
+  alContestar: (dicho: string, contestado: string) => void = () => {};
   /** Dónde está y qué hacía. */
   situacion: () => Situacion = () => ({});
   private enMarcha = false;
   private murmura = false;
+  /** Habla, pero no con ella: ni cámara ni turno que contestar. */
+  private aparte = false;
 
   constructor(
     private readonly comun: Charlas,
@@ -177,6 +217,7 @@ export class Charla {
     readonly sitio: THREE.Vector3,
   ) {
     this.turnos = recordar(this.memoria);
+    this.recuerdos = rememorar(`recuerdos-${quien}`, this.turnos.length);
   }
 
   private get memoria() {
@@ -185,17 +226,20 @@ export class Charla {
 
   /** Lo que pone el botón. */
   get rotulo() {
-    return this.estado === 'libre' && this.pendiente ? 'Contestar' : ROTULOS[this.estado];
+    return this.estado === 'libre' && this.pendiente ? 'Contestar' : ROTULOS[this.aparte ? 'libre' : this.estado];
   }
 
-  /** Hablan de verdad: un murmullo no cuenta. */
+  /** Hablan de verdad: ni un murmullo ni lo que le dice a otro cuentan. */
   get conversando() {
-    return this.activa && !this.murmura;
+    return this.activa && !this.murmura && !this.aparte;
   }
 
   /** En cada fotograma. `elegida`: es con quien toca hablar, porque ya hablan o porque es el más cercano. */
   actualizar(distancia: number, dt: number, enMarcha: boolean, elegida: boolean) {
     this.enMarcha = enMarcha;
+    this.callados = this.activa ? 0 : this.callados + dt;
+    const { nuevas } = this.recuerdos;
+    if (!this.repasando && (nuevas >= REPASO_YA || (nuevas >= REPASO && this.callados > REPOSO))) void this.repasar();
     this.pendiente = Math.max(0, this.pendiente - dt);
     // Si echa a andar, la cámara vuelve con ella, aunque sigan hablando.
     if (enMarcha) this.queda = 0;
@@ -205,7 +249,7 @@ export class Charla {
     if (cerca === this.cerca) return;
     this.cerca = cerca;
     if (!cerca) {
-      this.cortar();
+      if (!this.aparte) this.cortar();
       this.queda = 0;
     }
     // Lo despierta ya, para que la primera respuesta no tarde más que las otras.
@@ -219,6 +263,11 @@ export class Charla {
 
   get activa() {
     return this.estado !== 'libre';
+  }
+
+  /** Ella está con otro: no es momento de meterse. */
+  get estaConOtro() {
+    return this.comun.todas.some((c) => c !== this && (c.conversando || c.interlocutor));
   }
 
   /** Ella le está hablando (o a punto), no un murmullo ni algo que diga él por su cuenta. */
@@ -240,17 +289,18 @@ export class Charla {
       this.comun.altavoz.callar();
     }
     this.pendiente = 0;
-    this.murmura = false;
+    this.murmura = this.aparte = false;
     this.estado = 'libre';
   }
 
   pulsar() {
     // Mientras escucha, pulsar es «ya he terminado»; mientras piensa o habla, callarlo.
     if (this.estado === 'escucha') return this.comun.dictado.acabar();
-    if (this.estado !== 'libre' && !this.murmura) return this.cortar();
+    if (this.estado !== 'libre' && !this.murmura && !this.aparte) return this.cortar();
     this.comun.callar();
     if (!Dictado.posible) return this.comun.avisar('Este navegador no entiende la voz. Prueba con Chrome, Edge o Safari.');
     this.comun.callarAviso();
+    this.comun.interrumpida = undefined;
     this.comun.altavoz.preparar();
     this.corte = new AbortController();
     this.queda = SOBREMESA;
@@ -293,6 +343,7 @@ export class Charla {
     if (this.murmura) this.cortar();
     if (!SERVIDOR || this.comun.ocupada || !this.comun.altavoz.listo) return false;
     const corte = (this.corte = new AbortController()).signal;
+    this.comun.interrumpida = undefined;
     this.estado = 'piensa';
     const antes = this.hablada;
     let hace: string | undefined;
@@ -327,6 +378,128 @@ export class Charla {
     this.estado = 'libre';
   }
 
+  /** Pide lo que diría a otro, sin decirlo aún. `turnos`, si no es la charla con ella; `ademas`, lo que cambia de la situación. */
+  async pensar(momento: Momento, turnos: Turno[] = this.turnos, ademas: Partial<Situacion> = {}): Promise<Frase[] | undefined> {
+    if (!SERVIDOR) return;
+    try {
+      const respuesta = await fetch(SERVIDOR, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ con: this.quien, turnos, situacion: { ...this.ahora(), ...ademas, momento } }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!respuesta.ok) return;
+      const lineas = (await respuesta.text()).split('\n').filter(Boolean);
+      const frases = lineas.map((l) => JSON.parse(l) as Mensaje).filter((m) => 'texto' in m);
+      if (frases.length && esGemini(frases[0]!.audio)) this.comun.contar();
+      return frases.length ? frases : undefined;
+    } catch {
+      return; // Se queda con las ganas de hablar.
+    }
+  }
+
+  /**
+   * Dice algo que no es para ella, o no solo, cuando no pisa a nadie. Devuelve si ha llegado a decirlo entero. Con `sigueElla`,
+   * quien la estuviera escuchando vuelve a escucharla después. Sin voz, solo gesticula lo que duraría.
+   */
+  async soltar(frases: Frase[], { alEmpezar = () => {}, sigueElla = false } = {}): Promise<boolean> {
+    const { altavoz } = this.comun;
+    const mudo = frases.every((f) => !f.audio);
+    if (this.activa || (!mudo && !altavoz.listo)) return false;
+    for (let t = 0; !mudo && !this.comun.hueco; t++) {
+      if (t > 150) return false;
+      await pasan(0.1);
+    }
+    this.comun.interrumpida = this.comun.todas.find((c) => c.estado === 'escucha') ?? this.comun.interrumpida;
+    if (!mudo) {
+      this.comun.callar();
+      altavoz.despertar('playback');
+    }
+    const corte = (this.corte = new AbortController()).signal;
+    this.aparte = true;
+    this.estado = 'habla';
+    if (mudo) {
+      alEmpezar();
+      await pasan(1 + aTexto(frases).length / LETRAS_POR_SEGUNDO);
+    } else {
+      const suena = (audio: string, primera: boolean) => () => {
+        this.comun.suena(audio);
+        if (primera) alEmpezar();
+      };
+      await Promise.all(frases.map(({ audio }, i) => altavoz.decir(audio, suena(audio, !i), corte))).catch(() => {});
+    }
+    if (corte.aborted) return false;
+    this.aparte = false;
+    this.estado = 'libre';
+    if (sigueElla) this.comun.interrumpida?.volverAEscuchar();
+    return true;
+  }
+
+  /** Piensa y dice de una vez algo que no es para ella. */
+  async terciar(momento: Momento, alEmpezar?: () => void): Promise<string | undefined> {
+    if (!this.comun.altavoz.listo || this.activa) return;
+    const frases = await this.pensar(momento);
+    return frases && (await this.soltar(frases, { alEmpezar })) ? aTexto(frases) : undefined;
+  }
+
+  private volverAEscuchar() {
+    this.comun.interrumpida = undefined;
+    if (this.activa || !this.cerca || this.enMarcha || !this.comun.oidoSolo) return;
+    void this.escucharle((this.corte = new AbortController()).signal);
+  }
+
+  /** Ha dicho algo delante de ella sin que fuera su turno: también es parte de la charla. */
+  recordarDicho(texto: string) {
+    this.turnos.push({ de: 'personaje', texto });
+    this.recuerdos.nuevas++;
+    this.guardarRecuerdos();
+    this.guardar();
+  }
+
+  /** Repasa lo último que ha hablado con ella y se queda con lo importante. */
+  private async repasar() {
+    this.repasando = true;
+    const cuantas = Math.min(this.recuerdos.nuevas, this.turnos.length);
+    if (await this.aprender(this.turnos.slice(-cuantas), 'yun')) {
+      this.recuerdos.nuevas = Math.max(0, this.recuerdos.nuevas - cuantas);
+      this.guardarRecuerdos();
+    } else await pasan(60); // Más tarde lo vuelve a intentar.
+    this.repasando = false;
+  }
+
+  /** Pone al día sus notas con lo que ha hablado con alguien: los turnos de «ella» son los del otro. */
+  aprender(turnos: Turno[], repasa: 'yun' | Quien): Promise<boolean> {
+    const este = this.repaso.then(async () => {
+      if (!SERVIDOR || !turnos.length) return false;
+      try {
+        const respuesta = await fetch(SERVIDOR, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ con: this.quien, turnos, repasa, situacion: { recuerdos: this.recuerdos.notas } }),
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (!respuesta.ok) return false;
+        const primero = JSON.parse((await respuesta.text()).split('\n')[0]!) as Mensaje;
+        if (!('recuerdos' in primero)) return false;
+        this.recuerdos.notas = primero.recuerdos;
+        this.guardarRecuerdos();
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    this.repaso = este;
+    return este;
+  }
+
+  private guardarRecuerdos() {
+    try {
+      localStorage.setItem(`recuerdos-${this.quien}`, JSON.stringify(this.recuerdos));
+    } catch {
+      // Los recuerda mientras dure la partida.
+    }
+  }
+
   /** Qué hace ahora que está a solas. */
   async decidir(recientes: string[]): Promise<Plan | undefined> {
     if (!SERVIDOR) return;
@@ -343,7 +516,7 @@ export class Charla {
 
   private ahora(): Situacion {
     const minutos = this.hablada === undefined ? undefined : (performance.now() - this.hablada) / 60_000;
-    return { ...this.situacion(), minutos };
+    return { ...this.situacion(), minutos, recuerdos: this.recuerdos.notas };
   }
 
   /** Pide su respuesta y la hace sonar. Devuelve lo que decide hacer, si se mueve. */
@@ -371,7 +544,11 @@ export class Charla {
       if (momento && this.cerca && !this.enMarcha) this.queda = SOBREMESA;
       if (!texto) return; // Solo la cola de lo que estaba diciendo.
       if (contestado) contestado.texto += ` ${texto}`;
-      else this.turnos.push(...nuevos, (contestado = { de: 'personaje', texto }));
+      else {
+        this.turnos.push(...nuevos, (contestado = { de: 'personaje', texto }));
+        this.recuerdos.nuevas += nuevos.length + 1;
+        this.guardarRecuerdos();
+      }
       this.guardar();
     };
     const sonando: Promise<void>[] = [];
@@ -401,6 +578,7 @@ export class Charla {
     if (corte.aborted) return;
     if (!entera && !contestado) throw fallo();
     if (contestado) this.hablada = performance.now();
+    if (contestado && dicho) this.alContestar(dicho, contestado.texto);
     if (!hace || !contestado) return;
     contestado.hace = hace;
     this.guardar();

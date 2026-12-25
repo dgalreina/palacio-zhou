@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { mix, positionGeometry, positionLocal, sin, smoothstep, uniform, vec3 } from 'three/tsl';
+import { positionLocal } from 'three/tsl';
+import { Empuje } from './empuje';
 import { ALTO, FRENTE, LADO, type Huesos } from './huesos';
 
 /** Metros que avanza con dos pasos, a su ritmo tranquilo. */
@@ -12,8 +13,6 @@ const RODILLA = 34;
 /** Grados que se cierran las piernas. */
 const JUNTA = 5;
 const [MUSLO, PANTORRILLA] = [0.46, 0.435];
-/** Desde qué altura cuelga la tela, en metros del modelo. */
-const CADERA = 0.93;
 /** Las telas que caen hasta el suelo: van cosidas a la cadera, no a las piernas (blender/ropaje.py). */
 const TELAS = /^(manto|tunica|bordado|lino-blanco)$/;
 const { degToRad, damp, clamp, smoothstep: rampa } = THREE.MathUtils;
@@ -25,15 +24,7 @@ const { degToRad, damp, clamp, smoothstep: rampa } = THREE.MathUtils;
 export class Andar {
   private fase = 0;
   private cuanto = 0;
-  /** Lo que se adelantan rodilla y tobillo de la pierna izquierda y de la derecha. */
-  private readonly izquierda = uniform(new THREE.Vector2());
-  private readonly derecha = uniform(new THREE.Vector2());
-  /** Lo que la tela se queda atrás, en el bajo. */
-  private readonly rezago = uniform(new THREE.Vector2());
-  private readonly cuesta = uniform(0);
-  private readonly onda = uniform(new THREE.Vector2());
-  /** Con la túnica corta, los pies ya vienen en su sitio. */
-  private readonly junta: number;
+  private readonly tela = new Empuje();
 
   constructor(
     modelo: THREE.Object3D,
@@ -45,30 +36,8 @@ export class Andar {
       const material = o.material as THREE.MeshStandardNodeMaterial;
       if (!TELAS.test(material.name) || vistos.has(material)) return;
       vistos.add(material);
-      material.positionNode = positionLocal.add(this.empujar());
+      material.positionNode = positionLocal.add(this.tela.nodo());
     });
-    this.junta = vistos.size ? JUNTA : 0;
-  }
-
-  /** Lo que se mueve cada punto de la tela. Es igual para todas las capas, así que no se cruzan. */
-  private empujar() {
-    const p = positionGeometry;
-    // Las mangas también bajan de la cadera, pero cuelgan más afuera y siguen al brazo.
-    const suya = smoothstep(0.47, 0.4, p.x.abs());
-    const baja = smoothstep(CADERA, 0.05, p.y).mul(suya);
-    const pierna = (d: THREE.UniformNode<'vec2', THREE.Vector2>) =>
-      mix(d.x.mul(smoothstep(CADERA, 0.51, p.y)), d.y, smoothstep(0.51, 0.08, p.y));
-    const adelanta = mix(pierna(this.derecha), pierna(this.izquierda), smoothstep(-0.13, 0.13, p.x));
-    // La pierna solo empuja la tela que tiene delante: por delante si avanza, por detrás si se atrasa.
-    const delante = smoothstep(-0.03, 0.1, p.z);
-    const detras = smoothstep(0.05, -0.08, p.z);
-    const empuje = adelanta.max(0).mul(delante).add(adelanta.min(0).mul(detras)).mul(0.8).mul(suya);
-    const onda = sin(this.onda.x.add(p.y.mul(-7)).add(p.x.mul(9))).mul(this.onda.y).mul(baja);
-    return vec3(
-      this.rezago.x.mul(baja.pow(1.6)).add(onda.mul(0.6)),
-      p.z.mul(this.cuesta).mul(smoothstep(0.55, 0.05, p.y)).mul(suya),
-      empuje.add(this.rezago.y.mul(baja.pow(1.6))).add(onda),
-    );
   }
 
   /**
@@ -86,18 +55,18 @@ export class Andar {
     const gira = clamp(Math.abs(vuelta) / 2, 0, 0.3) * (1 - Math.min(1, c));
     const brio = largo + gira;
 
-    this.rezago.value.x = damp(this.rezago.value.x, clamp(-vuelta * 0.035, -0.07, 0.07), 4, dt);
-    this.rezago.value.y = damp(this.rezago.value.y, -0.05 * c, 3, dt);
-    this.cuesta.value = damp(this.cuesta.value, clamp(cuesta, -0.4, 0.4), 6, dt);
-    this.onda.value.set(this.fase * 2, 0.009 * Math.min(1, brio));
+    this.tela.rezago.value.x = damp(this.tela.rezago.value.x, clamp(-vuelta * 0.035, -0.07, 0.07), 4, dt);
+    this.tela.rezago.value.y = damp(this.tela.rezago.value.y, -0.05 * c, 3, dt);
+    this.tela.cuesta.value = damp(this.tela.cuesta.value, clamp(cuesta, -0.4, 0.4), 6, dt);
+    this.tela.onda.value.set(this.fase * 2, 0.009 * Math.min(1, brio));
     // Los pies, más juntos que en el modelo: separados, asomaban por los lados de la túnica.
     for (const [lado, s] of [['Left', 1], ['Right', -1]] as const) {
-      this.huesos.girar(`${lado}UpLeg`, FRENTE, -this.junta * s);
-      this.huesos.girar(`${lado}Foot`, FRENTE, this.junta * s);
+      this.huesos.girar(`${lado}UpLeg`, FRENTE, -JUNTA * s);
+      this.huesos.girar(`${lado}Foot`, FRENTE, JUNTA * s);
     }
     if (brio < 0.02) {
-      this.izquierda.value.set(0, 0);
-      this.derecha.value.set(0, 0);
+      this.tela.izquierda.value.set(0, 0);
+      this.tela.derecha.value.set(0, 0);
       return;
     }
     const [sen, cos] = [Math.sin(this.fase), Math.cos(this.fase)];
@@ -110,7 +79,7 @@ export class Andar {
       this.huesos.girar(`${lado}Leg`, LADO, dobla);
       this.huesos.girar(`${lado}Foot`, LADO, (muslo - dobla) * 0.75);
       const rodilla = MUSLO * Math.sin(degToRad(muslo));
-      (s > 0 ? this.izquierda : this.derecha).value.set(rodilla, rodilla + PANTORRILLA * Math.sin(degToRad(muslo - dobla)));
+      (s > 0 ? this.tela.izquierda : this.tela.derecha).value.set(rodilla, rodilla + PANTORRILLA * Math.sin(degToRad(muslo - dobla)));
     };
     const cadera = this.huesos.get('Hips')!;
     // Pasa el peso de un pie a otro y baja un poco cuando las piernas están abiertas.

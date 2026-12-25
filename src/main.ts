@@ -6,6 +6,7 @@ import { CamaraOrbital } from './camara';
 import { paso } from './campo';
 import { Charlas } from './charla';
 import { abrir, avanzar, compatible, fallar, romper } from './carga';
+import { Encuentro } from './encuentro';
 import { iniciarEntrada, leerMando } from './entrada';
 import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
@@ -14,9 +15,9 @@ import { Luces } from './luz';
 import { cargarCon, soltarDescompresor } from './modelos';
 import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
-import { Quieto } from './quieto';
 import { Rayos } from './rayos';
 import { INICIO, personajes, piezas } from './plano';
+import { Ronda } from './ronda';
 import { Rutas } from './rutas';
 import { Vida } from './vida';
 
@@ -57,15 +58,18 @@ for (const { grupo } of gente) escena.add(grupo);
 const charlas = new Charlas();
 const tratos = gente.map((p, i) => charlas.con(personajes[i].quien, p.grupo.position));
 const vida = new Vida(gente[0], tratos[0], piezas);
-/** Lo que hace cada uno, en el orden de `gente`: Dan va a su aire y los demás no se mueven del sitio. */
-const vidas = gente.map((p, i) => (i === 0 ? vida : new Quieto(p, tratos[i])));
+/** Lo que hace cada uno, en el orden de `gente`: Dan va a su aire y Shen hace su ronda. */
+const ronda = new Ronda(gente[1], tratos[1], rutas, piezas);
+const vidas = [vida, ronda];
+for (const p of gente) p.caminante.otros = gente.filter((q) => q !== p).map((q) => q.grupo.position);
 const bloques = [...piezas, ...gente.map((p) => p.caminante.bloque)];
 const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
+const encuentro = new Encuentro(gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas);
 const camara = new CamaraOrbital(bloques);
-const ajustes = new Ajustes(renderer, nitidez, charlas, vida);
+const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda);
 const rayos = new Rayos(escena);
 const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 
@@ -77,7 +81,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, charlas, charla: tratos[0], vida } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, charlas, charla: tratos[0], vida, ronda, encuentro } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -170,6 +174,7 @@ renderer.setAnimationLoop(() => {
   if (!cargando) {
     nitidez.medir(reloj.getDelta());
     charlas.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);
+    encuentro.actualizar(dt);
     for (const v of vidas) v.actualizar(dt, jugadora);
   }
   // Mientras él anda no hay cara a cara: la cámara la sigue a ella.

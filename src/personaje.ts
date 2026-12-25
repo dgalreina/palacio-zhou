@@ -2,9 +2,10 @@ import * as THREE from 'three/webgpu';
 import { Andar } from './andar';
 import { Brazos } from './brazos';
 import { Caminante } from './caminante';
+import { alturaSuelo } from './colisiones';
 import { Expresion, type Animo } from './expresion';
 import { Figura } from './figura';
-import { Huesos } from './huesos';
+import { Huesos, LADO } from './huesos';
 import { AL_SOL } from './lugares';
 import { Manos } from './manos';
 import { crearManiqui } from './maniqui';
@@ -14,6 +15,7 @@ import type { Archivo } from './carga';
 import { Colgante, MANGAS, PELO_DAN } from './melena';
 import { cargarModelo } from './modelos';
 import { Parpadeo } from './parpadeo';
+import { Paso } from './paso';
 import type { Puesto } from './plano';
 import type { Rutas } from './rutas';
 
@@ -21,6 +23,8 @@ const ALTURA = 1.8;
 /** Hasta dónde gira la cabeza, sumando cuello y cabeza. */
 const GIRO_MAXIMO = 1.1;
 
+/** Lo que dura una reverencia, en segundos. */
+const VENIA = 2.9;
 const VERTICAL = new THREE.Vector3(0, 1, 0);
 
 /** Alguien del palacio: respira y sigue con la mirada a quien se acerca. */
@@ -32,7 +36,7 @@ export class Personaje {
   private figura?: Figura;
   private readonly ambiente: Ambiente;
   private huesos?: Huesos;
-  private andar?: Andar;
+  private andar?: Andar | Paso;
   private manos?: Manos;
   /** Solo quien lleva las manos juntas en las mangas: `brazos.separa` se las suelta. */
   brazos?: Brazos;
@@ -43,8 +47,14 @@ export class Personaje {
   private melena: Colgante[] = [];
   private readonly mirada: THREE.Object3D[] = [];
   private mezclador?: THREE.AnimationMixer;
+  /** Se ha ido del palacio: no se dibuja. */
+  ausente = false;
+  private vista?: THREE.Frustum;
   /** Si la ha visto: la sigue con la mirada. Si no, va mirando a su aire. */
   atiende = false;
+  /** Otra cosa que mirar, antes que a ella. */
+  mira?: THREE.Vector3;
+  private venia = { grados: 0, resta: 0 };
   private giro = 0;
   private aire = 0;
   private relojAire = 0;
@@ -56,7 +66,7 @@ export class Personaje {
   constructor(
     { modelo, x, y, z, giro }: Puesto,
     luces: Luces,
-    rutas: Rutas,
+    private readonly rutas: Rutas,
   ) {
     this.grupo.position.set(x, y, z);
     this.grupo.rotation.y = giro;
@@ -88,7 +98,11 @@ export class Personaje {
     this.grupo.add(scene);
     this.huesos = new Huesos(scene, this.grupo);
     this.expresion = new Expresion(scene, this.huesos);
-    this.andar = new Andar(scene, this.huesos);
+    // Con las manos juntas y la túnica por la rodilla se anda de otra manera.
+    this.andar = separadas ? new Paso(scene, this.huesos, this.grupo, (x, z) => {
+          const p = { x, y: this.grupo.position.y + 0.15, z };
+          return alturaSuelo(this.rutas.cerca(p), p);
+        }) : new Andar(scene, this.huesos);
     if (separadas) this.brazos = new Brazos(scene, this.huesos, separadas);
     else this.manos = new Manos(scene, this.huesos, this.grupo);
     this.parpadeo = new Parpadeo(scene);
@@ -103,8 +117,28 @@ export class Personaje {
   /** Deja de dibujarse fuera de la vista: las mallas animadas no se descartan solas. */
   mirarDesde(camara: THREE.Camera, vista: THREE.Frustum) {
     this.volumen.center.copy(this.grupo.position).y += ALTURA / 2;
-    this.grupo.visible = vista.intersectsSphere(this.volumen);
+    this.vista = vista;
+    this.grupo.visible = !this.ausente && vista.intersectsSphere(this.volumen);
     this.figura?.detallar(camara.position.distanceTo(this.volumen.center));
+  }
+
+  /** ¿Se le vería en ese sitio, si no lo tapa nada? */
+  enCuadro({ x, y, z }: { x: number; y: number; z: number } = this.grupo.position) {
+    return !this.vista || this.vista.intersectsSphere(this.volumen.set(this.eje.set(x, y + ALTURA / 2, z), this.volumen.radius));
+  }
+
+  /** Se inclina, con las manos como las tenga, y se vuelve a poner derecho. */
+  reverencia(grados: number) {
+    this.venia = { grados, resta: VENIA };
+  }
+
+  /** Baja, se queda un momento y sube más despacio. Reparte la curva por la espalda para que la ropa no se quiebre. */
+  private inclinarse(dt: number) {
+    if (this.venia.resta <= 0) return;
+    this.venia.resta -= dt;
+    const t = VENIA - this.venia.resta;
+    const cuanto = this.venia.grados * THREE.MathUtils.smoothstep(t, 0, 0.8) * (1 - THREE.MathUtils.smoothstep(t, 1.5, VENIA));
+    for (const [hueso, parte] of [['Spine', 0.3], ['Spine1', 0.3], ['Spine2', 0.1], ['Neck', 0.15], ['Head', 0.15]] as const) this.huesos?.girar(hueso, LADO, cuanto * parte);
   }
 
   /** `animo`, si está conversando: mueve la boca y gesticula. */
@@ -123,21 +157,24 @@ export class Personaje {
     this.huesos?.retirar();
     this.mezclador.update(dt);
     this.huesos?.guardar();
-    const { rapidez, giro, cuesta } = this.caminante;
-    this.andar?.actualizar(dt, rapidez, giro, cuesta);
+    const { rapidez, giro, cuesta, escalera } = this.caminante;
+    if (this.andar instanceof Paso) this.andar.actualizar(dt, rapidez, giro, escalera);
+    else this.andar?.actualizar(dt, rapidez, giro, cuesta);
     this.manos?.inclinar(dt);
     this.brazos?.actualizar(dt);
     if (this.brazos && this.expresion) this.expresion.libres = this.brazos.abiertos;
     const apoyado = (this.manos?.apoyo ?? 0) > 0.5;
     this.expresion?.actualizar(dt, apoyado && animo?.estado === 'piensa' ? undefined : animo);
+    this.inclinarse(dt);
     this.parpadeo?.actualizar(dt);
 
-    const dx = objetivo.x - this.grupo.position.x;
-    const dz = objetivo.z - this.grupo.position.z;
+    const foco = this.mira ?? objetivo;
+    const dx = foco.x - this.grupo.position.x;
+    const dz = foco.z - this.grupo.position.z;
     const rumbo = Math.atan2(dx, dz) - this.grupo.rotation.y;
     const angulo = Math.atan2(Math.sin(rumbo), Math.cos(rumbo));
     // Si pasa por detrás deja de seguirla, en vez de girar el cuello de golpe.
-    const alcanza = this.atiende && Math.abs(angulo) < 2.2;
+    const alcanza = (this.atiende || !!this.mira) && Math.abs(angulo) < 2.2;
     this.relojAire -= dt;
     if (this.relojAire < 0) {
       this.relojAire = THREE.MathUtils.randFloat(2.5, 7);

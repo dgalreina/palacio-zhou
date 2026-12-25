@@ -1,4 +1,5 @@
-import { CENTRO_SALON, piezas, SALON, SALON_ALTO } from './plano.ts';
+import { arboles, CENTRO_SALON, personajes, piezas, SALON, SALON_ALTO } from './plano.ts';
+import { terreno } from './terreno.ts';
 
 /** Un sitio del palacio donde pararse. `giro`, hacia dónde se mira: 0 es el sur. */
 export interface Lugar {
@@ -62,4 +63,31 @@ export const LUGARES: Lugar[] = [
   lugar('campanas', 'las campanas de bronce del piso alto', 'están mudas casi siempre', CX, arriba, SALON.z0 + 1.75, NORTE),
   lugar('citara', 'la cítara del piso alto', 'le recuerda la música de Yan', U(29.6), arriba, V(17.0), NORTE),
   lugar('lampara-alta', 'la lámpara del piso alto', 'una llama que mirar, a solas', CX - 1.95, arriba, SALON.z0 + 3.2, NORTE),
+];
+
+/** Un alto en la ronda de Shen, y cuánto se queda. */
+export interface Parada extends Lugar {
+  segundos: number;
+}
+
+/** El ciprés que hay a la derecha de quien se va, ya cerca del río: detrás de él se pierde de vista. */
+export const CIPRES = arboles.find((a) => a.especie === 'cipres' && a.z > 100 && a.x < 0)!;
+const puesto = personajes.find((p) => p.quien === 'shen')!;
+const parada = (segundos: number, l: Lugar): Parada => ({ ...l, segundos });
+const enSuPuesto = (id: string, segundos: number) =>
+  parada(segundos, lugar(id, 'el puesto del patio, junto al camino', 'guardia: ver quién entra y quién sale, y anotarlo', puesto.x, puesto.y, puesto.z, puesto.giro));
+
+/**
+ * La ronda de Shen, en orden: en cada sitio hace guardia un buen rato. `que` es lo que le toca hacer allí, y él lo sabe.
+ * Nunca son los sitios de Dan, para que no se los quiten.
+ */
+export const RONDA: Parada[] = [
+  enSuPuesto('puesto', 100),
+  parada(75, lugar('ronda-puente', 'el puente entre las dos mitades del palacio', 'guardia: vigilar desde arriba quién pasa por el camino', 1.6, abajo, V(15.1), SUR)),
+  parada(60, lugar('ronda-salon', 'el salón de abajo', 'comprobar que cada cosa está en su sitio, esteras, mesas y lámparas', CX - 2.3, abajo, CZ + 1.2, NORTE)),
+  parada(60, lugar('ronda-campanas', 'el piso alto, ante las campanas de bronce', 'contarlas una a una: tienen que ser veinte, doce pequeñas arriba y ocho grandes abajo', CX + 1.3, arriba, SALON.z0 + 1.75, NORTE)),
+  parada(75, lugar('ronda-balcon', 'el balcón del piso alto', 'guardia: mirar el patio y el camino desde lo alto, y de paso el río', CX, arriba, V(9.6), SUR)),
+  parada(60, lugar('ronda-norte', 'la sala abierta del norte, detrás del salón', 'guardia: ver que nadie ronde por la parte de atrás', -32.5, abajo, V(28.6), NORTE)),
+  enSuPuesto('puesto-tarde', 90),
+  parada(0, lugar('cipres', 'el camino del sur, junto al río', 'volver a casa: has terminado la jornada', CIPRES.x - 0.1, terreno(CIPRES.x - 0.1, CIPRES.z + 2.6), CIPRES.z + 2.6, SUR)),
 ];

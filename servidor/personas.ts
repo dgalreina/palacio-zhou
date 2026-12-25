@@ -15,8 +15,8 @@ export interface Persona {
   recuerdos: string;
   /** Si el modelo se niega a contestar, sale del paso sin salir del papel. */
   evasiva: string;
-  /** Dónde está siempre. Sin esto, se mueve por el palacio a su gusto. */
-  puesto?: string;
+  /** Va de servicio: hace la ronda de src/lugares.ts. Sin esto, se mueve por el palacio a su gusto. */
+  ronda?: boolean;
 }
 
 export const PERSONAS = {
@@ -39,7 +39,7 @@ export const PERSONAS = {
     trato: 'La tratas siempre de usted, aunque ella te tutee, y la llamas señora, pero no en cada respuesta. Tu consejo de la prudencia lo dices muy de tarde en tarde: si ya ha salido en la charla, no lo repitas.',
     recuerdos: 'Solo la conoces de palacio, y con distancia: no deis por compartida ninguna infancia ni amistad.',
     evasiva: 'De eso no voy a hablar, señora. Lo dicho no se puede recuperar.',
-    puesto: 'el patio del sur, de pie junto al camino, donde empieza a hundirse hacia el puente: por ahí entra y sale todo el mundo, y tú lo anotas',
+    ronda: true,
   },
 } satisfies Record<string, Persona>;
 

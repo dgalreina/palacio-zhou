@@ -1,6 +1,7 @@
 import type * as THREE from 'three/webgpu';
 import type { Charlas } from './charla';
 import type { Nitidez } from './nitidez';
+import type { Ronda } from './ronda';
 import type { Vida } from './vida';
 
 const GUARDADO = 'medir';
@@ -35,6 +36,7 @@ export class Ajustes {
     private readonly nitidez: Nitidez,
     private readonly charlas: Charlas,
     private readonly vida: Vida,
+    private readonly ronda: Ronda,
   ) {
     this.boton.className = 'engranaje';
     this.boton.type = 'button';
@@ -118,6 +120,7 @@ export class Ajustes {
       `Voz: ${voz ?? 'aún no ha hablado'}${espera === undefined ? '' : ` · tardó ${espera.toFixed(1).replace('.', ',')} s`}`,
       `Gemini hoy, aquí: ${gemini} ${gemini === 1 ? 'respuesta' : 'respuestas'}`,
       `Dan: ${this.vida.resumen}`,
+      `Shen: ${this.ronda.resumen}`,
     ].join('\n');
     this.tiempo = this.imagenes = this.peor = 0;
   }

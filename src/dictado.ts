@@ -38,10 +38,13 @@ export class Dictado {
   }
 
   private actual?: { acabar(): void; cortar(): void };
+  /** Ella ya ha empezado a decir algo. */
+  oyendo = false;
 
   /** Escucha hasta que se calla. Devuelve lo dicho, o nada si no ha dicho nada. Hay que llamarla desde un toque. */
   escuchar(): Promise<string> {
     this.cortar();
+    this.oyendo = false;
     return new Promise((cumplir, fallar) => {
       const oido = new (clase()!)();
       oido.lang = 'es-ES';
@@ -79,6 +82,7 @@ export class Dictado {
         const nuevo = Array.from(results, (r) => r[0].transcript.trim()).join(' ').trim();
         // Safari repite el mismo resultado: solo cuenta como hablar si cambia algo.
         if (nuevo === texto) return;
+        this.oyendo = true;
         texto = nuevo;
         esperar(PAUSA);
       };

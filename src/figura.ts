@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { con, HOJAS_NORMAL } from './acabado';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
@@ -97,6 +97,9 @@ const CANAS_LEJOS = 0.066;
 /** La cara de Shen, de años al sol: arrugas más hondas y casi sin brillo. */
 const CURTIDA = /^funcionario/;
 
+/** La ropa negra de Shen: en ella se nota cualquier brillo suelto. */
+const OSCURAS = /^(sayo|meandros|musgo|cosas)$/;
+
 /** Poros finos sobre la piel, que solo se ven de cerca: en los labios no hay. */
 function darPoros(piel: MaterialPiel, seca: number) {
   poros ??= crearPoros();
@@ -187,6 +190,18 @@ function peinar(material: THREE.MeshStandardMaterial, negro: boolean, canoso: bo
   return pelo;
 }
 
+/**
+ * A contraluz, el sol roza el filo de cada pliegue en una franja más fina que un píxel, que salía como una raya clara
+ * a trazos: ahí la tela se vuelve hacia la cámara y ya no lo coge.
+ */
+function apagarCanto(tela: THREE.MeshStandardNodeMaterial) {
+  const normal = tela.normalMap
+    ? normalMap(texture(tela.normalMap), vec2(tela.normalScale.x, tela.normalScale.y))
+    : normalViewGeometry.mul(faceDirection);
+  const canto = smoothstep(0.4, 0.05, normal.dot(positionViewDirection));
+  tela.normalNode = normal.add(positionViewDirection.mul(canto.mul(1.5))).normalize();
+}
+
 /** El mismo material, pero en su versión programable, que admite la luz del sitio. */
 function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, negro: boolean) {
   if (material instanceof THREE.MeshStandardNodeMaterial) return material;
@@ -211,6 +226,7 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
   }
   // Junto a una tela oscura, el lino saldría manchado: su sombra de contacto ya va calculada en él.
   if (material.name === 'panuelo') nuevo.mrtNode = mrt({ normal: normalView.mul(HOJAS_NORMAL + 0.1) });
+  if (OSCURAS.test(material.name)) apagarCanto(nuevo);
   if (material.name === 'gasa') velar(nuevo);
   if (material.name === 'hilo') hilvanar(nuevo);
   if (material.name === 'ojo') {

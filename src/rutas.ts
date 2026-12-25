@@ -11,12 +11,13 @@ const RADIO = 0.32;
 /** Con menos sitio que este se puede pasar, pero prefiere ir por el medio. */
 const ANCHO = 0.6;
 const PEGADO = 1.8;
-/** Por debajo de la terraza se sale del palacio: por ahí no pasa. */
+/** Por debajo de la terraza se sale del palacio: por ahí solo pasa quien puede irse. */
 const SUELO_MINIMO = 4.7;
 /** Lado de las casillas en que se reparten los bloques, para no mirarlos todos en cada paso. */
 const CASILLA = 2;
-/** Sitios que se miran antes de ceder el turno: la búsqueda se reparte entre fotogramas. */
-const TANDA = 60;
+/** La búsqueda se reparte entre fotogramas: cada tantos sitios se mira si ya ha gastado su rato, en milisegundos. */
+const TANDA = 20;
+const RATO = 2.5;
 const TOPE = 60_000;
 
 interface Nodo extends Punto {
@@ -87,30 +88,30 @@ export class Rutas {
   }
 
   /** Da un paso en línea recta; dice dónde queda, o nada si algo lo frena o hay un desnivel. */
-  private paso(desde: Punto, x: number, z: number, radio: number): Punto | undefined {
+  private paso(desde: Punto, x: number, z: number, radio: number, minimo: number): Punto | undefined {
     const p = { x: desde.x, y: desde.y, z: desde.z };
     const cerca = this.cerca(p);
     desplazar(cerca, p, x - p.x, z - p.z, radio);
     if (Math.hypot(p.x - x, p.z - z) > 0.02) return;
     const y = alturaSuelo(this.cerca(p), p);
-    if (y < SUELO_MINIMO || p.y - y > ESCALON) return;
+    if (y < minimo || p.y - y > ESCALON) return;
     return { x, y, z };
   }
 
   /** ¿Se puede ir derecho y con holgura? */
-  private derecho(a: Punto, b: Punto) {
+  private derecho(a: Punto, b: Punto, minimo: number) {
     const largo = Math.hypot(b.x - a.x, b.z - a.z);
     const pasos = Math.max(1, Math.ceil(largo / 0.2));
     let p: Punto | undefined = a;
     for (let k = 1; k <= pasos; k++) {
-      p = this.paso(p, a.x + ((b.x - a.x) * k) / pasos, a.z + ((b.z - a.z) * k) / pasos, RADIO + 0.12);
+      p = this.paso(p, a.x + ((b.x - a.x) * k) / pasos, a.z + ((b.z - a.z) * k) / pasos, RADIO + 0.12, minimo);
       if (!p) return false;
     }
     return Math.abs(p.y - b.y) < ESCALON;
   }
 
-  /** El camino, en tramos rectos, o nada si no se puede llegar. Va cediendo el paso al juego. */
-  async buscar(desde: Punto, hasta: Punto, ceder: () => Promise<void>): Promise<Punto[] | undefined> {
+  /** El camino, en tramos rectos, o nada si no se puede llegar. Va cediendo el paso al juego. `minimo`: lo más bajo que pisa. */
+  async buscar(desde: Punto, hasta: Punto, ceder: () => Promise<void>, minimo = SUELO_MINIMO): Promise<Punto[] | undefined> {
     const nodos = new Map<string, Nodo>();
     const pendientes = new Monton();
     const lejos = (p: Punto) => Math.hypot(p.x - hasta.x, p.z - hasta.z);
@@ -118,6 +119,7 @@ export class Rutas {
     nodos.set('0,0,' + Math.round(desde.y / 2), inicio);
     pendientes.meter(inicio);
     let final: Nodo | undefined;
+    let desdeCuando = performance.now();
     for (let vueltas = 1; !pendientes.vacio && vueltas < TOPE; vueltas++) {
       const n = pendientes.sacar();
       if (n.visto) continue;
@@ -131,19 +133,22 @@ export class Rutas {
           if (!di && !dj) continue;
           const [i, j] = [n.i + di, n.j + dj];
           const [x, z] = [desde.x + i * CELDA, desde.z + j * CELDA];
-          const p = this.paso(n, x, z, RADIO);
+          const p = this.paso(n, x, z, RADIO, minimo);
           if (!p) continue;
           const clave = `${i},${j},${Math.round(p.y / 2)}`;
           const antes = nodos.get(clave);
           if (antes?.visto) continue;
-          const coste = n.coste + Math.hypot(di, dj) * CELDA * (this.paso(p, x, z, ANCHO) ? 1 : PEGADO);
+          const coste = n.coste + Math.hypot(di, dj) * CELDA * (this.paso(p, x, z, ANCHO, minimo) ? 1 : PEGADO);
           if (antes && antes.coste <= coste) continue;
           const nuevo: Nodo = { ...p, i, j, coste, falta: coste + lejos(p), de: n };
           nodos.set(clave, nuevo);
           pendientes.meter(nuevo);
         }
       }
-      if (vueltas % TANDA === 0) await ceder();
+      if (vueltas % TANDA === 0 && performance.now() - desdeCuando > RATO) {
+        await ceder();
+        desdeCuando = performance.now();
+      }
     }
     if (!final) return;
     const puntos: Punto[] = [{ ...hasta }];
@@ -154,7 +159,7 @@ export class Rutas {
     for (let k = 0; k < puntos.length - 1; ) {
       let sigue = k + 1;
       for (let m = Math.min(puntos.length - 1, k + 40); m > k + 1; m -= 2) {
-        if (this.derecho(puntos[k]!, puntos[m]!)) {
+        if (this.derecho(puntos[k]!, puntos[m]!, minimo)) {
           sigue = m;
           break;
         }
