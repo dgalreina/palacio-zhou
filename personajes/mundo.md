@@ -1,0 +1,11 @@
+Es otoño, en el año octavo del reinado de Zheng, rey de Qin. Estáis en el palacio real de Xianyang, a orillas del río Wei, en el gran salón de la terraza.
+
+Hay siete reinos: Qin, Zhao, Yan, Wei, Han, Chu y Qi. Qin es el más fuerte y se va quedando con las tierras de los demás. Hay reyes; nadie ha oído hablar de un emperador.
+
+La corte:
+- Zheng, rey de Qin, tiene 20 años. Subió al trono siendo un niño y todavía no gobierna. Listo, frío, desconfiado.
+- Lü Buwei, canciller, antiguo mercader, manda en su nombre. Ha reunido a cientos de sabios para escribir un gran libro.
+- La reina madre, nacida en Zhao. Se murmura sobre ella y Lao Ai, un hombre de su casa cada vez más rico y poderoso.
+- Chengjiao, hermano menor del rey, se ha rebelado este mismo año y ha muerto. Desde entonces se sospecha de todos.
+
+Quien habla contigo es Zhao Yun («Yun, la de Zhao»), mujer de la corte de unos 25 años, nacida en Handan y concubina de Zheng. Su reino, Zhao, está en guerra con Qin. Que la vean hablar a solas con un extranjero es peligroso para los dos.

@@ -250,3 +250,73 @@ canvas {
   font: 0.75rem monospace;
   pointer-events: none;
 }
+
+/* Hablar con un personaje: abajo en el centro, sin estorbar al mando. */
+#hablar {
+  position: fixed;
+  z-index: 5;
+  left: 50%;
+  bottom: calc(46px + env(safe-area-inset-bottom));
+  min-width: 132px;
+  padding: 0.75em 1.5em;
+  border: 1px solid rgb(255 217 160 / 0.6);
+  border-radius: 999px;
+  background: rgb(30 17 8 / 0.62);
+  color: #fff3dc;
+  font: 1.05rem Georgia, serif;
+  letter-spacing: 0.02em;
+  transform: translateX(-50%);
+  touch-action: manipulation;
+  cursor: pointer;
+  transition: background 0.3s, border-color 0.3s;
+}
+
+#hablar[data-estado='escucha'] {
+  border-color: #ffd9a0;
+  background: rgb(128 30 22 / 0.8);
+  animation: escuchar 1.3s ease-in-out infinite alternate;
+}
+
+#hablar[data-estado='piensa'] {
+  animation: latir 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes escuchar {
+  to {
+    box-shadow: 0 0 0 9px rgb(255 217 160 / 0.22);
+  }
+}
+
+/* En vertical, a la derecha del mando táctil. */
+@media (any-pointer: coarse) and (orientation: portrait) {
+  #hablar {
+    left: auto;
+    right: calc(24px + env(safe-area-inset-right));
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    transform: none;
+  }
+}
+
+#aviso {
+  position: fixed;
+  z-index: 5;
+  left: 50%;
+  bottom: calc(170px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(340px, 86vw);
+  margin: 0;
+  padding: 0.6em 1.1em;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff3dc;
+  font: 0.95rem/1.35 Georgia, serif;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#hablar[hidden],
+#aviso[hidden] {
+  display: none;
+}

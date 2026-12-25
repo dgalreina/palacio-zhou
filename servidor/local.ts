@@ -1,0 +1,39 @@
+import { readFile } from 'node:fs/promises';
+import type { Plugin } from 'vite';
+import { contestar, leerTurnos, PeticionMala, type Claves } from './charla.ts';
+
+const LETRAS_MAXIMAS = 100_000;
+const leer = (archivo: string) => readFile(new URL(`../personajes/${archivo}`, import.meta.url), 'utf8');
+
+/** En desarrollo, el propio vite atiende las conversaciones. Las claves se quedan aquí: no llegan al navegador. */
+export function charlaLocal(claves: Claves): Plugin {
+  return {
+    name: 'charla-local',
+    configureServer(vite) {
+      vite.middlewares.use('/api/charla', async (peticion, respuesta) => {
+        const corte = new AbortController();
+        respuesta.on('close', () => corte.abort());
+        try {
+          if (!peticion.headers['content-type']?.startsWith('application/json')) throw new PeticionMala('Se espera JSON');
+          let cuerpo = '';
+          for await (const trozo of peticion) {
+            cuerpo += trozo;
+            if (cuerpo.length > LETRAS_MAXIMAS) throw new PeticionMala('Demasiado largo');
+          }
+          const turnos = leerTurnos(JSON.parse(cuerpo));
+          // Se leen cada vez: así se retoca la ficha y se nota en la siguiente frase.
+          const [ficha, mundo] = await Promise.all([leer('dan.json'), leer('mundo.md')]);
+          respuesta.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+          for await (const frase of contestar(turnos, ficha, mundo, claves, corte.signal)) respuesta.write(`${JSON.stringify(frase)}\n`);
+          respuesta.end(`${JSON.stringify({ fin: true })}\n`);
+        } catch (error) {
+          if (corte.signal.aborted) return;
+          vite.config.logger.error(`Charla: ${error instanceof Error ? error.message : error}`);
+          if (!respuesta.headersSent) respuesta.statusCode = error instanceof PeticionMala || error instanceof SyntaxError ? 400 : 502;
+          // Si ya había empezado, se corta sin el «fin»: el juego sabe así que no ha llegado entera.
+          respuesta.end();
+        }
+      });
+    },
+  };
+}

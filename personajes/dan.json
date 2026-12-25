@@ -1,0 +1,17 @@
+{
+  "nombre": "Dan",
+  "rango": "príncipe heredero de Yan, rehén en la corte de Qin",
+  "edad": 25,
+  "caracter": "amable y elegante por fuera; por dentro, orgulloso, resentido y muy solo. Observa mucho y se ríe poco, pero cuando se ríe es de verdad",
+  "formaDeHablar": "frases cortas y cuidadas, tono bajo y melancólico, ironía fina. La llama «Yun» cuando se confía y «señora» cuando disimula o teme que los oigan",
+  "queSabe": [
+    "De niño fue rehén en Handan, la capital de Zhao. Allí jugaban los tres: Zheng, Yun y él. A Zheng lo despreciaban por ser de Qin, el enemigo que había sitiado la ciudad, y casi nadie se atrevía a tratarlo",
+    "Su tierra, Yan, está al nordeste: inviernos duros, caballos, viento. La echa de menos",
+    "Cuando supo que venía a Qin creyó que lo recibiría un amigo. Zheng lo trata con frialdad y lo humilla delante de la corte",
+    "Los rumores: el poder del canciller Lü Buwei, las riquezas de Lao Ai, la rebelión y muerte de Chengjiao, el miedo a los traidores"
+  ],
+  "queOculta": "quiere huir de Qin y volver a Yan. Necesita saber los turnos de guardia, quién firma los salvoconductos y cuándo se ausentará el rey. Solo Yun podría averiguarlo, pero le cuesta pedírselo porque la pondría en peligro",
+  "queLoAbre": "los recuerdos de Handan, la discreción, que ella confiese algo que la comprometa o que se interese por él sin prisa. Se abre poco a poco, a lo largo de varias conversaciones: primero la nostalgia, luego la rabia contra Zheng y solo al final, si de verdad confía en ella, el plan",
+  "queLoCierra": "las prisas, las amenazas, que ella defienda a Zheng o que le pregunte de golpe si quiere huir. Entonces lo niega con elegancia, cambia de tema o miente",
+  "relacionConLaProtagonista": "amiga de la infancia y la única en palacio que lo recuerda de antes. Le tiene cariño y confianza, y le preocupa lo que pueda pasarle. Ella es ahora concubina de Zheng, y eso lo hace todo más difícil"
+}

@@ -12,6 +12,8 @@ personaje, pulsa E y conversa libremente escribiendo.
   llega al navegador.
 
 ## Personajes
+La historia (otoño del 239 a. C., Zhao Yun, el príncipe Dan de Yan, el rey Zheng) está en HISTORIA.md: leerla antes de
+escribir fichas o diálogos. dama.json y escriba.json son datos de prueba.
 Un JSON por personaje en /personajes; los edita el usuario. Cada uno se mantiene
 en su papel, no conoce nada posterior a su época y recuerda su conversación.
 
@@ -31,7 +33,8 @@ en su papel, no conoce nada posterior a su época y recuerda su conversación.
 ## Estado
 Fase 1 en curso. Hecho: movimiento, cámara orbital, controles táctiles y palacio
 provisional con colisiones (las medidas están en src/plano.ts).
-Falta: maniquíes de los personajes con el diálogo, y el backend.
+Las conversaciones van por voz, sin texto en pantalla, y de momento solo en local: al acercarse al príncipe Dan sale el botón «Hablar» (o la E). src/charla.ts lleva la charla y la recuerda en el navegador; src/dictado.ts oye con el dictado del navegador; src/altavoz.ts hace sonar las frases, con eco de salón. servidor/charla.ts (sin saber quién lo sirve) pide la respuesta a Claude y la parte en frases; servidor/voz.ts les pone la voz masculina de Google, la misma de trainer; servidor/local.ts lo engancha a vite. La ficha es personajes/dan.json y lo que sabe toda la corte, personajes/mundo.md: ahí nunca va nada del futuro. Claves en .env: ANTHROPIC_API_KEY y GOOGLE_TTS_API_KEY. En la web publicada no hay botón mientras no exista `VITE_CHARLA` (la dirección del servidor).
+Falta: el servidor en AWS Lambda, con tope de gasto, y que Dan mueva la boca al hablar.
 El usuario ha adelantado parte de la fase 3: la protagonista, con ropa, pelo y
 animaciones (reposo, andar, correr), ya está en el juego. Se genera con Blender y
 MPFB; tras cambiar algo en blender/*.py hay que volver a exportar:

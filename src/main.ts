@@ -3,6 +3,7 @@ import { crearAcabado } from './acabado';
 import { podarArboles } from './arboles';
 import { CamaraOrbital } from './camara';
 import { paso } from './campo';
+import { Charla } from './charla';
 import { abrir, avanzar, compatible, fallar, romper } from './carga';
 import { iniciarEntrada } from './entrada';
 import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
@@ -48,6 +49,7 @@ const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
 const luces = new Luces(escena);
 const gente = personajes.map((puesto) => new Personaje(puesto, luces));
 for (const { grupo } of gente) escena.add(grupo);
+const charla = new Charla(gente[0].grupo.position);
 const bloques = [...piezas, ...gente.map((p) => p.bloque)];
 const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
@@ -154,7 +156,10 @@ renderer.setAnimationLoop(() => {
   reloj.update();
   // Tope para que una pausa larga (pestaña oculta) no provoque un salto.
   const dt = Math.min(reloj.getDelta(), 0.1);
-  if (!cargando) nitidez.medir(reloj.getDelta());
+  if (!cargando) {
+    nitidez.medir(reloj.getDelta());
+    charla.actualizar(jugadora.grupo.position);
+  }
   jugadora.actualizar(camara.giro, dt);
   camara.actualizar(jugadora.grupo.position, dt);
   camara.camara.updateMatrixWorld();
