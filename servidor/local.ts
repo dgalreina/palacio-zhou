@@ -11,6 +11,7 @@ export function charlaLocal(claves: Claves): Plugin {
     name: 'charla-local',
     configureServer(vite) {
       vite.middlewares.use('/api/charla', async (peticion, respuesta) => {
+        if (peticion.method === 'GET') return void respuesta.end();
         const corte = new AbortController();
         respuesta.on('close', () => corte.abort());
         try {

@@ -3,7 +3,7 @@ import type { Frase, Turno } from '../servidor/charla';
 import { Altavoz } from './altavoz';
 import { Dictado } from './dictado';
 
-/** El servidor de las conversaciones. En la web publicada aún no hay: sin él, no sale el botón. */
+/** El servidor de las conversaciones. El de la web publicada está en .env.production. */
 const SERVIDOR: string = import.meta.env.VITE_CHARLA ?? (import.meta.env.DEV ? '/api/charla' : '');
 /** A qué distancia se puede empezar a hablar y a cuál se corta la charla. */
 const CERCA = 2.6;
@@ -61,6 +61,8 @@ export class Charla {
     this.cerca = cerca;
     this.boton.hidden = !cerca;
     if (!cerca) this.cortar();
+    // Lo despierta ya, para que la primera respuesta no tarde más que las otras.
+    else fetch(SERVIDOR).catch(() => {});
   }
 
   private poner(estado: Estado) {

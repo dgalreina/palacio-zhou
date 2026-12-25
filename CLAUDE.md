@@ -33,8 +33,10 @@ en su papel, no conoce nada posterior a su época y recuerda su conversación.
 ## Estado
 Fase 1 en curso. Hecho: movimiento, cámara orbital, controles táctiles y palacio
 provisional con colisiones (las medidas están en src/plano.ts).
-Las conversaciones van por voz, sin texto en pantalla, y de momento solo en local: al acercarse al príncipe Dan sale el botón «Hablar» (o la E). src/charla.ts lleva la charla y la recuerda en el navegador; src/dictado.ts oye con el dictado del navegador; src/altavoz.ts hace sonar las frases, con eco de salón. servidor/charla.ts (sin saber quién lo sirve) pide la respuesta a Claude y la parte en frases; servidor/voz.ts les pone la voz masculina de Google, la misma de trainer; servidor/local.ts lo engancha a vite. La ficha es personajes/dan.json y lo que sabe toda la corte, personajes/mundo.md: ahí nunca va nada del futuro. Claves en .env: ANTHROPIC_API_KEY y GOOGLE_TTS_API_KEY. En la web publicada no hay botón mientras no exista `VITE_CHARLA` (la dirección del servidor).
-Falta: el servidor en AWS Lambda, con tope de gasto, y que Dan mueva la boca al hablar.
+Las conversaciones van por voz, sin texto en pantalla: al acercarse al príncipe Dan sale el botón «Hablar» (o la E). src/charla.ts lleva la charla y la recuerda en el navegador; src/dictado.ts oye con el dictado del navegador; src/altavoz.ts hace sonar las frases, con eco de salón. servidor/charla.ts (sin saber quién lo sirve) pide la respuesta a Claude y la parte en frases; servidor/voz.ts les pone la voz masculina de Google, la misma de trainer; servidor/local.ts lo engancha a vite y servidor/lambda.ts lo sirve en internet (Lambda `PrimaverasStack`, en eu-west-1, montada en infra/; lee las claves de trainer en SSM). La ficha es personajes/dan.json y lo que sabe toda la corte, personajes/mundo.md: ahí nunca va nada del futuro. Claves en .env: ANTHROPIC_API_KEY y GOOGLE_TTS_API_KEY. La dirección del servidor está en .env.production. Tras cambiar servidor/ o personajes/ hay que volver a desplegar, con permiso del usuario:
+  cd infra && npm ci && npx cdk deploy
+No hay tope de gasto: el usuario prefirió no ponerlo por ahora (25-12-2026).
+Falta: que Dan mueva la boca al hablar.
 El usuario ha adelantado parte de la fase 3: la protagonista, con ropa, pelo y
 animaciones (reposo, andar, correr), ya está en el juego. Se genera con Blender y
 MPFB; tras cambiar algo en blender/*.py hay que volver a exportar:
