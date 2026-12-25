@@ -56,6 +56,8 @@ export class Expresion {
   private estado: Animo['estado'] = 'libre';
   private abre = 0;
   private redonda = 0;
+  /** De 0 a 1, lo libres que tiene las manos: juntas dentro de las mangas, no gesticula con ellas. */
+  libres = 1;
 
   constructor(
     modelo: THREE.Object3D,
@@ -116,20 +118,21 @@ export class Expresion {
     const girar = this.huesos.girar.bind(this.huesos);
     girar('Spine1', LADO, p.inclina);
     girar('Spine2', ALTO, p.gira * 0.35);
-    girar('LeftShoulder', FRENTE, p.hombros);
-    girar('RightShoulder', FRENTE, -p.hombros);
     girar('Neck', LADO, p.asiente * 0.4);
     girar('Neck', FRENTE, p.ladea * 0.4);
     // La cabeza acompaña un poco a la voz.
     girar('Head', LADO, p.asiente * 0.6 - p.inclina * 0.5 + fuerza * 1.6);
     girar('Head', FRENTE, p.ladea * 0.6);
     girar('Head', ALTO, p.gira * 0.65);
-    girar('RightForeArm', LADO, -p.mano);
-    girar('RightHand', ALTO, -p.palma);
-    girar('RightHand', LADO, -p.palma * 0.5);
-    girar('LeftForeArm', LADO, -p.suelta);
-    girar('LeftHand', ALTO, p.suelta);
-    if (p.abre < 0.01) return;
-    for (const [dedo, recto] of this.rectos) dedo.quaternion.slerp(recto, p.abre * 0.55);
+    const k = this.libres;
+    girar('LeftShoulder', FRENTE, p.hombros * k);
+    girar('RightShoulder', FRENTE, -p.hombros * k);
+    girar('RightForeArm', LADO, -p.mano * k);
+    girar('RightHand', ALTO, -p.palma * k);
+    girar('RightHand', LADO, -p.palma * 0.5 * k);
+    girar('LeftForeArm', LADO, -p.suelta * k);
+    girar('LeftHand', ALTO, p.suelta * k);
+    if (p.abre * k < 0.01) return;
+    for (const [dedo, recto] of this.rectos) dedo.quaternion.slerp(recto, p.abre * 0.55 * k);
   }
 }

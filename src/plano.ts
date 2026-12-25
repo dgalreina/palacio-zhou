@@ -1,3 +1,4 @@
+import type { Quien } from '../servidor/personas';
 import type { Bloque } from './colisiones';
 import { CAMINO, PATIO, terreno } from './terreno.ts';
 
@@ -171,7 +172,9 @@ export interface Candil {
 
 /** Dónde está cada personaje. `giro` en radianes: 0 mira al sur (+Z). */
 export interface Puesto {
-  modelo: string;
+  quien: Quien;
+  /** Su archivo en public/modelos, sin «.glb». Sin él, sale un maniquí. */
+  modelo?: string;
   x: number;
   y: number;
   z: number;
@@ -245,7 +248,11 @@ export const enMitadEste = (x: number) => x > 0;
 /** ¿Está a la altura del salón de arriba? */
 export const enPisoAlto = (y: number) => y > PISO_ALTO - 0.4;
 
-export const personajes: Puesto[] = [{ modelo: 'cortesano', x: CENTRO_SALON.x + 2.3, y: TERRAZA, z: CENTRO_SALON.z + 0.6, giro: -0.3 }];
+export const personajes: Puesto[] = [
+  { quien: 'dan', modelo: 'cortesano', x: CENTRO_SALON.x + 2.3, y: TERRAZA, z: CENTRO_SALON.z + 0.6, giro: -0.3 },
+  // Junto al camino, donde empieza a hundirse, de cara a quien llega.
+  { quien: 'shen', modelo: 'funcionario', x: -3.4, y: terreno(-3.4, 12.6), z: 12.6, giro: 0.35 },
+];
 
 // --- Piezas sueltas --------------------------------------------------------------
 

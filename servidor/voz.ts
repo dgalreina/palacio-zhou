@@ -3,7 +3,7 @@
  * mismo locutor, no da más de sí.
  */
 const ENDPOINT = 'https://eu-texttospeech.googleapis.com/v1/text:synthesize';
-const VOZ = { languageCode: 'es-ES', name: 'es-ES-Chirp3-HD-Umbriel' };
+const IDIOMA = 'es-ES';
 /** Algo más pausada que la normal. */
 const RITMO = 0.94;
 /** Lo normal es medio segundo o uno. A veces una petición se queda colgada: se vuelve a pedir en vez de esperarla. */
@@ -14,12 +14,12 @@ const INTENTOS = 3;
 class Rechazo extends Error {}
 
 /** Una frase → MP3 en base64. */
-async function pedir(texto: string, clave: string, corte?: AbortSignal): Promise<string> {
+async function pedir(texto: string, locutor: string, clave: string, corte?: AbortSignal): Promise<string> {
   const tope = AbortSignal.timeout(ESPERA);
   const respuesta = await fetch(ENDPOINT, {
     method: 'POST',
     headers: { 'X-Goog-Api-Key': clave, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ input: { text: texto }, voice: VOZ, audioConfig: { audioEncoding: 'MP3', speakingRate: RITMO } }),
+    body: JSON.stringify({ input: { text: texto }, voice: { languageCode: IDIOMA, name: `${IDIOMA}-Chirp3-HD-${locutor}` }, audioConfig: { audioEncoding: 'MP3', speakingRate: RITMO } }),
     signal: corte ? AbortSignal.any([tope, corte]) : tope,
   });
   if (!respuesta.ok) throw new Rechazo(`La voz de Google respondió ${respuesta.status}`, { cause: respuesta.status });
@@ -29,10 +29,10 @@ async function pedir(texto: string, clave: string, corte?: AbortSignal): Promise
 }
 
 /** Lo mismo, con reintentos si se cuelga, se corta la conexión o Google tiene un fallo suyo. */
-export async function decir(texto: string, clave: string, corte?: AbortSignal): Promise<string> {
+export async function decir(texto: string, locutor: string, clave: string, corte?: AbortSignal): Promise<string> {
   for (let intento = 1; ; intento++) {
     try {
-      return await pedir(texto, clave, corte);
+      return await pedir(texto, locutor, clave, corte);
     } catch (error) {
       const inutil = error instanceof Rechazo && (error.cause as number) < 500;
       if (intento === INTENTOS || inutil || corte?.aborted) throw error;

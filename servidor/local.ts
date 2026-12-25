@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Plugin } from 'vite';
-import { atender, PeticionMala, type Claves } from './charla.ts';
+import { atender, conQuien, PeticionMala, type Claves } from './charla.ts';
 
 const LETRAS_MAXIMAS = 100_000;
 const leer = (archivo: string) => readFile(new URL(`../personajes/${archivo}`, import.meta.url), 'utf8');
@@ -23,9 +23,10 @@ export function charlaLocal(claves: Claves): Plugin {
           }
           const datos: unknown = JSON.parse(cuerpo);
           // Se leen cada vez: así se retoca la ficha y se nota en la siguiente frase.
-          const [ficha, mundo] = await Promise.all([leer('dan.json'), leer('mundo.md')]);
+          const quien = conQuien(datos);
+          const [ficha, mundo] = await Promise.all([leer(`${quien}.json`), leer('mundo.md')]);
           respuesta.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-          for await (const frase of atender(datos, ficha, mundo, claves, corte.signal)) respuesta.write(`${JSON.stringify(frase)}\n`);
+          for await (const frase of atender(datos, { quien, ficha, mundo }, claves, corte.signal)) respuesta.write(`${JSON.stringify(frase)}\n`);
           respuesta.end(`${JSON.stringify({ fin: true })}\n`);
         } catch (error) {
           if (corte.signal.aborted) return;

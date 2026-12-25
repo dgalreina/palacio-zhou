@@ -519,9 +519,10 @@ def color_mejilla(cuerpo, imagen, boca):
 DESDOBLA = 0.8  # Cuánto avanza el lienzo por cada metro que la piel se va hacia atrás.
 
 
-def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, doblez=None, fuerza_relieve=0.55):
+def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, doblez=None, fuerza_relieve=0.55, orilla=0.007, sombra=0.32):
     """Compone la piel y la deja en tres texturas: color, relieve y brillo.
-    Con `doblez` (x, y) el lienzo no se proyecta de frente más allá de ese punto: sigue la piel hacia la sien."""
+    Con `doblez` (x, y) el lienzo no se proyecta de frente más allá de ese punto: sigue la piel hacia la sien.
+    `sombra`: cuánto oscurece la piel el pelo que nace en ella, y `orilla`, hasta dónde se difumina."""
     datos = cuerpo.data
     mat = datos.materials[0]
     nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links
@@ -542,11 +543,11 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
         frente = v.suave(*((-0.45, 0.0) if doblez else (0.10, 0.45)), -w.normal.y) if w.co.z > medidas.barbilla - 0.004 else 0
         cerca, _, lejos = arbol.find(w.co)
         bajo_pelo = (w.co - eje_pelo[0]).angle(eje_pelo[1]) < (cerca - eje_pelo[0]).angle(eje_pelo[1])
-        raiz = (1 if bajo_pelo else v.suave(0.007, 0, lejos)) if w.co.z > medidas.nariz else 0
+        raiz = (1 if bajo_pelo else v.suave(orilla, 0, lejos)) if w.co.z > medidas.nariz else 0
         calido = v.suave(medidas.barbilla + 0.01, medidas.barbilla - 0.03, w.co.z)
         # Lo que queda detrás de los labios, a oscuras.
         dentro = abs(w.co.x) < medidas.semiboca and abs(w.co.z - medidas.boca) < 0.012
-        dentro = dentro and w.co.y > medidas.fondo(w.co.x, w.co.z) + 0.0045
+        dentro = dentro and 0.0045 < w.co.y - medidas.fondo(w.co.x, w.co.z) < 0.115  # Y no la nuca.
         atributo.data[w.index].color = (frente, raiz, calido, 1 if dentro else 0)
 
     for n in list(nodos):
@@ -613,7 +614,7 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
     resto = mezcla(1.0, (*[float(c) for c in base], 1), detalle, "MULTIPLY")
     resto = mezcla(cuenta("MULTIPLY", zonas.outputs[2], 0.6), resto, mezcla(1.0, resto, (0.95, 0.86, 0.84, 1), "MULTIPLY"))
     color = mezcla(en_cara, resto, pintura.outputs[0])
-    color = mezcla(cuenta("MULTIPLY", zonas.outputs[1], 0.32), color, (*[float(c) for c in color_pelo], 1))
+    color = mezcla(cuenta("MULTIPLY", zonas.outputs[1], sombra), color, (*[float(c) for c in color_pelo], 1))
     oclusion = nodo("ShaderNodeAmbientOcclusion", [("Distance", 0.022)], only_local=True, samples=16)
     canales = nodo("ShaderNodeSeparateColor", [(0, datos_cara.outputs[0])])
     fuerza = nodo("ShaderNodeMix", [(0, en_cara), (2, 1.0), (3, canales.outputs[2])], data_type="FLOAT").outputs[0]

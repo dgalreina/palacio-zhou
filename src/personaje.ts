@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { Andar } from './andar';
+import { Brazos } from './brazos';
 import { Caminante } from './caminante';
 import { Expresion, type Animo } from './expresion';
 import { Figura } from './figura';
 import { Huesos } from './huesos';
 import { AL_SOL } from './lugares';
 import { Manos } from './manos';
+import { crearManiqui } from './maniqui';
 import { claridadEn } from './escena';
 import { Ambiente, type Luces } from './luz';
 import type { Archivo } from './carga';
@@ -32,6 +34,8 @@ export class Personaje {
   private huesos?: Huesos;
   private andar?: Andar;
   private manos?: Manos;
+  /** Solo quien lleva las manos juntas en las mangas: `brazos.separa` se las suelta. */
+  brazos?: Brazos;
   /** La baranda en que se apoya, si está en una. */
   baranda?: Manos['baranda'];
   private expresion?: Expresion;
@@ -63,7 +67,13 @@ export class Personaje {
     this.lista = this.cargar(modelo);
   }
 
-  private async cargar(modelo: string) {
+  private async cargar(modelo?: string) {
+    if (!modelo) {
+      const maniqui = crearManiqui();
+      this.figura = new Figura(maniqui, this.ambiente);
+      this.grupo.add(maniqui);
+      return;
+    }
     const { scene, animations } = await cargarModelo(`${modelo}.glb` as Archivo);
     this.figura = new Figura(scene, this.ambiente);
     for (const nombre of ['mixamorigNeck', 'mixamorigHead']) {
@@ -71,14 +81,16 @@ export class Personaje {
       if (hueso) this.mirada.push(hueso);
     }
     this.mezclador = new THREE.AnimationMixer(scene);
-    for (const clip of animations) this.mezclador.clipAction(clip).play();
+    const separadas = animations.find(({ name }) => name === 'Separadas');
+    for (const clip of animations) if (clip !== separadas) this.mezclador.clipAction(clip).play();
     // En su postura desde ya: la tela se ajusta a ella al cargar.
     this.mezclador.update(0);
     this.grupo.add(scene);
     this.huesos = new Huesos(scene, this.grupo);
     this.expresion = new Expresion(scene, this.huesos);
     this.andar = new Andar(scene, this.huesos);
-    this.manos = new Manos(scene, this.huesos, this.grupo);
+    if (separadas) this.brazos = new Brazos(scene, this.huesos, separadas);
+    else this.manos = new Manos(scene, this.huesos, this.grupo);
     this.parpadeo = new Parpadeo(scene);
     this.melena = [...PELO_DAN, ...MANGAS].map((caida) => new Colgante(scene, caida));
   }
@@ -114,6 +126,8 @@ export class Personaje {
     const { rapidez, giro, cuesta } = this.caminante;
     this.andar?.actualizar(dt, rapidez, giro, cuesta);
     this.manos?.inclinar(dt);
+    this.brazos?.actualizar(dt);
+    if (this.brazos && this.expresion) this.expresion.libres = this.brazos.abiertos;
     const apoyado = (this.manos?.apoyo ?? 0) > 0.5;
     this.expresion?.actualizar(dt, apoyado && animo?.estado === 'piensa' ? undefined : animo);
     this.parpadeo?.actualizar(dt);
@@ -144,7 +158,8 @@ export class Personaje {
     }
     this.manos?.colocar();
     for (const cae of this.melena) {
-      cae.posada = this.manos?.apoyo ?? 0;
+      // Las mangas de quien junta las manos ya traen su forma en las dos posturas.
+      cae.posada = this.brazos ? 1 : (this.manos?.apoyo ?? 0);
       cae.actualizar(dt);
     }
   }

@@ -4,7 +4,7 @@ import { Ajustes } from './ajustes';
 import { podarArboles } from './arboles';
 import { CamaraOrbital } from './camara';
 import { paso } from './campo';
-import { Charla } from './charla';
+import { Charlas } from './charla';
 import { abrir, avanzar, compatible, fallar, romper } from './carga';
 import { iniciarEntrada, leerMando } from './entrada';
 import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
@@ -14,6 +14,7 @@ import { Luces } from './luz';
 import { cargarCon, soltarDescompresor } from './modelos';
 import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
+import { Quieto } from './quieto';
 import { Rayos } from './rayos';
 import { INICIO, personajes, piezas } from './plano';
 import { Rutas } from './rutas';
@@ -53,15 +54,18 @@ const luces = new Luces(escena);
 const rutas = new Rutas(piezas);
 const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
 for (const { grupo } of gente) escena.add(grupo);
-const charla = new Charla(gente[0].grupo.position);
-const vida = new Vida(gente[0], charla, piezas);
+const charlas = new Charlas();
+const tratos = gente.map((p, i) => charlas.con(personajes[i].quien, p.grupo.position));
+const vida = new Vida(gente[0], tratos[0], piezas);
+/** Lo que hace cada uno, en el orden de `gente`: Dan va a su aire y los demás no se mueven del sitio. */
+const vidas = gente.map((p, i) => (i === 0 ? vida : new Quieto(p, tratos[i])));
 const bloques = [...piezas, ...gente.map((p) => p.caminante.bloque)];
 const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
 const camara = new CamaraOrbital(bloques);
-const ajustes = new Ajustes(renderer, nitidez, charla, vida);
+const ajustes = new Ajustes(renderer, nitidez, charlas, vida);
 const rayos = new Rayos(escena);
 const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 
@@ -73,7 +77,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, charla, vida } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, charlas, charla: tratos[0], vida } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -165,20 +169,21 @@ renderer.setAnimationLoop(() => {
   leerMando(dt);
   if (!cargando) {
     nitidez.medir(reloj.getDelta());
-    charla.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);
-    vida.actualizar(dt, jugadora);
+    charlas.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);
+    for (const v of vidas) v.actualizar(dt, jugadora);
   }
   // Mientras él anda no hay cara a cara: la cámara la sigue a ella.
-  const interlocutor = gente[0].caminante.andando ? undefined : charla.interlocutor;
+  const enCara = charlas.enCara;
+  const interlocutor = enCara && !gente[tratos.indexOf(enCara)].caminante.andando ? enCara.sitio : undefined;
   jugadora.actualizar(camara.giro, dt, interlocutor);
   camara.actualizar(jugadora.grupo.position, dt, interlocutor);
   camara.camara.updateMatrixWorld();
   proyeccion.multiplyMatrices(camara.camara.projectionMatrix, camara.camara.matrixWorldInverse);
   vista.setFromProjectionMatrix(proyeccion, camara.camara.coordinateSystem);
-  for (const p of gente) {
+  gente.forEach((p, i) => {
     p.mirarDesde(camara.camara, vista);
-    p.actualizar(jugadora.grupo.position, dt, p === gente[0] ? vida.animo() : undefined);
-  }
+    p.actualizar(jugadora.grupo.position, dt, vidas[i].animo());
+  });
   jugadora.iluminar(claridadEn(jugadora.grupo.position), dt);
   // Se mide donde está la cámara, que es lo que se ve.
   const sombra = THREE.MathUtils.clamp((1 - claridadEn(camara.camara.position)) / 0.55, 0, 1);

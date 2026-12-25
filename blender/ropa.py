@@ -726,6 +726,7 @@ def adornos_manga(rig, busca, mats):
 
 
 # Por dónde va el centro del filo blanco de la túnica, del cogote a la faja (lado izquierdo, el de encima).
+FILO_DEBAJO = None  # Por dónde baja el filo del otro lado, si no es el mismo camino.
 FILO = ((0, 0.050, 1.448), (0.047, 0.036, 1.452), (0.067, -0.011, 1.443), (0.056, -0.058, 1.402), (0.031, -0.090, 1.352),
         (0, -0.115, 1.300), (-0.046, -0.130, 1.243), (-0.090, -0.125, 1.188), (-0.114, -0.115, 1.150))
 ANCHO_FILO = 0.030
@@ -733,6 +734,7 @@ DENTRO = ((0, 0.046, 1.464), (0.045, 0.032, 1.464), (0.063, -0.013, 1.452), (0.0
           (0.020, -0.080, 1.386), (-0.014, -0.095, 1.346), (-0.044, -0.105, 1.312))
 ANCHO_DENTRO = 0.070
 ALZA_DENTRO, ENTRETELA_DENTRO = 0.0020, 6
+REPASA = 0  # Veces que se alisa el cuello después de apoyarlo, para que no marque los escalones de lo de debajo.
 ENTRETELA, ALZA, CANTO = 6, 0.0022, 0.0015  # Lo liso que va el filo, lo que se levanta y lo que cae en los bordes.
 
 
@@ -759,11 +761,12 @@ def cuello(rig, maniqui, paño, radio, mats, cosido):
     piezas, columnas = [], 9
     raya = [(x - 0.022, y, z + 0.013) for x, y, z in FILO[5:]]
     otra = ((0.004, -0.115, 1.292), (0.026, -0.13, 1.243), (0.049, -0.125, 1.188), (0.062, -0.12, 1.150))
+    de_debajo = FILO_DEBAJO or (*FILO[:5], (0.003, -0.115, 1.304))
     tiras = (  # Nombre, lado, camino, ancho, lo que se alza, tela y sobre qué va.
         ("cuello-blanco-R", -1, DENTRO[:-1], ANCHO_DENTRO, ALZA_DENTRO, "cuello", False), ("cuello-blanco-L", 1, DENTRO, ANCHO_DENTRO, ALZA_DENTRO, "cuello", False),
         # Dibujadas en la seda roja: apenas se levantan de ella.
         ("pintada-R", 1, raya, 0.021, 0.0018, None, True), ("pintada-L", 1, otra, 0.022, 0.0018, None, True),
-        ("cuello-filo-R", -1, (*FILO[:5], (0.003, -0.115, 1.304)), ANCHO_FILO, ALZA, "ribete", True), ("cuello-filo-L", 1, FILO, ANCHO_FILO, ALZA, "ribete", True))
+        ("cuello-filo-R", -1, de_debajo, ANCHO_FILO, ALZA, "ribete", True), ("cuello-filo-L", 1, FILO, ANCHO_FILO, ALZA, "ribete", True))
     for nombre, s, camino, ancho, alza, franja, encima in tiras:
         debajo = de_objetos(maniqui, *([paño] if encima else []), *piezas)
         filas = 28 if nombre.startswith("pintada") else 72
@@ -789,6 +792,9 @@ def cuello(rig, maniqui, paño, radio, mats, cosido):
             P[1:-1] = (P[:-2] + 2 * P[1:-1] + P[2:]) / 4
             P[:, 1:-1] = (P[:, :-2] + 2 * P[:, 1:-1] + P[:, 2:]) / 4
         P += N * np.maximum(((base - P) * N).sum(2, keepdims=True), 0)  # Pero tampoco se hunde en ella.
+        for _ in range(REPASA):
+            P[1:-1] = (P[:-2] + 2 * P[1:-1] + P[2:]) / 4
+            P[:, 1:-1] = (P[:, :-2] + 2 * P[:, 1:-1] + P[:, 2:]) / 4
         P += N * (alza - ((CANTO if encima else 0.0015) if franja else 0.0016) * np.abs(np.linspace(-1, 1, columnas)) ** 4)[None, :, None]
         for q in P.reshape(-1, 3):  # Al llegar a la faja, por dentro.
             r, suelta = math.hypot(q[0], q[1] - CENTRO_Y), max(q[2] - FAJA_ALTA + 0.008, 0)

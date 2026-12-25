@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalWorldGeometry, positionGeometry, positionLocal, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
-import { con } from './acabado';
+import { attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { con, HOJAS_NORMAL } from './acabado';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
 
 const DISTANCIA_PUNTAS = 5;
-/** El pelo de ella es casi negro: ver `hebras` y `lustre` en vivo.ts. */
+/** El pelo de ella y el de Shen es casi negro: ver `hebras` y `lustre` en vivo.ts. */
 const HEBRAS_NEGRO = 24;
 const LUSTRE_NEGRO = 0.55;
 /** Y el de él, castaño oscuro. */
@@ -92,8 +92,13 @@ function crearPoros() {
   return repetida(datos, lado);
 }
 
+/** El pelo de Shen de lejos, con sus canas ya mezcladas. */
+const CANAS_LEJOS = 0.066;
+/** La cara de Shen, de años al sol: arrugas más hondas y casi sin brillo. */
+const CURTIDA = /^funcionario/;
+
 /** Poros finos sobre la piel, que solo se ven de cerca: en los labios no hay. */
-function darPoros(piel: MaterialPiel) {
+function darPoros(piel: MaterialPiel, seca: number) {
   poros ??= crearPoros();
   const color = texture(piel.map!);
   const poro = texture(poros, uv().mul(POROS_REPITE));
@@ -102,7 +107,7 @@ function darPoros(piel: MaterialPiel) {
   const suma = vec3(relieve.xy.add(poro.xy.sub(0.5).mul(2 * POROS_FUERZA).mul(enPiel)), relieve.z).normalize();
   piel.normalNode = normalMap(suma.mul(0.5).add(0.5), vec2(piel.normalScale.x, piel.normalScale.y));
   piel.colorNode = color.mul(poro.b.mul(enPiel).mul(0.07).oneMinus());
-  piel.roughnessNode = texture(piel.roughnessMap!).g.mul(piel.roughness).add(poro.b.mul(enPiel).mul(0.12));
+  piel.roughnessNode = texture(piel.roughnessMap!).g.mul(piel.roughness).add(poro.b.mul(enPiel).mul(0.12)).add(enPiel.mul(seca));
 }
 
 /** Suma la trama del tejido, que solo se ve de cerca, al relieve de los pliegues. */
@@ -162,7 +167,7 @@ function ennegrecer(pelo: MaterialPelo) {
  * Las tiras de pelo vistas por detrás cogerían la luz del lado contrario y saldrían
  * manchas de otro tono: su luz es la de la melena, vuelta hacia la cámara.
  */
-function peinar(material: THREE.MeshStandardMaterial, negro: boolean) {
+function peinar(material: THREE.MeshStandardMaterial, negro: boolean, canoso: boolean) {
   const pelo = con('pelo') ? new MaterialPelo() : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(pelo, material);
   pelo.name = material.name;
@@ -172,11 +177,18 @@ function peinar(material: THREE.MeshStandardMaterial, negro: boolean) {
   }
   const normal = normalMap(texture(material.normalMap!), vec2(material.normalScale.x, material.normalScale.y)).mul(faceDirection);
   pelo.normalNode = vec3(normal.xy, normal.z.abs());
+  if (canoso && material.map) {
+    // Una cana es más fina que un píxel: de lejos saldría a puntitos blancos y se funde en el tono medio del pelo.
+    const lejos = smoothstep(1, 2.4, positionView.z.negate()).mul(0.93);
+    const mapa = texture(material.map);
+    pelo.vertexColors = false;
+    pelo.colorNode = vec4(mapa.rgb.mul(mix(attribute<'vec4'>('color').rgb, vec3(CANAS_LEJOS), lejos)), mapa.a);
+  }
   return pelo;
 }
 
 /** El mismo material, pero en su versión programable, que admite la luz del sitio. */
-function programable(material: THREE.MeshStandardMaterial, maquillada: boolean) {
+function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, negro: boolean) {
   if (material instanceof THREE.MeshStandardNodeMaterial) return material;
   const nuevo =
     /body$/.test(material.name) && con('piel')
@@ -186,11 +198,19 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean) 
         : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(nuevo, material);
   nuevo.name = material.name;
-  if (maquillada && nuevo instanceof MaterialPelo) ennegrecer(nuevo);
+  if (negro && nuevo instanceof MaterialPelo) ennegrecer(nuevo);
+  let seca = 0;
   if (nuevo instanceof MaterialPiel) {
     nuevo.empolvada = maquillada;
-    if (nuevo.map && nuevo.normalMap && nuevo.roughnessMap) darPoros(nuevo);
+    if (CURTIDA.test(nuevo.name)) {
+      nuevo.grasa = 0.3;
+      nuevo.normalScale.multiplyScalar(1.5);
+      seca = 0.14;
+    }
+    if (nuevo.map && nuevo.normalMap && nuevo.roughnessMap) darPoros(nuevo, seca);
   }
+  // Junto a una tela oscura, el lino saldría manchado: su sombra de contacto ya va calculada en él.
+  if (material.name === 'panuelo') nuevo.mrtNode = mrt({ normal: normalView.mul(HOJAS_NORMAL + 0.1) });
   if (material.name === 'gasa') velar(nuevo);
   if (material.name === 'hilo') hilvanar(nuevo);
   if (material.name === 'ojo') {
@@ -208,6 +228,8 @@ export class Figura {
 
   constructor(modelo: THREE.Object3D, ambiente: Ambiente, maquillada = false) {
     const pelo: THREE.Mesh[] = [];
+    let negro = maquillada;
+    modelo.traverse((o) => (negro ||= o instanceof THREE.Mesh && CURTIDA.test((o.material as THREE.Material).name)));
     const hechos = new Map<THREE.Material, THREE.MeshStandardNodeMaterial>();
     modelo.traverse((o) => {
       o.castShadow = o.receiveShadow = true;
@@ -218,8 +240,8 @@ export class Figura {
         let material = hechos.get(original);
         if (!material) {
           if (original.name in TRAMA_TELAS && original.normalMap) material = tejer(original);
-          else if (original.name === 'melena' && original.normalMap) material = peinar(original, maquillada);
-          else material = programable(original, maquillada);
+          else if (original.name === 'melena' && original.normalMap) material = peinar(original, negro, negro && !maquillada);
+          else material = programable(original, maquillada, negro);
           if (material.name in DETRAS) retirar(material, DETRAS[material.name]!);
           if (maquillada && material.name === 'zapato') material.maskNode = positionLocal.y.lessThan(ALTO_ZAPATO);
           material.envNode = ambiente.nodo;

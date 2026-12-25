@@ -1,5 +1,5 @@
 import type * as THREE from 'three/webgpu';
-import type { Charla } from './charla';
+import type { Charlas } from './charla';
 import type { Nitidez } from './nitidez';
 import type { Vida } from './vida';
 
@@ -33,7 +33,7 @@ export class Ajustes {
   constructor(
     private readonly renderer: THREE.WebGPURenderer,
     private readonly nitidez: Nitidez,
-    private readonly charla: Charla,
+    private readonly charlas: Charlas,
     private readonly vida: Vida,
   ) {
     this.boton.className = 'engranaje';
@@ -109,7 +109,7 @@ export class Ajustes {
     if (this.tiempo < CADA) return;
     const { triangles, drawCalls } = this.renderer.info.render;
     const { width, height } = this.renderer.domElement;
-    const { voz, espera, gemini } = this.charla.medidas;
+    const { voz, espera, gemini } = this.charlas.medidas;
     this.letrero.textContent = [
       `${Math.round(this.imagenes / this.tiempo)} fps · peor ${Math.round(this.peor * 1000)} ms`,
       `Imagen: ${width}×${height} (${Math.round(this.nitidez.parte * 100)} %)`,

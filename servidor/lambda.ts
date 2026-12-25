@@ -1,8 +1,10 @@
 import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import type { Writable } from 'node:stream';
-import ficha from '../personajes/dan.json';
+import dan from '../personajes/dan.json';
 import mundo from '../personajes/mundo.md';
-import { atender, PeticionMala, type Claves } from './charla.ts';
+import shen from '../personajes/shen.json';
+import { atender, conQuien, PeticionMala, type Claves } from './charla.ts';
+import type { Quien } from './personas.ts';
 
 // Las conversaciones en internet: una Lambda con dirección propia que va soltando las frases según salen.
 
@@ -19,6 +21,7 @@ declare const awslambda: {
 };
 
 const { ORIGEN, CLAVE_ANTHROPIC, CLAVE_GOOGLE, CLAVE_GEMINI } = process.env as Record<string, string>;
+const FICHAS: Record<Quien, object> = { dan, shen };
 let claves: Promise<Claves> | undefined;
 
 async function pedirClaves(): Promise<Claves> {
@@ -52,7 +55,8 @@ export const handler = awslambda.streamifyResponse(async (peticion, salida) => {
     if (peticion.requestContext.http.method === 'GET') await leerClaves();
     else {
       const datos: unknown = JSON.parse(Buffer.from(peticion.body ?? '', peticion.isBase64Encoded ? 'base64' : 'utf8').toString());
-      for await (const frase of atender(datos, JSON.stringify(ficha, null, 2), mundo, await leerClaves())) {
+      const quien = conQuien(datos);
+      for await (const frase of atender(datos, { quien, ficha: JSON.stringify(FICHAS[quien], null, 2), mundo }, await leerClaves())) {
         respuesta ??= responder(200);
         respuesta.write(`${JSON.stringify(frase)}\n`);
       }

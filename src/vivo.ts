@@ -38,7 +38,10 @@ const PIEL_GRASA_RUGOSIDAD = 0.34;
 const EMPOLVADA_ALCANCE = vec3(0.21, 0.125, 0.085);
 
 class LuzPiel extends THREE.PhysicalLightingModel {
-  constructor(private readonly empolvada: boolean) {
+  constructor(
+    private readonly empolvada: boolean,
+    private readonly grasa: number,
+  ) {
     super();
   }
 
@@ -58,7 +61,7 @@ class LuzPiel extends THREE.PhysicalLightingModel {
     difusa.addAssign(dispersa.mul(luz).mul(lambert(diffuseColor.rgb)));
     const grasa: Vec3 = BRDF_GGX({ lightDirection: direccion, f0: vec3(0.028), f90: float(1), roughness: float(PIEL_GRASA_RUGOSIDAD) }) as unknown as Vec3;
     const cuanta = this.empolvada ? smoothstep(0.62, 0.36, roughness as unknown as THREE.Node<'float'>).mul(1.7).add(0.2) : float(1);
-    reflejo.addAssign(normalView.dot(direccion).clamp().mul(luz).mul(grasa).mul(cuanta).mul(PIEL_GRASA));
+    reflejo.addAssign(normalView.dot(direccion).clamp().mul(luz).mul(grasa).mul(cuanta).mul(PIEL_GRASA * this.grasa));
   }
 }
 
@@ -105,9 +108,11 @@ export class MaterialPiel extends THREE.MeshStandardNodeMaterial {
 
   /** Con polvos se cuela menos luz por la piel y brilla menos. */
   empolvada = false;
+  /** Cuánto brilla: menos la piel curtida, de poro seco. */
+  grasa = 1;
 
   override setupLightingModel() {
-    return new LuzPiel(this.empolvada);
+    return new LuzPiel(this.empolvada, this.grasa);
   }
 }
 

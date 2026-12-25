@@ -625,7 +625,7 @@ def rematar(cuerpo, malla, final, sitio, mas=0.0, vueltas=(4, 5, 6), largo=0.0):
     return final
 
 
-def segunda_caida(paño, otro, rig, sitio):
+def segunda_caida(paño, otro, rig, sitio, postura=None):
     """Guarda en cada punto lo que cambia la manga entre su caída de siempre y la de apoyado, ya sin postura: el
     juego lo suma antes de mover los huesos (src/manos.ts)."""
     def sin_postura(o):
@@ -634,7 +634,7 @@ def segunda_caida(paño, otro, rig, sitio):
                 for w, m in zip(o.data.vertices, telas.matrices(o, rig))]
 
     antes = sin_postura(paño)
-    volver = posar(rig, apoyado(rig))
+    volver = posar(rig, postura or apoyado(rig))
     luego = sin_postura(otro)
     volver()
     assert len(antes) == len(luego), "las dos caídas se han cortado distinto"

@@ -26,7 +26,7 @@ MANOS_SUELTAS = {
 }
 
 
-def recoger_manos(rig, manos=MANOS_SUELTAS, cierre=1.0, junta=0.0, relajada=False):
+def recoger_manos(rig, manos=MANOS_SUELTAS, cierre=1.0, junta=0.0, relajada=False, codos=(0.75, 0.35, 0.95)):
     """Coloca los brazos y devuelve sus giros. Por mano: posición, hacia dónde cae el meñique
     y, si se quiere fijar, hacia dónde apuntan los dedos, o cuánto se dejan caer (0 siguen al antebrazo).
 
@@ -37,7 +37,7 @@ def recoger_manos(rig, manos=MANOS_SUELTAS, cierre=1.0, junta=0.0, relajada=Fals
         meta = bpy.data.objects.new("meta", None)
         meta.location = manos[lado][0]
         codo = bpy.data.objects.new("codo", None)
-        codo.location = (0.75 * s, 0.35, 0.95)
+        codo.location = (codos[0] * s, *codos[1:])  # Hacia dónde abren.
         for o in (meta, codo):
             bpy.context.scene.collection.objects.link(o)
             ayudas.append(o)

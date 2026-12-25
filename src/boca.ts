@@ -2,9 +2,9 @@ import * as THREE from 'three/webgpu';
 import { attribute, mix, texture, vec3 } from 'three/tsl';
 
 /**
- * La boca del príncipe: su modelo la trae cerrada pero hueca, con los labios sueltos. Aquí se calcula, sobre
- * su propia malla, cuánto arrastra la mandíbula a cada punto de la piel. Medidas en metros del modelo, sin escalar:
- * si blender/cortesano.py le cambia la cara, hay que volver a mirarlas.
+ * La boca de quien habla: su modelo la trae cerrada pero hueca, con los labios sueltos. Aquí se calcula, sobre
+ * su propia malla, cuánto arrastra la mandíbula a cada punto de la piel. Medidas en metros de la cara del príncipe:
+ * si blender/cortesano.py se la cambia, hay que volver a mirarlas.
  */
 const LABIOS = { y: 1.6095, z: 0.152, comisura: 0.0205, curva: 15 };
 const BISAGRA = { y: 1.635, z: 0.045 };
@@ -18,14 +18,31 @@ const VUELTAS = 350;
 const GARGANTA = [0.13, 0.035, 0.03] as const;
 const DIENTES = [0.5, 0.46, 0.39] as const;
 
+/**
+ * Las demás caras se miden llevándolas a la suya: lo que hay que subir y adelantar la rendija de los labios, y cuánto
+ * se estrecha la boca. La de Shen sale de blender/funcionario.py.
+ */
+interface Cara {
+  sube: number;
+  adelanta: number;
+  estrecha: number;
+}
+const DAN: Cara = { sube: 0, adelanta: 0, estrecha: 1 };
+const CARAS: Record<string, Cara> = { funcionario: { sube: 0.0526, adelanta: 0.012, estrecha: 0.84 } };
+
+type Puntos = Pick<THREE.BufferAttribute, 'count' | 'getX' | 'getY' | 'getZ'>;
+function llevar(g: THREE.BufferGeometry, { sube, adelanta, estrecha }: Cara): Puntos {
+  const p = g.attributes.position!;
+  return { count: p.count, getX: (i) => p.getX(i) * estrecha, getY: (i) => p.getY(i) + sube, getZ: (i) => p.getZ(i) + adelanta };
+}
+
 /** En este orden van las formas. */
 export const FORMAS = { abre: 0, redonda: 1, cejas: 2 } as const;
 
 const campana = (d: number, ancho: number) => Math.exp(-((d / ancho) ** 2));
 
 /** Vecinos de cada punto, con las costuras de la textura cosidas pero los labios separados, aunque se toquen. */
-function vecindad(g: THREE.BufferGeometry, dentro: (i: number) => boolean) {
-  const p = g.attributes.position!;
+function vecindad(g: THREE.BufferGeometry, p: Puntos, dentro: (i: number) => boolean) {
   const n = g.attributes.normal!;
   const sitios = new Map<string, number[]>();
   const igual = new Int32Array(p.count).fill(-1);
@@ -54,9 +71,8 @@ function vecindad(g: THREE.BufferGeometry, dentro: (i: number) => boolean) {
 }
 
 /** Cuánto sigue cada punto a la mandíbula (de 0 a 1) y cuáles quedan por dentro de la boca. */
-function medir(g: THREE.BufferGeometry) {
-  const p = g.attributes.position!;
-  const { igual, vecinos } = vecindad(g, (i) => p.getY(i) > 1.5 && p.getY(i) < 1.68 && p.getZ(i) > -0.03);
+function medir(g: THREE.BufferGeometry, p: Puntos) {
+  const { igual, vecinos } = vecindad(g, p, (i) => p.getY(i) > 1.5 && p.getY(i) < 1.68 && p.getZ(i) > -0.03);
   // El hueco: desde el fondo hacia delante, sin pasar de la línea de los labios.
   const hueco = new Set<number>();
   const pendientes = [...vecinos.keys()].filter((i) => Math.abs(p.getX(i)) < 0.02 && p.getY(i) > 1.585 && p.getY(i) < 1.63 && p.getZ(i) > 0.04 && p.getZ(i) < 0.12);
@@ -101,8 +117,7 @@ function medir(g: THREE.BufferGeometry) {
 }
 
 /** Lo que se desplaza cada punto con cada forma. */
-function deformar(malla: THREE.Mesh, sigue: ArrayLike<number>, ceja: number) {
-  const p = malla.geometry.attributes.position!;
+function deformar(malla: THREE.Mesh, p: Puntos, sigue: ArrayLike<number>, ceja: number) {
   const formas = [0, 1, 2].map(() => new Float32Array(p.count * 3));
   const [sen, cos] = [Math.sin(GIRO), Math.cos(GIRO) - 1];
   for (let i = 0; i < p.count; i++) {
@@ -122,7 +137,7 @@ function deformar(malla: THREE.Mesh, sigue: ArrayLike<number>, ceja: number) {
 }
 
 /** Los dientes de arriba: una fila curva detrás del labio, que solo asoma al hablar. */
-function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number) {
+function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, estrecha }: Cara) {
   const ancho = 0.0175;
   const [columnas, filas, piezas] = [64, 5, 8];
   const puntos: number[] = [];
@@ -136,7 +151,7 @@ function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number) {
       const junta = enDiente ** 6;
       const v = f / (filas - 1);
       const abajo = 1.6052 + 0.0012 * s * s + 0.0005 * junta;
-      puntos.push(x, THREE.MathUtils.lerp(1.62, abajo, v), 0.1448 - 16 * x * x - 0.0007 * junta - 0.0008 * v ** 4);
+      puntos.push(x / estrecha, THREE.MathUtils.lerp(1.62, abajo, v) - sube, 0.1448 - 16 * x * x - 0.0007 * junta - 0.0008 * v ** 4 - adelanta);
       const claro = (1 - 0.55 * junta) * (1 - 0.6 * s * s) * (0.55 + 0.45 * v);
       colores.push(claro, claro, claro);
       if (f && c) {
@@ -179,14 +194,15 @@ export function prepararBoca(modelo: THREE.Object3D): THREE.Mesh[] {
     if (name === 'ojo') ojos = o;
   });
   if (!cuerpo || !barba || !ojos) return [];
-  const { sigue, garganta, piel } = medir(cuerpo.geometry);
+  const cara = CARAS[(cuerpo.material as THREE.Material).name.replace(/\.?body$/, '')] ?? DAN;
+  const p = llevar(cuerpo.geometry, cara);
+  const q = llevar(barba.geometry, cara);
+  const { sigue, garganta, piel } = medir(cuerpo.geometry, p);
   ojos.geometry.computeBoundingBox();
-  const ceja = ojos.geometry.boundingBox!.getCenter(new THREE.Vector3()).y + 0.024;
-  deformar(cuerpo, sigue, ceja);
+  const ceja = ojos.geometry.boundingBox!.getCenter(new THREE.Vector3()).y + 0.024 + cara.sube;
+  deformar(cuerpo, p, sigue, ceja);
 
   // Cada pelo de la barba sigue al punto de piel que tiene más cerca.
-  const p = cuerpo.geometry.attributes.position!;
-  const q = barba.geometry.attributes.position!;
   const suya = Float32Array.from({ length: q.count }, (_, i) => {
     let cerca = Infinity;
     let w = 0;
@@ -196,11 +212,11 @@ export function prepararBoca(modelo: THREE.Object3D): THREE.Mesh[] {
     }
     return w;
   });
-  deformar(barba, suya, ceja);
+  deformar(barba, q, suya, ceja);
 
   cuerpo.geometry.setAttribute('garganta', new THREE.Float32BufferAttribute(garganta, 1));
   const material = cuerpo.material as THREE.MeshStandardNodeMaterial;
   material.colorNode = ((material.colorNode as THREE.Node<'vec4'> | null) ?? texture(material.map!)).mul(mix(vec3(1), vec3(...GARGANTA), attribute<'float'>('garganta', 'float')));
-  dientes(cuerpo, cuerpo.skeleton.bones.findIndex((b) => b.name === 'mixamorigHead'));
+  dientes(cuerpo, cuerpo.skeleton.bones.findIndex((b) => b.name === 'mixamorigHead'), cara);
   return [cuerpo, barba];
 }

@@ -51,7 +51,6 @@ export const MANGAS: readonly Caida[] = [
   { huesos: /MangaLeft(\d+)_(\d+)$/, ...MANGA },
   { huesos: /MangaRight(\d+)_(\d+)$/, ...MANGA },
 ];
-
 interface Eslabon {
   /** El hueso que va de este punto al siguiente; la punta no tiene. */
   hueso?: THREE.Object3D;

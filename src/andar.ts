@@ -32,6 +32,8 @@ export class Andar {
   private readonly rezago = uniform(new THREE.Vector2());
   private readonly cuesta = uniform(0);
   private readonly onda = uniform(new THREE.Vector2());
+  /** Con la túnica corta, los pies ya vienen en su sitio. */
+  private readonly junta: number;
 
   constructor(
     modelo: THREE.Object3D,
@@ -45,6 +47,7 @@ export class Andar {
       vistos.add(material);
       material.positionNode = positionLocal.add(this.empujar());
     });
+    this.junta = vistos.size ? JUNTA : 0;
   }
 
   /** Lo que se mueve cada punto de la tela. Es igual para todas las capas, así que no se cruzan. */
@@ -89,8 +92,8 @@ export class Andar {
     this.onda.value.set(this.fase * 2, 0.009 * Math.min(1, brio));
     // Los pies, más juntos que en el modelo: separados, asomaban por los lados de la túnica.
     for (const [lado, s] of [['Left', 1], ['Right', -1]] as const) {
-      this.huesos.girar(`${lado}UpLeg`, FRENTE, -JUNTA * s);
-      this.huesos.girar(`${lado}Foot`, FRENTE, JUNTA * s);
+      this.huesos.girar(`${lado}UpLeg`, FRENTE, -this.junta * s);
+      this.huesos.girar(`${lado}Foot`, FRENTE, this.junta * s);
     }
     if (brio < 0.02) {
       this.izquierda.value.set(0, 0);

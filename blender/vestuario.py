@@ -208,7 +208,7 @@ NACIMIENTO = [
 ]
 
 
-def textura_pelo(azar, borde=0.035, color=(0.020, 0.0145, 0.012)):
+def textura_pelo(azar, borde=0.035, color=(0.020, 0.0145, 0.012), retira=0.0):
     ancho, alto = 1024, 512
     def ruido(n):
         base = azar.random(n)
@@ -222,17 +222,18 @@ def textura_pelo(azar, borde=0.035, color=(0.020, 0.0145, 0.012)):
     brillo = (0.35 + 1.5 * (mechones[None] - 0.25)) * onda
     rgb = np.clip(brillo, 0.12, 2)[..., None] * np.array(color)
     # v = 0 en el nacimiento: ahí cada mechón empieza a distinta altura.
-    inicio = 0.012 + 0.075 * (0.5 * ruido(300) + 0.5 * ruido(512))
+    inicio = retira + 0.012 + 0.075 * (0.5 * ruido(300) + 0.5 * ruido(512))
     alfa = np.clip((largo - inicio[None]) / borde, 0, 1)
     return rgb.astype(np.float32), alfa.astype(np.float32)
 
 
 def peinar(cuerpo, rig, CRANEO=CRANEO, hitos=NACIMIENTO, eje_mono=MONO, repite=3, rugosidad=0.42, borde=0.035, nuca=1.0, volumen_maximo=0.015,
-           color=(0.020, 0.0145, 0.012)):
+           color=(0.020, 0.0145, 0.012), retira=0.0):
     """Pelo tirante hasta el moño. `eje_mono` apunta al moño; `hitos` siempre es relativo a MONO.
+    Con `retira` el casco empieza más atrás, para que la orilla la hagan mechones sueltos.
     Con `nuca` < 1 el borde de atrás se difumina, para fundirse con pelo suelto."""
     azar = np.random.default_rng(8)
-    rgb, alfa = textura_pelo(azar, borde, color)
+    rgb, alfa = textura_pelo(azar, borde, color, retira)
     pelo = material("pelo", imagen("pelo", rgb), rugosidad)
     raiz = material("pelo-raiz", imagen("pelo-raiz", rgb, alfa), rugosidad, alfa=True)
     bronce = material("bronce", None, 0.35, (0.50, 0.30, 0.12), 0.9)

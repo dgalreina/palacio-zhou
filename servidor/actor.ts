@@ -1,14 +1,13 @@
 // La voz buena: Gemini, que actúa según el tono que se le pida. Google da pocas peticiones (por modelo, unas 10 por minuto y 100 al
 // día, a medias con streetfight), así que se le pide la respuesta entera de una vez; el sonido va llegando mientras lo genera.
 
+import type { Locutor } from './personas.ts';
+
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse';
-const LOCUTOR = 'Umbriel';
 /** Primero la mejor; cuando no da más de sí, la otra. */
 const MODELOS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
 /** Hasta qué hora no hay que contar con cada una, porque Google ha dicho que ya vale. */
 const cerrados = new Map<string, number>();
-const ESTILO =
-  'Español de España, acento de Madrid, natural, nada de locutor ni de teatro. Príncipe de veinticinco años, cautivo lejos de su tierra: voz grave y cercana, elegante y melancólica. Charla cara a cara con una amiga de la infancia';
 /** Lo que se espera al primer sonido, en milisegundos: suele tardar dos segundos. */
 const ESPERA = 5000;
 const HZ = 24_000;
@@ -58,7 +57,7 @@ function pausa(pcm: Buffer) {
   return 0;
 }
 
-async function abrir(texto: string, tono: string, clave: string, corte: AbortSignal) {
+async function abrir(texto: string, tono: string, { nombre, estilo }: Locutor, clave: string, corte: AbortSignal) {
   for (const model of libres()) {
     const respuesta = await fetch(ENDPOINT, {
       method: 'POST',
@@ -67,9 +66,9 @@ async function abrir(texto: string, tono: string, clave: string, corte: AbortSig
       body: JSON.stringify({
         model,
         stream: true,
-        input: [{ type: 'user_input', content: [{ type: 'text', text: texto, annotations: [{ type: 'speech_metadata', style: tono ? `${ESTILO}. Ahora, ${tono}` : ESTILO }] }] }],
+        input: [{ type: 'user_input', content: [{ type: 'text', text: texto, annotations: [{ type: 'speech_metadata', style: tono ? `${estilo}. Ahora, ${tono}` : estilo }] }] }],
         response_format: { type: 'audio' },
-        generation_config: { speech_config: [{ voice: LOCUTOR }] },
+        generation_config: { speech_config: [{ voice: nombre }] },
       }),
     });
     if (respuesta.ok && respuesta.body) return respuesta.body;
@@ -81,7 +80,7 @@ async function abrir(texto: string, tono: string, clave: string, corte: AbortSig
 }
 
 /** El sonido de una respuesta entera, en trozos (WAV en base64) con lo que duran, según van saliendo. */
-export async function* actuar(texto: string, tono: string, clave: string, corte?: AbortSignal): AsyncGenerator<{ audio: string; segundos: number; ultimo?: boolean }> {
+export async function* actuar(texto: string, tono: string, locutor: Locutor, clave: string, corte?: AbortSignal): AsyncGenerator<{ audio: string; segundos: number; ultimo?: boolean }> {
   const tarda = new AbortController();
   const reloj = setTimeout(() => tarda.abort(new Error('Gemini tarda demasiado')), ESPERA);
   let pcm: Buffer = Buffer.alloc(0);
@@ -93,7 +92,7 @@ export async function* actuar(texto: string, tono: string, clave: string, corte?
     return { audio: wav(parte), segundos: parte.length / 2 / HZ };
   };
   try {
-    const cuerpo = await abrir(texto, tono, clave, corte ? AbortSignal.any([corte, tarda.signal]) : tarda.signal);
+    const cuerpo = await abrir(texto, tono, locutor, clave, corte ? AbortSignal.any([corte, tarda.signal]) : tarda.signal);
     let resto = '';
     let acabado = false;
     for await (const texto of cuerpo.pipeThrough(new TextDecoderStream())) {
