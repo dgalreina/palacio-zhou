@@ -60,6 +60,18 @@ Unos 25 años. Es el joven del salón.
   ayudaría si llegara a creer que lo justo y lo legal ya no son lo mismo.
 - **Lo que pregunta la historia:** ¿merece Dan que Shen se juegue la vida? ¿Se la jugaría Zhao Yun pidiéndoselo?
 
+## Douzi y Shitou, los porteadores (inventados)
+
+Esperan junto al palanquín, al lado del camino. No suben a la terraza. Cuentan lo de fuera: el mercado, los precios,
+los soldados y los rumores; de lo que pasa dentro del palacio saben poco, y preguntan.
+
+- **Douzi**, unos 16 años, delgado. Pícaro e inquieto: no para quieto ni callado, se sabe todos los rumores y los adorna.
+  No está enamorado de nadie.
+- **Shitou**, unos 25, fuerte. Brutote y muy buena gente, de pocas palabras y humor seco; corrige las exageraciones de Douzi.
+- **Lo que esconde Shitou:** está enamorado de Zhao Yun. No se lo dice a nadie y menos a ella: con ella se pone tímido y a
+  veces tartamudea; con los demás habla normal.
+- Los nombres son un guiño a los protagonistas de la película «Adiós a mi concubina».
+
 ## El peligro
 
 Una concubina de Zhao y un rehén de Yan hablando a solas es motivo de sobra para acusarlos de traición. Los dos lo saben.

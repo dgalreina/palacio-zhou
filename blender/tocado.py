@@ -86,27 +86,27 @@ def cabellera(rig, centro, casco, base):
             q = luz * (0.80 + 0.35 * math.sin(math.pi * min(t * 1.15, 1))) / TOPE
             # Al salir de la piel el pelo es más fino y se ve más claro y castaño.
             nace_claro = v.suave(0.90, 1.0, t) if corto else 0
-            colores.append(tuple(min(q * (1 + nace_claro * c) * (m if luz < 0.19 else 1), 1) for c, m in zip((2.4, 1.6, 1.2), TIBIO)) + (1,))
+            colores.append(tuple(min(q * (1 + nace_claro * c) * (m if luz < 0.19 else 1), 1) for c, m in zip((1.2, 0.8, 0.6), TIBIO)) + (1,))
 
     elige = lambda grupo: int(grupo[azar.integers(len(grupo))])
     for k in range(150):  # Fondo tupido.
-        mechon(vuelta * k / 150, azar.uniform(1.4, 2.2), elige(RAIZ if k % 2 else FONDO), 0.0010, NEGRO * azar.uniform(0.7, 0.95), azar.uniform(6.0, 9.0))
+        mechon(vuelta * k / 150, azar.uniform(1.4, 2.2), elige(RAIZ if k % 2 else FONDO), 0.0010, NEGRO * azar.uniform(0.7, 0.95), azar.uniform(3.2, 5.5))
     for capa in range(4):
         for k in range(120):
             j0 = vuelta * (k + azar.random()) / 120
             gris = azar.random() < 0.20 * cana(j0)
             luz = (azar.uniform(0.20, 0.32) if gris else NEGRO * math.exp(azar.normal(0, 0.28)))
-            mechon(j0, azar.uniform(0.55, 1.3), elige(LUZ), 0.0016 + 0.0008 * capa, luz, azar.uniform(4.0, 7 + 1.5 * capa), desvio=azar.normal(0, 1.0))
+            mechon(j0, azar.uniform(0.55, 1.3), elige(LUZ), 0.0016 + 0.0008 * capa, luz, azar.uniform(2.2, 4.5 + 1.2 * capa), desvio=azar.normal(0, 1.0))
     for k in range(1100):  # Hebras finas, muchas de ellas canas.
         j0 = vuelta * azar.random()
         gris = azar.random() < 1.7 * cana(j0)
         mechon(j0, azar.uniform(0.030, 0.065), 5, 0.0048 + azar.uniform(0, 0.0010), azar.uniform(0.45, 1.35) if gris else NEGRO * azar.uniform(0.9, 1.6),
-               azar.uniform(2.5, 7), azar.uniform(0.1, 0.3), azar.normal(0, 1.4), trozo=0.10)
+               azar.uniform(1.2, 5), azar.uniform(0.1, 0.3), azar.normal(0, 1.4), trozo=0.10)
     for k in range(6500):  # Los del nacimiento: finos, de dos o tres en dos o tres, cada vez más ralos hacia la frente.
         j0 = vuelta * azar.random()
         gris = azar.random() < 1.3 * cana(j0)
-        mechon(j0, azar.uniform(0.028, 0.065), int(azar.choice((5, 6, 6, 7))), 0.0004 + azar.uniform(0, 0.0022), azar.uniform(0.35, 1.0) if gris else NEGRO * azar.uniform(0.7, 1.4),
-               6.5 - 7.4 * azar.random() ** 1.1, azar.uniform(0.1, 0.3), azar.normal(0, 0.8), trozo=azar.uniform(0.08, 0.16), filas=4, corto=azar.uniform(0.50, 0.72))
+        mechon(j0, azar.uniform(0.022, 0.050), int(azar.choice((5, 6, 6, 7))), 0.0004 + azar.uniform(0, 0.0022), azar.uniform(0.30, 0.75) if gris else NEGRO * azar.uniform(0.7, 1.4),
+               4.2 - 5.1 * azar.random() ** 0.9, azar.uniform(0.1, 0.3), azar.normal(0, 0.8), trozo=azar.uniform(0.08, 0.16), filas=4, corto=azar.uniform(0.50, 0.72))
     for k in range(110):  # Pelitos que no se dejan peinar.
         mechon(vuelta * azar.random(), azar.uniform(0.12, 0.35), elige(SUELTO), 0.0060, azar.uniform(0.10, 0.45), azar.uniform(0, 3), 1.0, azar.normal(0, 2.5),
                levanta=azar.uniform(0, 0.005), trozo=0.5)
@@ -217,13 +217,13 @@ def cordon(rig, piel, casco, centro, medidas, atados):
         guia = [atado]
         # (hacia delante desde el centro de la cabeza, altura)
         for y, z, hueco in ((0.006, ojo + 0.094, 0.0062), (0.000, ojo + 0.074, 0.0060), (-0.006, ojo + 0.050, 0.0058), (-0.0125, ojo + 0.026, 0.0054),
-                            (-0.0195, ojo + 0.006, 0.0040), (-0.0235, ojo - 0.018, 0.0022), (-0.0265, ojo - 0.042, 0.0020), (-0.0330, ojo - 0.064, 0.0019)):
+                            (-0.0195, ojo + 0.006, 0.0040), (-0.0235, ojo - 0.018, 0.0022), (-0.0265, ojo - 0.042, 0.0020), (-0.0330, ojo - 0.064, 0.0026)):
             p = Vector((0.045 * s, centro.y + y, z))
             guia.append(pegado(p, p + Vector((s, 0, 0.9 * v.suave(ojo + 0.03, ojo + 0.10, z))), hueco))
-        # Bajo la mandíbula, por dentro de su filo.
+        # Bajo la mandíbula, por dentro de su filo y algo suelto: al hablar, la mandíbula baja.
         for t in (0.35, 0.70):
             p = guia[-1].lerp(nudo, t) if t == 0.35 else guia[-2].lerp(nudo, 0.78)
-            guia.append(pegado(p + Vector((0, 0, 0.012)), p + Vector((0.35 * s, -0.1, -1)), 0.0016))
+            guia.append(pegado(p + Vector((0, 0, 0.012)), p + Vector((0.35 * s, -0.1, -1)), 0.0060))
         guia.append(nudo)
         tubo(f"horquilla-cordon-{s}", rig, guia, 0.0022, seda, pasos=90, plano=0.28, hacia=lambda p: (p - Vector((0, centro.y, min(p.z, ojo + 0.03)))).normalized())
         # Vuelta del lazo y cabo suelto.

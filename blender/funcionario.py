@@ -18,6 +18,7 @@ import animacion
 import barba
 import cortesano
 import protagonista as base
+import retrato
 import rostro
 import telas
 import tocado
@@ -60,13 +61,13 @@ RASGOS = {
 }
 LADOS = {"eye-scale-incr": 0.55, "eye-corner2-up": 0.05, "cheek-bones-incr": 0.7, "cheek-volume-decr": 0.25, "ear-scale-incr": 0.25,
          "upperarm-scale-horiz-decr": 0.5, "upperarm-scale-depth-decr": 0.3, "upperarm-shoulder-muscle-decr": 1.0}
-TONO = (194, 139, 108)  # Piel de quien va y viene a pie.
+TONO = (182, 128, 99)  # Piel de quien va y viene a pie.
 PIEL = "middleage_asian_male"
 ALTURA = 1.74
 NEGRO = (0.026, 0.022, 0.021)
 
 
-def poner_cara(cuerpo, rig):
+def poner_cara(cuerpo, rig, suyo):
     """La cara, medida y pintada de frente. Devuelve el centro de la cabeza."""
     rostro.afinar_malla(cuerpo)
     pestañas = next(o for o in bpy.data.objects if "eyelash" in o.name)
@@ -79,6 +80,7 @@ def poner_cara(cuerpo, rig):
     rostro.esculpir(cuerpo, rostro.Medidas(cuerpo), grosor=(-0.10, 0.02), ancho=0.06)
     for _ in range(2):
         rostro.cerrar_boca(cuerpo, rostro.Medidas(cuerpo))
+    retrato.amoldar([cuerpo, pestañas], rostro.Medidas(cuerpo), suyo)
     return cortesano.craneo(cuerpo)
 
 
@@ -148,11 +150,12 @@ def main():
     cuerpo, rig, acciones, _ = vestido()
     rig.data.pose_position = "REST"  # La cara se mide y se pinta de frente, sin inclinar.
     bpy.context.view_layer.update()
-    centro = poner_cara(cuerpo, rig)
+    suyo = retrato.Retrato("shen")
+    centro = poner_cara(cuerpo, rig, suyo)
     medidas = rostro.Medidas(cuerpo)
     barba.crecer(cuerpo, rig, medidas, veterano.Barba)
     base_mono, casco = tocado.peinar(cuerpo, rig, centro)
-    rostro.hornear(cuerpo, medidas, TONO, casco[0], (centro, tocado.EJE), np.array(NEGRO), veterano.pintar, fuerza_relieve=1.0, orilla=0.010, sombra=0.65)
+    rostro.hornear(cuerpo, medidas, TONO, casco[0], (centro, tocado.EJE), np.array(NEGRO), retrato.pintar(suyo, TONO, frente=0.17), fuerza_relieve=1.0, hebras=0.007, sombra=0.94)
     tocado.cabellera(rig, centro, casco, base_mono)
     tocado.cordon(rig, medidas.piel, casco, centro, medidas, tocado.sombrero(rig, base_mono))
     encoger_cabeza()

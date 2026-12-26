@@ -37,12 +37,6 @@ const LLAMA: Record<Quien, RegExp> = {
   shen: /^\W*(?:(?:oiga|mire|eh|y|hola),?\s+)?(?:shen|chen|sen|intendente)(?!\p{L})/iu,
 };
 const NOMBRES = { ella: 'Yun', dan: 'Dan', shen: 'Shen' } as const;
-const CUENTA = 'gemini-hoy';
-const VOZ = 'voz-rapida';
-/** El cupo de Google se renueva a medianoche de California. */
-const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
-/** Gemini manda WAV y la voz de reserva, MP3: por ahí se sabe quién habla. */
-const esGemini = (audio: string) => audio.startsWith('UklG');
 
 const pasan = (segundos: number) => new Promise<void>((sigue) => setTimeout(sigue, segundos * 1000));
 /** Lo que se tarda en decir algo, para cuando no se oye. */
@@ -117,7 +111,6 @@ export class Charlas {
   private actual?: Charla;
   /** Si el micrófono puede abrirse solo: después de usarlo una vez, y mientras el navegador deje. */
   oidoSolo = false;
-  private voz?: string;
   espera?: number;
   /** A quien estaba escuchándola cuando otro se metió por medio, para que vuelva a escucharla. */
   interrumpida?: Charla;
@@ -125,8 +118,6 @@ export class Charlas {
   corro: (con: Charla) => Charla[] = (con) => [con];
   /** Se está contestando entre varios: entre uno y otro tampoco se cuela nadie. */
   private entreVarios = false;
-  /** Hablan con la voz rápida en vez de con Gemini. */
-  private rapida = false;
   /** El botón que ella tiene apretado: con qué (un dedo, por su número, la tecla o el mando), con quién, desde cuándo y qué ha hecho al apretarlo. */
   private apretada?: { con: Con; charla: Charla; desde: number; hizo: 'abrir' | 'callarlo' | 'nada'; reloj: number };
   /** El navegador no ha dejado abrir el micrófono al apretar: se prueba al soltar. */
@@ -135,11 +126,6 @@ export class Charlas {
   private adelanto?: Contestacion;
 
   constructor() {
-    try {
-      this.rapida = localStorage.getItem(VOZ) === '1';
-    } catch {
-      // Sin almacén, la buena.
-    }
     this.boton.id = 'hablar';
     this.boton.type = 'button';
     this.aviso.id = 'aviso';
@@ -280,21 +266,6 @@ export class Charlas {
     }
   }
 
-  get conGemini() {
-    return !this.rapida;
-  }
-
-  set conGemini(si: boolean) {
-    this.rapida = !si;
-    try {
-      localStorage.setItem(VOZ, si ? '0' : '1');
-    } catch {
-      // Dura lo que la partida.
-    }
-    // Lo que ya tuvieran pensado venía con la otra voz.
-    for (const c of this.todas) c.descartar();
-  }
-
   /** Puede que haya acabado de hablar: se va pidiendo lo que le contestarían, sin que se note. */
   adelantar(primera: Charla, dicho: string) {
     if (this.adelanto && llano(this.adelanto.dicho) === llano(dicho)) return;
@@ -420,32 +391,6 @@ export class Charlas {
 
   callarAviso() {
     this.aviso.hidden = true;
-  }
-
-  /** Para el letrero de medir: qué voz ha sonado, lo que tardó en empezar y las respuestas de Gemini gastadas en este aparato. */
-  get medidas() {
-    return { voz: this.voz, espera: this.espera, gemini: this.gastadas() };
-  }
-
-  private gastadas(): number {
-    try {
-      const [dia, cuantas] = (localStorage.getItem(CUENTA) ?? '').split(' ');
-      return dia === hoy() ? Number(cuantas) || 0 : 0;
-    } catch {
-      return 0;
-    }
-  }
-
-  contar() {
-    try {
-      localStorage.setItem(CUENTA, `${hoy()} ${this.gastadas() + 1}`);
-    } catch {
-      // Sin almacén, no se cuentan.
-    }
-  }
-
-  suena(audio: string) {
-    this.voz = esGemini(audio) ? 'Gemini' : 'la rápida';
   }
 }
 
@@ -738,7 +683,7 @@ export class Charla {
     const corte = (this.corte = new AbortController()).signal;
     this.murmura = true;
     this.estado = 'habla';
-    await this.comun.altavoz.decir(voz, () => this.comun.suena(voz), corte).catch(() => {});
+    await this.comun.altavoz.decir(voz, () => {}, corte).catch(() => {});
     if (corte.aborted) return;
     this.murmura = false;
     this.estado = 'libre';
@@ -757,7 +702,6 @@ export class Charla {
       if (!respuesta.ok) return;
       const lineas = (await respuesta.text()).split('\n').filter(Boolean);
       const frases = lineas.map((l) => JSON.parse(l) as Mensaje).filter((m) => 'texto' in m);
-      if (frases.length && esGemini(frases[0]!.audio)) this.comun.contar();
       return frases.length ? frases : undefined;
     } catch {
       return; // Se queda con las ganas de hablar.
@@ -788,11 +732,7 @@ export class Charla {
       alEmpezar();
       await pasan(1 + aTexto(frases).length / LETRAS_POR_SEGUNDO);
     } else {
-      const suena = (audio: string, primera: boolean) => () => {
-        this.comun.suena(audio);
-        if (primera) alEmpezar();
-      };
-      await Promise.all(frases.map(({ audio }, i) => altavoz.decir(audio, suena(audio, !i), corte))).catch(() => {});
+      await Promise.all(frases.map(({ audio }, i) => altavoz.decir(audio, i ? () => {} : alEmpezar, corte))).catch(() => {});
     }
     if (corte.aborted) return false;
     this.aparte = false;
@@ -882,7 +822,7 @@ export class Charla {
 
   private ahora(): Situacion {
     const minutos = this.hablada === undefined ? undefined : (performance.now() - this.hablada) / 60_000;
-    return { ...this.situacion(), rapida: !this.comun.conGemini, minutos, recuerdos: this.recuerdos.notas };
+    return { ...this.situacion(), minutos, recuerdos: this.recuerdos.notas };
   }
 
   /** Pide lo que contesta a eso. */
@@ -907,7 +847,6 @@ export class Charla {
     const nuevos: Turno[] = dicho ? [{ de: 'ella', texto: dicho }] : [];
     // Para ella, la espera empieza cuando se calla.
     const pedida = dicho ? this.comun.dictado.callada : performance.now();
-    let gastada = false;
     const respuesta = await (pidiendo ?? this.pedir(corte, this.conDicho(...nuevos), momento));
     if (!respuesta?.ok || !respuesta.body) throw fallo();
 
@@ -915,14 +854,12 @@ export class Charla {
     let contestado: Turno | undefined;
     const oyentes = this.comun.corro(this).filter((c) => c !== this);
     const oidos: Turno[] = [];
-    const oida = (texto: string, audio: string) => {
+    const oida = (texto: string) => {
       if (corte.aborted) return;
-      this.comun.suena(audio);
       if (!contestado) this.comun.espera = (performance.now() - pedida) / 1000;
       this.estado = 'habla';
       this.hablada = performance.now();
       if (momento && this.cerca && !this.enMarcha) this.queda = SOBREMESA;
-      if (!texto) return; // Solo la cola de lo que estaba diciendo.
       if (contestado) {
         for (const t of [contestado, ...oidos]) t.texto += ` ${texto}`;
         for (const c of [this, ...oyentes]) c.guardar();
@@ -951,12 +888,8 @@ export class Charla {
         if ('fin' in mensaje) entera = true;
         else if ('hace' in mensaje) hace = mensaje.hace;
         else if ('texto' in mensaje) {
-          if (!gastada && esGemini(mensaje.audio)) {
-            gastada = true;
-            this.comun.contar();
-          }
           todo += ` ${mensaje.texto}`;
-          sonando.push(this.comun.altavoz.decir(mensaje.audio, () => oida(mensaje.texto, mensaje.audio), corte));
+          sonando.push(this.comun.altavoz.decir(mensaje.audio, () => oida(mensaje.texto), corte));
         }
       }
     }

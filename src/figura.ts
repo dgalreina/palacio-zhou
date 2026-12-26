@@ -97,8 +97,11 @@ const CANAS_LEJOS = 0.066;
 /** La cara de Shen, de años al sol: arrugas más hondas y casi sin brillo. */
 const CURTIDA = /^funcionario/;
 
-/** La ropa negra de Shen: en ella se nota cualquier brillo suelto. */
-const OSCURAS = /^(sayo|meandros|musgo|cosas)$/;
+/** La de los porteadores: mate, de estar al aire y sin afeites. */
+const CAMPESINA = /^(douzi|shitou)/;
+
+/** La ropa negra de Shen y la de los porteadores, oscura y mate: en ellas se nota cualquier brillo suelto. */
+const OSCURAS = /^(sayo|meandros|musgo|cosas|canamo)$/;
 
 /** Poros finos sobre la piel, que solo se ven de cerca: en los labios no hay. */
 function darPoros(piel: MaterialPiel, seca: number) {
@@ -221,6 +224,10 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
       nuevo.grasa = 0.3;
       nuevo.normalScale.multiplyScalar(1.5);
       seca = 0.14;
+    }
+    if (CAMPESINA.test(nuevo.name)) {
+      nuevo.grasa = 0.4;
+      seca = 0.1;
     }
     if (nuevo.map && nuevo.normalMap && nuevo.roughnessMap) darPoros(nuevo, seca);
   }

@@ -1,6 +1,5 @@
 /**
- * La voz de siempre: Chirp 3 HD de Google, rápida y sin cupo diario. Hace los murmullos y sigue cuando Gemini (actor.ts), con el
- * mismo locutor, no da más de sí.
+ * La voz de todos: Chirp 3 HD de Google, rápida y sin cupo diario. Hubo otra que actuaba, de Gemini, pero tardaba dos segundos más.
  */
 const ENDPOINT = 'https://eu-texttospeech.googleapis.com/v1/text:synthesize';
 const IDIOMA = 'es-ES';

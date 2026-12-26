@@ -17,7 +17,7 @@ import { cargarCon, soltarDescompresor } from './modelos';
 import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
-import { INICIO, personajes, piezas } from './plano';
+import { INICIO, personajes, piezas, porteadores } from './plano';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
 import { Vida } from './vida';
@@ -61,20 +61,23 @@ const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
 const luces = new Luces(escena);
 const rutas = new Rutas(piezas);
 const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
-for (const { grupo } of gente) escena.add(grupo);
+/** Los del palanquín: de momento solo están allí. */
+const mozos = porteadores.map((puesto) => new Personaje(puesto, luces, rutas));
+const todos = [...gente, ...mozos];
+for (const { grupo } of todos) escena.add(grupo);
 const charlas = new Charlas();
 const tratos = gente.map((p, i) => charlas.con(personajes[i].quien, p.grupo.position));
 const vida = new Vida(gente[0], tratos[0], piezas);
 /** Lo que hace cada uno, en el orden de `gente`: Dan va a su aire y Shen hace su ronda. */
 const ronda = new Ronda(gente[1], tratos[1], rutas, piezas);
 const vidas = [vida, ronda];
-for (const p of gente) p.caminante.otros = gente.filter((q) => q !== p).map((q) => q.grupo.position);
-const bloques = [...piezas, ...gente.map((p) => p.caminante.bloque)];
+for (const p of todos) p.caminante.otros = todos.filter((q) => q !== p).map((q) => q.grupo.position);
+const bloques = [...piezas, ...todos.map((p) => p.caminante.bloque)];
 const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
-const encuentro = new Encuentro(charlas, gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas);
+const encuentro = new Encuentro(charlas, gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas, mozos);
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda);
 const rayos = new Rayos(escena);
@@ -88,7 +91,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, charlas, charla: tratos[0], vida, ronda, encuentro } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, charlas, charla: tratos[0], vida, ronda, encuentro } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -110,9 +113,9 @@ const TANDA = (renderer.backend as unknown as { device?: GPUDevice }).device ? I
 
 /** Dibuja una vez todo el palacio, también lo que no se ve, para que nada aparezca tarde ni dé tirones. */
 async function prepararTodo() {
-  await Promise.all([palacio, jugadora.lista, ...gente.map((p) => p.lista)]);
+  await Promise.all([palacio, jugadora.lista, ...todos.map((p) => p.lista)]);
   soltarDescompresor();
-  const personas = [jugadora.grupo, ...gente.map((p) => p.grupo)];
+  const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
   for (const p of personas) p.visible = false;
   avanzar(0.62, 'Encendiendo las lámparas');
   await respiro();
@@ -121,7 +124,7 @@ async function prepararTodo() {
   lustrar(escena, luces.fotos);
   for (const p of personas) p.visible = true;
   escena.traverse((o) => o.layers.enable(CAPA_SOL));
-  for (const p of gente) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
+  for (const p of todos) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
   const ocultables: THREE.Object3D[] = [];
   escena.traverse((o) => {
     if (o.frustumCulled) ocultables.push(o);
@@ -194,9 +197,9 @@ renderer.setAnimationLoop(() => {
   camara.camara.updateMatrixWorld();
   proyeccion.multiplyMatrices(camara.camara.projectionMatrix, camara.camara.matrixWorldInverse);
   vista.setFromProjectionMatrix(proyeccion, camara.camara.coordinateSystem);
-  gente.forEach((p, i) => {
+  todos.forEach((p, i) => {
     p.mirarDesde(camara.camara, vista);
-    p.actualizar(jugadora.grupo.position, dt, vidas[i].animo());
+    p.actualizar(jugadora.grupo.position, dt, vidas[i]?.animo());
   });
   jugadora.iluminar(claridadEn(jugadora.grupo.position), dt);
   // Se mide donde está la cámara, que es lo que se ve.

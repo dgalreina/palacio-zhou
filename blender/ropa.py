@@ -27,6 +27,7 @@ CINTURA = 1.050 + SUBE
 # puño: si a media manga cuelga más que en el puño, con el brazo bajado cae en una bolsa. En la sisa
 # se estrecha: si no, la manga tira del costado y el talle queda holgado.
 CUELGA = ((0.165, 0.300), (0.205, 0.235), (0.26, 0.245), (0.32, 0.275), (0.40, 0.315), (0.45, 0.335), (0.618, 0.340))
+ALTO_HOMBRO, MEDIA_MANGA = 0.058, 0.055  # Lo que el paño nace por encima del hombro y separado del brazo: con un brazo grueso, si nace dentro, ahí se queda.
 PASO = 0.0115
 TALLE = 0.40  # Del hombro a la cintura, para repartir el dibujo de la tela.
 RECOGE = 0.30  # Lo que se frunce la cintura.
@@ -80,7 +81,7 @@ def patron(rig):
         a, s = abs(x), 1 if x > 0 else -1
         hombro = brazo[s]
         # Altura del doblez: cuello, hombro que cae y brazo.
-        arriba = float(np.interp(a, (0, 0.05, 0.10, 0.14, 0.62), (1.462, 1.460, 1.432, hombro.z + 0.058, hombro.z + 0.010)))
+        arriba = float(np.interp(a, (0, 0.05, 0.10, 0.14, 0.62), (1.462, 1.460, 1.432, hombro.z + ALTO_HOMBRO, hombro.z + ALTO_HOMBRO - 0.048)))
         for i in range(filas):
             t = 2 * i / (filas - 1) - 1  # -1 delante abajo, 0 en el doblez, 1 detrás abajo.
             q = abs(t)
@@ -92,7 +93,7 @@ def patron(rig):
             cintura = 0.122 if cara < 0 else 0.066
             medida = math.sqrt(max(1 - (a / 0.20) ** 2, 0.0)) if a < 0.20 else 0
             cuerpo = (pecho + (cintura - pecho) * v.suave(0.55, 1.0, q)) * (0.30 + 0.70 * medida)
-            manga = 0.055 * math.sin(math.pi * min(q, 1)) ** 0.7
+            manga = MEDIA_MANGA * math.sin(math.pi * min(q, 1)) ** 0.7
             y = -0.028 + cara * (cuerpo + (manga - cuerpo) * v.suave(0.09, 0.27, a))
             if a > COSTADO and q == 1:
                 y = -0.028
@@ -116,9 +117,10 @@ def escote(x, t, arriba=1.462):
     return a < 0.060 * (1 - baja / 0.155) if baja < 0.155 else False
 
 
-def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obstaculos=(), luego=None, engorda=0.0):
+def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obstaculos=(), luego=None, engorda=0.0, saca=0.0):
     """Corta, viste y deja caer la túnica. La devuelve en su postura de modelado.
 
+    `saca`: a cuánto de la piel nace, como poco; si un hombro ancho lo atraviesa al empezar, dentro se queda.
     `alarga` le cose más paño por abajo; `agarra(x, t, u)` dice entonces qué sujeta la faja. Con
     `luego`, (postura, pasos), sigue cayendo hasta otra postura y devuelve también cómo queda en ella."""
     escena = bpy.context.scene
@@ -133,6 +135,16 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obsta
     bpy.context.view_layer.update()
 
     puntos, caras, datos, filas, columnas = patron(rig)
+    if saca:
+        copia = telas.copia_en_postura(cuerpo, "en-cruz")
+        piel = de_objetos(copia)
+        bpy.data.objects.remove(copia, do_unlink=True)
+        for _ in range(3):
+            for i, (x, t) in enumerate(datos):
+                pie, normal, _, _ = piel.find_nearest(puntos[i])
+                falta = saca - (puntos[i] - pie).dot(normal)
+                if falta > 0 and 0.07 < abs(x) < PUNO - 0.10 and abs(t) < 0.8:
+                    puntos[i] = puntos[i] + normal * falta
     caras = [c for c in caras if not escote(*np.mean([datos[k] for k in c], axis=0))]
     bm = bmesh.new()
     bm.verts.layers.float_vector.new("patron")

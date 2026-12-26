@@ -64,7 +64,7 @@ export class Personaje {
   private readonly eje = new THREE.Vector3();
 
   constructor(
-    { modelo, x, y, z, giro }: Puesto,
+    { modelo, x, y, z, giro }: Omit<Puesto, 'quien'>,
     luces: Luces,
     private readonly rutas: Rutas,
   ) {

@@ -25,6 +25,8 @@ export class Andar {
   private fase = 0;
   private cuanto = 0;
   private readonly tela = new Empuje();
+  /** Sin túnica larga no hay pies que esconder, y las perneras se cruzarían. */
+  private readonly junta: number;
 
   constructor(
     modelo: THREE.Object3D,
@@ -38,6 +40,7 @@ export class Andar {
       vistos.add(material);
       material.positionNode = positionLocal.add(this.tela.nodo());
     });
+    this.junta = vistos.size ? JUNTA : 0;
   }
 
   /**
@@ -61,8 +64,8 @@ export class Andar {
     this.tela.onda.value.set(this.fase * 2, 0.009 * Math.min(1, brio));
     // Los pies, más juntos que en el modelo: separados, asomaban por los lados de la túnica.
     for (const [lado, s] of [['Left', 1], ['Right', -1]] as const) {
-      this.huesos.girar(`${lado}UpLeg`, FRENTE, -JUNTA * s);
-      this.huesos.girar(`${lado}Foot`, FRENTE, JUNTA * s);
+      this.huesos.girar(`${lado}UpLeg`, FRENTE, -this.junta * s);
+      this.huesos.girar(`${lado}Foot`, FRENTE, this.junta * s);
     }
     if (brio < 0.02) {
       this.tela.izquierda.value.set(0, 0);

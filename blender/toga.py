@@ -39,6 +39,11 @@ COSAS = {"cuero": ((0.030, 0.019, 0.013), 0.55, 0, 0.25), "bronce": ((0.100, 0.0
          "suela": ((0.155, 0.105, 0.066), 0.85, 0, 0.30), "cuerda": ((0.020, 0.015, 0.013), 0.85, 0, 0.35)}
 
 
+def ajustar(**medidas):
+    """Cambia el talle y el largo: con los de serie se corta para Shen."""
+    globals().update(medidas)
+
+
 # --- Telas ------------------------------------------------------------------
 
 

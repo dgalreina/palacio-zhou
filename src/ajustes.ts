@@ -49,19 +49,14 @@ export class Ajustes {
     this.fondo.innerHTML = `<div role="dialog" aria-label="Ajustes"><header><strong>Ajustes</strong><button type="button" aria-label="Cerrar">✕</button></header>
       <label${compatible ? ' hidden' : ''}>Calidad alta<input id="calidad" type="checkbox" role="switch" /></label>
       <p${compatible ? ' hidden' : ''}>Reflejos, sombras y luz más reales. Pensada para ordenador: en un móvil puede ir lento o gastar mucha batería. Al cambiarla se vuelve a cargar el juego.</p>
-      <label>Voz Gemini<input id="voz" type="checkbox" role="switch" /></label>
-      <p>Actúa mejor, pero tarda más en empezar. Sin ella hablan con la voz rápida. Se nota desde la siguiente respuesta; con «Medir» ves cuánto tarda cada una.</p>
       <label>Medir<input id="medir" type="checkbox" role="switch" /></label>
-      <p>Enseña en pantalla cómo va el juego: imágenes por segundo, resolución, gráfica y qué voz está hablando.</p>
+      <p>Enseña en pantalla cómo va el juego: imágenes por segundo, resolución, gráfica y lo que tardan en contestar.</p>
       <label>Lo hablado<button id="copiar" type="button">Copiar</button></label>
       <p>Copia las últimas conversaciones y lo que recuerda cada uno. Solo están en este aparato.</p></div>`;
     this.interruptor = this.fondo.querySelector('#medir')!;
     const calidad = this.fondo.querySelector<HTMLInputElement>('#calidad')!;
     calidad.checked = alta;
     calidad.addEventListener('change', () => elegirCalidad(calidad.checked ? 'alta' : 'normal'));
-    const voz = this.fondo.querySelector<HTMLInputElement>('#voz')!;
-    voz.checked = this.charlas.conGemini;
-    voz.addEventListener('change', () => (this.charlas.conGemini = voz.checked));
     const copiar = this.fondo.querySelector<HTMLButtonElement>('#copiar')!;
     copiar.addEventListener('click', async () => {
       const bien = await navigator.clipboard.writeText(this.charlas.transcripcion).then(() => true, () => false);
@@ -131,15 +126,14 @@ export class Ajustes {
     if (this.tiempo < CADA) return;
     const { triangles, drawCalls } = this.renderer.info.render;
     const { width, height } = this.renderer.domElement;
-    const { voz, espera, gemini } = this.charlas.medidas;
+    const { espera } = this.charlas;
     this.letrero.textContent = [
       `${Math.round(this.imagenes / this.tiempo)} fps · peor ${Math.round(this.peor * 1000)} ms`,
       `Calidad: ${alta ? 'alta' : 'normal'}`,
       `Imagen: ${width}×${height} (${Math.round(this.nitidez.parte * 100)} %)`,
       `Gráfica: ${grafica(this.renderer)}`,
       `Escena: ${(triangles / 1e6).toFixed(1).replace('.', ',')} M triángulos · ${drawCalls} piezas`,
-      `Voz: ${voz ?? 'aún no ha hablado'}${espera === undefined ? '' : ` · tardó ${espera.toFixed(1).replace('.', ',')} s`}`,
-      `Gemini hoy, aquí: ${gemini} ${gemini === 1 ? 'respuesta' : 'respuestas'}`,
+      `Última respuesta: ${espera === undefined ? 'aún no han hablado' : `tardó ${espera.toFixed(1).replace('.', ',')} s`}`,
       `Dan: ${this.vida.resumen}`,
       `Shen: ${this.ronda.resumen}`,
     ].join('\n');

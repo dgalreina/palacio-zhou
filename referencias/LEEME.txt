@@ -21,4 +21,5 @@ funcionario-pelo-seda.jpg, funcionario-pelo-han.png: cómo llevaban el pelo (hom
 palanquin-museo.jpg: palanquín restaurado de la tumba nº 1 de Hougudui (Gushi, siglo V a. C.), en el museo (Wikimedia Commons,
   «Hougudui Tomb 02.JPG»). Base de 1,34 × 0,90 m y 1,23 m de alto, laca negra.
 palanquin-armazon.png: el mismo, entero y con las varas (fig. X.3 de la tesis de Shi, Universidad de Chicago).
-palanquin-dibujo.png: propuesta para el juego, dibujada con OpenAI a partir de los dos anteriores (pendiente de visto bueno).
+palanquin-dibujo.png: propuesta para el juego, dibujada con OpenAI a partir de los dos anteriores (aprobado).
+porteadores-dibujo.png: Douzi (izquierda) y Shitou (derecha), dibujados con OpenAI (aprobado).

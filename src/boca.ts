@@ -20,7 +20,8 @@ const DIENTES = [0.5, 0.46, 0.39] as const;
 
 /**
  * Las demás caras se miden llevándolas a la suya: lo que hay que subir y adelantar la rendija de los labios, y cuánto
- * se estrecha la boca. La de Shen sale de blender/funcionario.py.
+ * se estrecha la boca. La de Shen sale de blender/funcionario.py,
+ * salvo `adelanta`: si se queda corto, el hueco de la boca se sale por la comisura y tiñe de rojo la barbilla.
  */
 interface Cara {
   sube: number;
@@ -28,7 +29,7 @@ interface Cara {
   estrecha: number;
 }
 const DAN: Cara = { sube: 0, adelanta: 0, estrecha: 1 };
-const CARAS: Record<string, Cara> = { funcionario: { sube: 0.0526, adelanta: 0.012, estrecha: 0.84 } };
+const CARAS: Record<string, Cara> = { funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 } };
 
 type Puntos = Pick<THREE.BufferAttribute, 'count' | 'getX' | 'getY' | 'getZ'>;
 function llevar(g: THREE.BufferGeometry, { sube, adelanta, estrecha }: Cara): Puntos {

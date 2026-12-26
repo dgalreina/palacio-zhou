@@ -3,7 +3,7 @@
  * ciento va, y si algo falla lo enseña en vez de quedarse parada.
  */
 
-const MODELOS = ['palacio.glb', 'protagonista.glb', 'cortesano.glb', 'funcionario.glb', 'palanquin.glb', 'arboles.glb', 'hojas.webp', 'mies.webp', 'palacio-luz.webp', 'cielo.webp'] as const;
+const MODELOS = ['palacio.glb', 'protagonista.glb', 'cortesano.glb', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'mies.webp', 'palacio-luz.webp', 'cielo.webp'] as const;
 export type Archivo = (typeof MODELOS)[number];
 
 /** Parte de la barra que se lleva la descarga. */

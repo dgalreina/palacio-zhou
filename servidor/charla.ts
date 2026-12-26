@@ -1,6 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { LUGARES, RONDA } from '../src/lugares.ts';
-import { actuar, hayActor } from './actor.ts';
 import { esQuien, PERSONAS, type Locutor, type Persona, type Quien } from './personas.ts';
 import { decir } from './voz.ts';
 
@@ -19,7 +18,6 @@ const RESPUESTA = 250;
 const PENSANDO = 700;
 /** Una frase más corta que esto se dice junto a la siguiente: suelta, la voz suena entrecortada. */
 const FRASE_MINIMA = 25;
-const LETRAS_POR_SEGUNDO = 11;
 /** Lo que cada uno recuerda para siempre: cuántas notas y de qué largo. */
 const NOTAS = 40;
 const NOTA = 220;
@@ -100,14 +98,14 @@ export interface Situacion {
   sigue?: boolean;
   /** Quién más está ahí, lo vea o no en ese momento. */
   presentes?: Presente[];
+  /** Metros hasta los porteadores del palanquín, si están a la vista. */
+  palanquin?: number;
   /** Las veces que Shen los ha visto a solas, si aún tiene que decírselo a ella y si los tiene delante a los dos. */
   vistos?: number;
   aviso?: boolean;
   juntos?: boolean;
   /** No habla con Yun, sino con este otro: los turnos de «ella» son de él. */
   entre?: Quien;
-  /** Con la voz de siempre aunque quede cupo de la buena: se elige en los ajustes. */
-  rapida?: boolean;
   /** Yun está lejos para oírlos: no hace falta voz. */
   mudo?: boolean;
   /** Se han dado cuenta de que Yun está ahí. */
@@ -139,7 +137,7 @@ export interface Plan {
 
 export type Mensaje = Frase | { turno: Quien | 'yun'; todos: boolean } | { hace: string } | { plan: Plan } | { recuerdos: string[] };
 
-/** Una frase de la respuesta, con su voz (MP3 o WAV, en base64). */
+/** Una frase de la respuesta, con su voz (MP3, en base64). */
 export interface Frase {
   texto: string;
   audio: string;
@@ -148,8 +146,6 @@ export interface Frase {
 export interface Claves {
   anthropic: string;
   google: string;
-  /** Sin ella, solo la voz de siempre. */
-  gemini?: string;
 }
 
 export class PeticionMala extends Error {}
@@ -210,12 +206,12 @@ function leer(datos: unknown): Peticion {
           esQuien(p?.quien) ? [{ quien: p.quien, metros: typeof p.metros === 'number' ? Math.max(1, Math.min(50, Math.round(p.metros))) : undefined, lado: LADOS.find((l) => l === p.lado) }] : [],
         )
       : undefined,
+    palanquin: typeof s.palanquin === 'number' && s.palanquin >= 0 ? Math.max(1, Math.min(50, Math.round(s.palanquin))) : undefined,
     vistos: typeof s.vistos === 'number' && s.vistos >= 0 ? Math.min(99, Math.round(s.vistos)) : undefined,
     aviso: s.aviso === true,
     juntos: s.juntos === true,
     entre: esQuien(s.entre) ? s.entre : undefined,
     mudo: s.mudo === true,
-    rapida: s.rapida === true,
     oida: s.oida === true,
     antes: Array.isArray(s.antes) ? s.antes.slice(-10).flatMap((l) => (esQuien(l?.quien) && corta(l.texto, 240) ? { quien: l.quien, texto: corta(l.texto, 240) } : [])) : undefined,
     recuerdos: Array.isArray(s.recuerdos) ? s.recuerdos.slice(-NOTAS).flatMap((n) => corta(n, NOTA) || []) : undefined,
@@ -256,10 +252,13 @@ function contarRonda(lugar?: string, iba?: string, falta?: number, breve = false
 const OIDO = 8;
 
 /** Quién más hay por allí. Lo dice el juego: si no, juraría que no hay nadie. */
-function contarOtros({ presentes, juntos, momento }: Situacion) {
+function contarOtros({ presentes, palanquin, juntos, momento }: Situacion) {
   if (!presentes) return;
+  // Con ellos aún no se habla: que nadie ofrezca llamarlos.
+  const mozos = palanquin && `Junto al palanquín, a ${palanquin} metros, esperan de pie los dos porteadores, Douzi (el delgado, de chaqueta ocre) y Shitou (el fuerte, de azul oscuro). Están a lo suyo: no los saques tú ni los llames, pero si ella pregunta por ellos sabes quiénes son.`;
+  if (!presentes.length && mozos) return `${mozos} No hay nadie más por aquí cerca.`;
   if (!presentes.length) return 'Por aquí cerca no hay nadie más que Yun y tú. Si ella te señala a alguien, le dices que ahora no lo ves; no que no exista.';
-  return presentes
+  const otros = presentes
     .map(({ quien, metros, lado }) => {
       // Desde más lejos se le ve, pero no oye.
       if ((metros ?? 1) > OIDO) return `Se ve ${quien === 'dan' ? 'al príncipe Dan' : 'al intendente Shen'} a ${metros} metros${lado ? `, ${lado}` : ''}: desde allí no os oye.`;
@@ -268,6 +267,7 @@ function contarOtros({ presentes, juntos, momento }: Situacion) {
       return `El intendente Shen ${sitio}, y oye lo que se dice: con él delante llama señora a Yun y no digas nada que os comprometa, pero habla con naturalidad de todo lo demás.`;
     })
     .join(' ');
+  return mozos ? `${otros} ${mozos}` : otros;
 }
 
 /** De qué puede sacar conversación Dan: así no hablan siempre de lo mismo. */
@@ -420,7 +420,6 @@ Cómo contestas:
 - En español de España, como se habla de verdad cara a cara, y corto: una o dos frases, casi nunca más de treinta palabras en total. Solo si cuentas un recuerdo o te confías puedes llegar a cuatro frases. Di una sola cosa cada vez y deja sitio para que ella hable.
 - ${persona.trato}
 - Solo las palabras que dices en voz alta, siempre en primera persona: nunca cuentas lo que haces («${quien === 'dan' ? 'Dan' : 'Shen'} asiente», «la miro») ni te quedas sin decir nada. Sin acotaciones ni gestos (nada de «sonríe» entre rayas), comillas, listas ni emojis: todo lo que escribas se lee tal cual.
-- Empieza siempre por el tono con que lo dices, entre llaves y en tres a seis palabras. No se oye: es para la voz. Que salga de lo que sientes en ese momento y vaya cambiando: {con ironía, casi sonriendo}, {bajo, con miedo a que os oigan}, {seco, dolido}.
 - Tienes voluntad propia. Puedes preguntar, callarte algo, discrepar, molestarte o mentir. No acabes siempre con una pregunta ni repitas ideas o fórmulas que ya hayas usado: que os pueden oír lo dices una vez, no en cada respuesta.
 - Contesta siempre a lo último que te dice, antes que a nada de lo que tengas en la cabeza. Si te saluda, saluda; si bromea, puedes bromear; si te corrige o te repite algo, es que no la habías entendido: cambia de respuesta, no insistas en la tuya.
 - A veces hay alguien más en la charla. Entonces cada cosa lleva delante quién la dice («Yun dice: …», «${quien === 'dan' ? 'Shen' : 'Dan'} dice: …»). Los has oído a todos: tenlo en cuenta, puedes hablarle al uno o al otro y llamarlo por su nombre. Tú contestas solo por ti, nunca escribes lo que dice otro ni pones tu nombre delante. Si Yun os presenta, os señala o habla de quien está ahí, lo miras y le sigues la conversación.
@@ -490,7 +489,7 @@ async function* escribir({ turnos, situacion }: Peticion, papel: Papel, clave: s
   else if (resto.trim() && (motivo !== 'max_tokens' || !dichas)) yield resto;
 }
 
-/** Las dice según llegan, con la voz de siempre: mientras suena una, se prepara la siguiente. */
+/** Las dice según llegan, con su voz: mientras suena una, se prepara la siguiente. */
 async function* recitar(frases: AsyncIterable<string>, locutor: Locutor, clave: string, corte?: AbortSignal): AsyncGenerator<Frase> {
   const cola: Promise<Frase>[] = [];
   let avisar = () => {};
@@ -520,57 +519,21 @@ async function* recitar(frases: AsyncIterable<string>, locutor: Locutor, clave: 
   if (fallo) throw fallo;
 }
 
-/** La respuesta entera, actuada. Si Gemini falla o se queda sin cupo, sigue la voz de siempre por donde iba. */
-async function* interpretar(frases: string[], tono: string, locutor: Locutor, claves: Claves, corte?: AbortSignal): AsyncGenerator<Frase> {
-  const palabras = frases.join(' ').split(' ');
-  /** Las palabras que caben en ese rato: solo para recordar lo que se ha llegado a oír si ella interrumpe. */
-  const dichas = (segundos: number) => {
-    let letras = segundos * LETRAS_POR_SEGUNDO;
-    const van: string[] = [];
-    while (palabras.length && (letras > 0 || !van.length)) {
-      letras -= palabras[0].length + 1;
-      van.push(palabras.shift()!);
-    }
-    return van.join(' ');
-  };
-  try {
-    for await (const { audio, segundos, ultimo } of actuar(frases.join(' '), tono, locutor, claves.gemini!, corte)) {
-      yield { texto: ultimo ? palabras.splice(0).join(' ') : dichas(segundos), audio };
-    }
-  } catch (error) {
-    if (corte?.aborted) throw error;
-    console.warn(`Voz de reserva: ${error instanceof Error ? error.message : error}`);
-    if (palabras.length) yield* recitar(sueltas(palabras.join(' ')), locutor, claves.google, corte);
-  }
-}
-
-async function* sueltas(texto: string) {
-  const [frases, resto] = cortar(texto);
-  yield* frases;
-  if (resto.trim()) yield resto.trim();
-}
-
 async function* contestar(peticion: Peticion, papel: Papel, claves: Claves, corte?: AbortSignal): AsyncGenerator<Mensaje> {
   const { locutor, ronda }: Persona = PERSONAS[papel.quien];
   /** Lo que puede hacer cada uno: Dan va adonde quiere y Shen tiene su ronda. */
   const vale = (que: string, id: string) => que === 'esperar' || (que === 'venir' || (ronda ? que === 'seguir' || (que === 'ir' && !!donde(id)) : que !== 'seguir' && !!sitio(id)));
   let hace: string | undefined;
-  let tono = '';
   async function* habladas() {
     for await (const cruda of escribir(peticion, papel, claves.anthropic, corte)) {
       const marca = /\[\s*(irse|ir|venir|esperar|seguir)\b[\s:]*([\w-]*)/.exec(cruda);
       if (marca && vale(marca[1], marca[2])) hace = marca[1].startsWith('ir') ? `${marca[1]} ${marca[2]}` : marca[1];
-      tono ||= /\{([^}]{3,80})\}/.exec(cruda)?.[1].trim() ?? '';
       const texto = limpiar(cruda);
       if (/\p{L}/u.test(texto)) yield texto;
     }
   }
   if (peticion.situacion.mudo) {
     for await (const texto of habladas()) yield { texto, audio: '' };
-  } else if (claves.gemini && !peticion.situacion.rapida && hayActor()) {
-    const frases: string[] = [];
-    for await (const frase of habladas()) frases.push(frase);
-    if (frases.length) yield* interpretar(frases, tono, locutor, claves, corte);
   } else yield* recitar(habladas(), locutor, claves.google, corte);
   if (hace) yield { hace };
 }

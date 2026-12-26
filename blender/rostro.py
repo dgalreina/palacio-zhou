@@ -519,10 +519,11 @@ def color_mejilla(cuerpo, imagen, boca):
 DESDOBLA = 0.8  # Cuánto avanza el lienzo por cada metro que la piel se va hacia atrás.
 
 
-def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, doblez=None, fuerza_relieve=0.55, orilla=0.007, sombra=0.32):
+def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, doblez=None, fuerza_relieve=0.55, orilla=0.007, sombra=0.32, patillas=None, hebras=None):
     """Compone la piel y la deja en tres texturas: color, relieve y brillo.
     Con `doblez` (x, y) el lienzo no se proyecta de frente más allá de ese punto: sigue la piel hacia la sien.
-    `sombra`: cuánto oscurece la piel el pelo que nace en ella, y `orilla`, hasta dónde se difumina."""
+    `patillas(p)`: cuánto pelo pintado lleva la piel en ese punto. `sombra`: cuánto oscurece la piel el pelo que nace en ella, y `orilla`, hasta dónde se difumina.
+    `hebras`: en vez de difuminarse, la orilla se deshace en pelitos pintados de hasta ese largo, en metros."""
     datos = cuerpo.data
     mat = datos.materials[0]
     nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links
@@ -538,12 +539,29 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
     for i, r in enumerate(raices):
         arbol.insert(r, i)
     arbol.balance()
+    if hebras:
+        # Cuánto queda cada punto por dentro del nacimiento del pelo, y hacia dónde mira alrededor del moño: por ahí corren las hebras.
+        eje = eje_pelo[1].normalized()
+        lado = Vector((1, 0, 0))
+        delante = eje.cross(lado).normalized()
+
+        def polares(p):
+            d = p - eje_pelo[0]
+            return math.atan2(d.dot(lado), d.dot(delante)), d.angle(eje), d.length
+
+        giros, nacen, _ = np.array(sorted(polares(r) for r in raices)).T
+        nace = datos.attributes.new("nace", "FLOAT_VECTOR", "POINT")
+        for w in datos.vertices:
+            a, b, r = polares(w.co)
+            nace.data[w.index].vector = (math.cos(a), math.sin(a), (float(np.interp(a, giros, nacen, period=2 * math.pi)) - b) * r)
     atributo = datos.color_attributes.new("zonas", "FLOAT_COLOR", "POINT")
     for w in datos.vertices:
         frente = v.suave(*((-0.45, 0.0) if doblez else (0.10, 0.45)), -w.normal.y) if w.co.z > medidas.barbilla - 0.004 else 0
         cerca, _, lejos = arbol.find(w.co)
         bajo_pelo = (w.co - eje_pelo[0]).angle(eje_pelo[1]) < (cerca - eje_pelo[0]).angle(eje_pelo[1])
         raiz = (1 if bajo_pelo else v.suave(orilla, 0, lejos)) if w.co.z > medidas.nariz else 0
+        if patillas:
+            raiz = max(raiz, patillas(w.co))
         calido = v.suave(medidas.barbilla + 0.01, medidas.barbilla - 0.03, w.co.z)
         # Lo que queda detrás de los labios, a oscuras.
         dentro = abs(w.co.x) < medidas.semiboca and abs(w.co.z - medidas.boca) < 0.012
@@ -614,7 +632,20 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
     resto = mezcla(1.0, (*[float(c) for c in base], 1), detalle, "MULTIPLY")
     resto = mezcla(cuenta("MULTIPLY", zonas.outputs[2], 0.6), resto, mezcla(1.0, resto, (0.95, 0.86, 0.84, 1), "MULTIPLY"))
     color = mezcla(en_cara, resto, pintura.outputs[0])
-    color = mezcla(cuenta("MULTIPLY", zonas.outputs[1], sombra), color, (*[float(c) for c in color_pelo], 1))
+    raiz = zonas.outputs[1]
+    if hebras:
+        sitio = nodo("ShaderNodeSeparateXYZ", [(0, nodo("ShaderNodeAttribute", attribute_name="nace").outputs["Vector"])])
+        hondo = sitio.outputs[2]
+
+        def ruido(finas, largas):
+            q = nodo("ShaderNodeCombineXYZ", [(0, cuenta("MULTIPLY", sitio.outputs[0], finas)), (1, cuenta("MULTIPLY", sitio.outputs[1], finas)), (2, cuenta("MULTIPLY", hondo, largas))]).outputs[0]
+            return cuenta("SUBTRACT", nodo("ShaderNodeTexNoise", [("Vector", q), ("Scale", 1.0), ("Detail", 1.0)]).outputs[0], 0.5)
+
+        # Pelo a pelo y, además, por matas: la orilla no es una línea.
+        sale = cuenta("ADD", cuenta("MULTIPLY", ruido(240, 60), 2.6 * hebras), cuenta("MULTIPLY", ruido(17, 0), 0.8 * hebras))
+        raiz = nodo("ShaderNodeMapRange", [(0, cuenta("ADD", hondo, sale)), (1, -0.0022), (2, 0.0052)], interpolation_type="SMOOTHSTEP").outputs[0]
+        raiz = cuenta("MULTIPLY", raiz, nodo("ShaderNodeMapRange", [(0, p.outputs[2]), (1, medidas.nariz), (2, medidas.nariz + 0.01)]).outputs[0])
+    color = mezcla(cuenta("MULTIPLY", raiz, sombra), color, (*[float(c) for c in color_pelo], 1))
     oclusion = nodo("ShaderNodeAmbientOcclusion", [("Distance", 0.022)], only_local=True, samples=16)
     canales = nodo("ShaderNodeSeparateColor", [(0, datos_cara.outputs[0])])
     fuerza = nodo("ShaderNodeMix", [(0, en_cara), (2, 1.0), (3, canales.outputs[2])], data_type="FLOAT").outputs[0]
@@ -663,4 +694,6 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
     enlaces.new(nodo("ShaderNodeNormalMap", [("Color", quedan[1].outputs[0])]).outputs[0], bsdf.inputs["Normal"])
     enlaces.new(nodo("ShaderNodeSeparateColor", [(0, quedan[2].outputs[0])]).outputs[1], bsdf.inputs["Roughness"])
     datos.color_attributes.remove(datos.color_attributes["zonas"])
+    if hebras:
+        datos.attributes.remove(datos.attributes["nace"])
     datos.uv_layers.remove(datos.uv_layers["vieja"])

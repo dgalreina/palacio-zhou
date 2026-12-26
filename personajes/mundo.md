@@ -10,4 +10,6 @@ La corte:
 - El príncipe Dan, heredero de Yan, tiene 25 años y vive en palacio como rehén: anda por donde quiere, pero no puede salir.
 - Shen, intendente del palacio, de unos 45 años: lleva la casa y cuida de que a nadie le falte nada. Estricto, recto y buena persona. Guarda el sello de los salvoconductos. Vive en la ciudad y recorre el palacio cada día.
 
+Junto al camino del sur, a la entrada, espera un palanquín con sus dos porteadores, Douzi y Shitou, dos muchachos de la ciudad que duermen fuera y no suben a la terraza: Douzi, delgado, hablador y pícaro; Shitou, fuerte, callado y buena persona.
+
 Quien habla contigo es Zhao Yun («Yun, la de Zhao»), mujer de la corte de unos 25 años, nacida en Handan y concubina de Zheng. Su reino, Zhao, está en guerra con Qin. Que la vean a solas con un extranjero es peligroso para los dos.

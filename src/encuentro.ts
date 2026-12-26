@@ -29,6 +29,8 @@ const EN_PRIVADO = 7;
 /** Hasta dónde sabe cada uno que está el otro, si no hay pared por medio: mire o no hacia allí. */
 const PRESENTE = 13;
 const OJOS = 1.5;
+/** Hasta dónde distingue a los porteadores. */
+const A_LA_VISTA = 25;
 /** Grados de la reverencia de cada uno: a un príncipe se le hace más honda. */
 const REVERENCIA = { shen: 24, dan: 9 } as const;
 /** Segundos hasta que vuelven a tener ganas de charla, y las frases que caben en una, antes de que Shen se despida. */
@@ -112,9 +114,10 @@ export class Encuentro {
     private readonly deShen: Charla,
     private readonly ella: THREE.Vector3,
     private readonly bloques: readonly Bloque[],
+    private readonly mozos: readonly Personaje[],
   ) {
     const [suya, laOtra] = [deDan.situacion, deShen.situacion];
-    deDan.situacion = () => ({ ...suya(), presentes: this.presentes(dan, shen, 'shen'), antes: this.hablado });
+    deDan.situacion = () => ({ ...suya(), presentes: this.presentes(dan, shen, 'shen'), palanquin: this.palanquin(dan), antes: this.hablado });
     deShen.situacion = () => ({ ...laOtra(), ...this.loDeShen() });
     ronda.encargo = () => this.encargo;
     charlas.corro = (c) => (this.losTres ? [deDan, deShen] : [c]);
@@ -161,6 +164,16 @@ export class Encuentro {
     return [{ quien, metros: this.separados, lado }];
   }
 
+  /** Metros hasta los porteadores, si no hay pared por medio: con ellos a la vista, no puede decir que allí no hay nadie. */
+  private palanquin({ grupo }: Personaje): number | undefined {
+    const o = grupo.position;
+    const ve = ({ grupo: { position: p } }: Personaje) => {
+      const lejos = p.distanceTo(o);
+      return lejos < A_LA_VISTA && distanciaLibre(this.bloques, { x: o.x, y: o.y + OJOS, z: o.z }, { x: (p.x - o.x) / lejos, y: (p.y - o.y) / lejos, z: (p.z - o.z) / lejos }, lejos, 0) >= lejos - 0.4;
+    };
+    return this.mozos.some(ve) ? Math.min(...this.mozos.map((m) => m.grupo.position.distanceTo(o))) : undefined;
+  }
+
   private loDeShen(): Partial<Situacion> {
     this.diciendolo = !!this.encargo;
     return {
@@ -169,6 +182,7 @@ export class Encuentro {
       aviso: this.recuerdo.pendiente && this.enPrivado,
       juntos: this.seTienen && this.separados < SE_FIJA + 1 && this.juntos,
       presentes: this.presentes(this.shen, this.dan, 'dan'),
+      palanquin: this.palanquin(this.shen),
     };
   }
 
