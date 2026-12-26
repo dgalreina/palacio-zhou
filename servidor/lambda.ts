@@ -1,8 +1,10 @@
 import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import type { Writable } from 'node:stream';
 import dan from '../personajes/dan.json';
+import douzi from '../personajes/douzi.json';
 import mundo from '../personajes/mundo.md';
 import shen from '../personajes/shen.json';
+import shitou from '../personajes/shitou.json';
 import { atender, conQuien, PeticionMala, type Claves } from './charla.ts';
 import type { Quien } from './personas.ts';
 
@@ -21,7 +23,7 @@ declare const awslambda: {
 };
 
 const { ORIGEN, CLAVE_ANTHROPIC, CLAVE_GOOGLE } = process.env as Record<string, string>;
-const FICHAS: Record<Quien, object> = { dan, shen };
+const FICHAS: Record<Quien, object> = { dan, shen, douzi, shitou };
 let claves: Promise<Claves> | undefined;
 
 async function pedirClaves(): Promise<Claves> {

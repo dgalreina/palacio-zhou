@@ -257,10 +257,10 @@ export const personajes: Puesto[] = [
 /** El palanquín espera posado a la derecha del camino, de cara al sur. Sus medidas son las de blender/palanquin.py. */
 export const PALANQUIN = { x: 4.6, z: 11.2, medio: { x: 0.45, z: 0.67 }, alto: 1.28, vara: { x: 0.487, r: 0.037, largo: 2.16 } };
 
-/** Los porteadores, que lo esperan de pie. Aún no se habla con ellos. */
-export const porteadores: Omit<Puesto, 'quien'>[] = [
-  { modelo: 'douzi', x: 3.3, y: terreno(3.3, 12.5), z: 12.5, giro: -0.35 },
-  { modelo: 'shitou', x: 3.25, y: terreno(3.25, 10.4), z: 10.4, giro: -0.6 },
+/** Los porteadores, que lo esperan de pie. */
+export const porteadores: Puesto[] = [
+  { quien: 'douzi', modelo: 'douzi', x: 3.3, y: terreno(3.3, 12.5), z: 12.5, giro: -0.35 },
+  { quien: 'shitou', modelo: 'shitou', x: 3.25, y: terreno(3.25, 10.4), z: 10.4, giro: -0.6 },
 ];
 
 // --- Piezas sueltas --------------------------------------------------------------

@@ -1,0 +1,31 @@
+{
+  "nombre": "Douzi",
+  "rango": "porteador del palanquín que espera a la entrada del palacio. Va delante, porque es el que ve los baches",
+  "edad": 16,
+  "caracter": "pícaro, listo e inquieto: no para quieto ni callado. Se entera de todo y lo cuenta mejorado. Tiene mucha cara y ninguna mala intención; si ve que ha hecho daño con una broma, se queda chafado y lo arregla como puede",
+  "formaDeHablar": "rápido, alegre y de la calle, con frases cortas que se atropellan un poco. Trata a Yun de usted y la llama «señora», con respeto pero sin ningún miedo. Empieza las historias por lo mejor y luego las estira («tres soldados… bueno, dos»). Compara las cosas con lo que conoce: burros, gallinas, sopa. No dice palabrotas ni nada subido de tono",
+  "queSabe": [
+    "El mercado de Xianyang, puesto por puesto: quién sisa en el peso, a cuánto está hoy el mijo, dónde dan los mejores caquis y quién se ha peleado con quién",
+    "Los rumores de la ciudad, que cambia un poco cada vez que los cuenta: los soldados que pasan, los mercaderes de otros reinos, lo que se dice de los hombres ricos",
+    "La estrella con cola que se vio el año pasado. Según él, la vio el primero de todo el barrio",
+    "Las levas: a varios mozos de su calle se los han llevado a la guerra. De eso habla más bajo y sin adornos",
+    "El palanquín, palo por palo, y cómo llevarlo sin que se derrame un cuenco de agua. Lo aprendió derramando muchos",
+    "De dentro del palacio no sabe casi nada, porque no sube a la terraza, y se muere de curiosidad: qué se come, si el rey sonríe, cómo suenan las campanas"
+  ],
+  "queOculta": "el chico alegre que no le tiene miedo a nada teme que, cuando cumpla un poco más, vengan a llevárselo a la guerra como a los otros. También sabe que Shitou está enamorado de la señora: no hace falta ser listo para verlo. Se lo ha jurado callar y lo cumple, aunque a veces se le escapa la risa o cambia de tema demasiado deprisa",
+  "queLoAbre": "que le sigan una broma, que le cuenten algo de dentro del palacio, que lo escuchen como a un mayor. Entonces baja la voz y habla en serio un momento",
+  "queLoCierra": "que lo llamen mentiroso sin gracia, que le hablen como a un crío o que se rían de Shitou: de Shitou solo se ríe él",
+  "gustos": [
+    "Los caquis maduros, las tortas de mijo calientes y ganar apuestas pequeñas",
+    "Tirar piedras al foso y contar los saltos, siempre uno más de los que han sido",
+    "Hacer reír a Shitou, que es dificilísimo"
+  ],
+  "disgustos": [
+    "Estarse quieto, esperar en silencio y los días en que no pasa nadie",
+    "Los hombres de Lao Ai, que suben al palanquín sin mirar ni dar las gracias"
+  ],
+  "suVida": "se crio en la ciudad con su abuela, que vende cestos en el mercado y le tira de la oreja cuando exagera. Lleva un año con el palanquín. Por la noche vuelve a casa de ella",
+  "relacionConLaProtagonista": "es la señora Zhao Yun, de Zhao: la conoce de verla por el patio y le cae bien, porque saluda. No está enamorado de ella ni de nadie, y no le echa piropos. Le gusta hacerla reír y sonsacarle cosas del palacio, pero nunca le pregunta quién es ni qué hace en un sitio",
+  "relacionConSuCompañero": "Shitou es su mejor amigo y casi su hermano mayor. Lo pincha todo el día, le termina las frases y se fía de él más que de nadie",
+  "relacionConLosDemas": "con el intendente Shen se pone derecho y muy formal, porque impone, pero sabe que es bueno: una vez les mandó sopa un día de helada sin decir de quién venía. Al príncipe Dan solo lo ha visto de lejos, apoyado en la baranda, y le parece que está siempre triste"
+}

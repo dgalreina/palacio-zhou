@@ -20,8 +20,8 @@ const DIENTES = [0.5, 0.46, 0.39] as const;
 
 /**
  * Las demás caras se miden llevándolas a la suya: lo que hay que subir y adelantar la rendija de los labios, y cuánto
- * se estrecha la boca. La de Shen sale de blender/funcionario.py,
- * salvo `adelanta`: si se queda corto, el hueco de la boca se sale por la comisura y tiñe de rojo la barbilla.
+ * se estrecha la boca. La de Shen sale de blender/funcionario.py
+ * y las de los porteadores, de blender/porteador.py, salvo `adelanta`: si se queda corto, el hueco de la boca se sale por la comisura y tiñe de rojo la barbilla.
  */
 interface Cara {
   sube: number;
@@ -29,7 +29,7 @@ interface Cara {
   estrecha: number;
 }
 const DAN: Cara = { sube: 0, adelanta: 0, estrecha: 1 };
-const CARAS: Record<string, Cara> = { funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 } };
+const CARAS: Record<string, Cara> = { funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 }, douzi: { sube: 0.1629, adelanta: -0.0045, estrecha: 0.849 }, shitou: { sube: 0.0328, adelanta: -0.005, estrecha: 0.885 } };
 
 type Puntos = Pick<THREE.BufferAttribute, 'count' | 'getX' | 'getY' | 'getZ'>;
 function llevar(g: THREE.BufferGeometry, { sube, adelanta, estrecha }: Cara): Puntos {
@@ -182,6 +182,20 @@ function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, es
   malla.bind(cuerpo.skeleton, cuerpo.bindMatrix);
 }
 
+function dejarCrecer(barba: THREE.Mesh, cara: Cara, p: Puntos, sigue: ArrayLike<number>, piel: readonly number[], ceja: number) {
+  const q = llevar(barba.geometry, cara);
+  const suya = Float32Array.from({ length: q.count }, (_, i) => {
+    let cerca = Infinity;
+    let w = 0;
+    for (const j of piel) {
+      const d = (p.getX(j) - q.getX(i)) ** 2 + (p.getY(j) - q.getY(i)) ** 2 + (p.getZ(j) - q.getZ(i)) ** 2;
+      if (d < cerca) [cerca, w] = [d, sigue[j]!];
+    }
+    return w;
+  });
+  deformar(barba, q, suya, ceja);
+}
+
 /** Prepara la cara para hablar. Devuelve las mallas cuyas formas hay que mover. */
 export function prepararBoca(modelo: THREE.Object3D): THREE.Mesh[] {
   let cuerpo: THREE.SkinnedMesh | undefined;
@@ -194,30 +208,20 @@ export function prepararBoca(modelo: THREE.Object3D): THREE.Mesh[] {
     if (name === 'barba') barba = o;
     if (name === 'ojo') ojos = o;
   });
-  if (!cuerpo || !barba || !ojos) return [];
+  if (!cuerpo || !ojos) return [];
   const cara = CARAS[(cuerpo.material as THREE.Material).name.replace(/\.?body$/, '')] ?? DAN;
   const p = llevar(cuerpo.geometry, cara);
-  const q = llevar(barba.geometry, cara);
   const { sigue, garganta, piel } = medir(cuerpo.geometry, p);
   ojos.geometry.computeBoundingBox();
   const ceja = ojos.geometry.boundingBox!.getCenter(new THREE.Vector3()).y + 0.024 + cara.sube;
   deformar(cuerpo, p, sigue, ceja);
 
-  // Cada pelo de la barba sigue al punto de piel que tiene más cerca.
-  const suya = Float32Array.from({ length: q.count }, (_, i) => {
-    let cerca = Infinity;
-    let w = 0;
-    for (const j of piel) {
-      const d = (p.getX(j) - q.getX(i)) ** 2 + (p.getY(j) - q.getY(i)) ** 2 + (p.getZ(j) - q.getZ(i)) ** 2;
-      if (d < cerca) [cerca, w] = [d, sigue[j]!];
-    }
-    return w;
-  });
-  deformar(barba, q, suya, ceja);
+  // Cada pelo de la barba, si la lleva, sigue al punto de piel que tiene más cerca.
+  if (barba) dejarCrecer(barba, cara, p, sigue, piel, ceja);
 
   cuerpo.geometry.setAttribute('garganta', new THREE.Float32BufferAttribute(garganta, 1));
   const material = cuerpo.material as THREE.MeshStandardNodeMaterial;
   material.colorNode = ((material.colorNode as THREE.Node<'vec4'> | null) ?? texture(material.map!)).mul(mix(vec3(1), vec3(...GARGANTA), attribute<'float'>('garganta', 'float')));
   dientes(cuerpo, cuerpo.skeleton.bones.findIndex((b) => b.name === 'mixamorigHead'), cara);
-  return [cuerpo, barba];
+  return barba ? [cuerpo, barba] : [cuerpo];
 }

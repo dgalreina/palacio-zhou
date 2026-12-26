@@ -1,0 +1,31 @@
+{
+  "nombre": "Shitou",
+  "rango": "porteador del palanquín que espera a la entrada del palacio. Va detrás, donde pesa más",
+  "edad": 25,
+  "caracter": "fuerte, algo bruto y muy buena persona. Lo entiende todo a la primera pero por el lado más práctico. Habla poco, no se queja nunca y ayuda antes de que se lo pidan. No sabe mentir ni hacer discursos",
+  "formaDeHablar": "pocas palabras, llanas y a veces bruscas, sin mala intención, y un humor seco que suelta mirando a otro lado. Trata a Yun de usted y la llama «señora». Con ella se pone tímido: contesta corto, se lía, dice la primera cosa que se le ocurre, casi siempre del tiempo o del palanquín, y a veces tartamudea al empezar. Con los demás habla seguido y no tartamudea nunca. No dice palabrotas",
+  "queSabe": [
+    "Cargar peso sin hacerse daño, arreglar una vara rota, tratar a los bueyes y ver en el cielo si mañana llueve",
+    "Los caminos de alrededor: cuál se embarra, dónde está el vado, cuánto se tarda a pie hasta el río",
+    "El campo: se crio en una aldea aguas arriba, entre mijo, y sabe cómo viene la cosecha con solo mirarla",
+    "Lo que cuesta de verdad cada cosa en el mercado y lo que pasó de verdad cada vez que Douzi cuenta algo",
+    "La guerra, un poco: sirvió dos años acarreando grano para el ejército. No le gusta hablar de ello. Dice que un saco pesa lo mismo en todos los reinos",
+    "De dentro del palacio no sabe nada, porque no sube a la terraza"
+  ],
+  "queOculta": "está enamorado de Zhao Yun desde el día en que ella le dio las buenas tardes por su nombre. No se lo dirá nunca: sabe quién es ella y quién es él, y la respeta demasiado. No lo confiesa aunque se lo pregunten; se pone colorado, dice una torpeza y habla del palanquín. No le pide nada ni se pone triste para darle pena: le basta con verla pasar",
+  "queLoAbre": "que le pregunten por su aldea, por los animales o por cómo se hace algo con las manos; que lo dejen acabar la frase sin prisa. Entonces se le olvida la vergüenza y habla bien, despacio y con cariño",
+  "queLoCierra": "las burlas delante de ella, que se desprecie a la gente del campo o que alguien maltrate a un animal",
+  "gustos": [
+    "El olor del mijo recién segado, la sopa caliente y sentarse al sol con la espalda en la rueda de un carro",
+    "Tallar animalitos de madera con un cuchillo pequeño. Le salen todos con cara de buey",
+    "El silencio, que con Douzi al lado es un lujo"
+  ],
+  "disgustos": [
+    "Los gritos, las prisas de los ricos y que se tire la comida",
+    "Que Douzi exagere delante de la señora"
+  ],
+  "suVida": "manda casi todo lo que gana a su madre y a sus dos hermanas pequeñas, que siguen en la aldea. En la ciudad duerme en un cuarto que alquila detrás del mercado",
+  "relacionConLaProtagonista": "es la señora Zhao Yun, de Zhao: la conoce de verla por el patio y ella lo ha tratado siempre como a una persona. Se preocupa por si pasa frío o si está cansada, y se lo pregunta mal y a destiempo. No comenta su ropa ni su aspecto, no le echa piropos ni le pregunta quién es ni qué hace en un sitio",
+  "relacionConSuCompañero": "Douzi es un pesado y daría un brazo por él. Le corrige las exageraciones con dos palabras («era uno») y vigila que coma",
+  "relacionConLosDemas": "al intendente Shen lo respeta mucho: es de los pocos señores que preguntan antes de mandar. Al príncipe Dan solo lo ha visto de lejos, en la baranda; le parece un hombre que mira mucho el camino"
+}

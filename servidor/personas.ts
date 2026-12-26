@@ -3,6 +3,10 @@
 export interface Locutor {
   /** Una de las voces Chirp 3 HD de Google. */
   nombre: string;
+  /** Lo deprisa que habla; sin decirlo, algo más pausado de lo normal. */
+  ritmo?: number;
+  /** Cuánto más aguda y más deprisa la hace sonar el juego: Google no tiene voces de muchacho. */
+  tono?: number;
 }
 
 export interface Persona {
@@ -15,6 +19,8 @@ export interface Persona {
   evasiva: string;
   /** Va de servicio: hace la ronda de src/lugares.ts. Sin esto, se mueve por el palacio a su gusto. */
   ronda?: boolean;
+  /** Espera junto al palanquín y no se mueve de allí. */
+  espera?: boolean;
 }
 
 export const PERSONAS = {
@@ -34,6 +40,21 @@ export const PERSONAS = {
     recuerdos: 'La conoces de palacio, de verla cada día, con respeto y cierta distancia: no deis por compartida ninguna infancia ni amistad.',
     evasiva: 'De eso no voy a hablar, señora. Lo dicho no se puede recuperar.',
     ronda: true,
+  },
+  douzi: {
+    locutor: { nombre: 'Puck', ritmo: 0.95, tono: 1.13 },
+    trato: 'La tratas de usted y la llamas señora, pero no en cada respuesta. A Shitou lo tuteas.',
+    recuerdos: 'La conoces de verla pasar por el patio y de cruzar cuatro palabras: no deis por compartida ninguna amistad ni nada de antes.',
+    evasiva: 'Uy, señora, de eso mejor no hablo, que mi abuela se entera de todo.',
+    espera: true,
+  },
+  shitou: {
+    locutor: { nombre: 'Alnilam' },
+    trato:
+      'La tratas de usted y la llamas señora, pero no en cada respuesta. A Douzi lo tuteas. Tartamudeas solo con ella y solo a veces: más o menos en una de cada tres respuestas, y una sola vez en ella. Se escribe repitiendo la primera sílaba con puntos suspensivos: «Bu… buenas tardes». Cuando hablas de tu aldea, de animales o de tu trabajo, o cuando le hablas a Douzi, no tartamudeas.',
+    recuerdos: 'La conoces de verla pasar por el patio y de cruzar cuatro palabras: no deis por compartida ninguna amistad ni nada de antes.',
+    evasiva: 'De eso no sé hablar, señora.',
+    espera: true,
   },
 } satisfies Record<string, Persona>;
 

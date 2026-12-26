@@ -35,8 +35,11 @@ const GANAS = 0.4;
 const LLAMA: Record<Quien, RegExp> = {
   dan: /^\W*(?:(?:oye|mira|eh|y|hola),?\s+)?(?:dan|príncipe|alteza)(?!\p{L})/iu,
   shen: /^\W*(?:(?:oiga|mire|eh|y|hola),?\s+)?(?:shen|chen|sen|intendente)(?!\p{L})/iu,
+  // El dictado los escribe como puede.
+  douzi: /^\W*(?:(?:oye|mira|eh|y|hola),?\s+)?(?:d[ou]+[tcsz]+[iy]|touts|touzi)(?!\p{L})/iu,
+  shitou: /^\W*(?:(?:oye|mira|eh|y|hola),?\s+)?(?:[sc]h?i+t+o+u?)(?!\p{L})/iu,
 };
-const NOMBRES = { ella: 'Yun', dan: 'Dan', shen: 'Shen' } as const;
+const NOMBRES = { ella: 'Yun', dan: 'Dan', shen: 'Shen', douzi: 'Douzi', shitou: 'Shitou' } as const;
 
 const pasan = (segundos: number) => new Promise<void>((sigue) => setTimeout(sigue, segundos * 1000));
 /** Lo que se tarda en decir algo, para cuando no se oye. */
@@ -48,7 +51,7 @@ type Estado = Animo['estado'];
 const ROTULOS: Record<Estado, string> = { libre: 'Hablar', escucha: 'Te escucha…', piensa: '…', habla: 'Interrumpir' };
 
 /** Dónde guarda cada uno lo suyo. Shen estrenó cajón al cambiar de oficio: con lo hablado de antes, seguía con las mismas manías. */
-const CAJON: Record<Quien, string> = { dan: 'dan', shen: 'intendente' };
+const CAJON: Record<Quien, string> = { dan: 'dan', shen: 'intendente', douzi: 'douzi', shitou: 'shitou' };
 
 function recordar(memoria: string): Turno[] {
   try {
@@ -732,7 +735,7 @@ export class Charla {
       alEmpezar();
       await pasan(1 + aTexto(frases).length / LETRAS_POR_SEGUNDO);
     } else {
-      await Promise.all(frases.map(({ audio }, i) => altavoz.decir(audio, i ? () => {} : alEmpezar, corte))).catch(() => {});
+      await Promise.all(frases.map(({ audio, tono }, i) => altavoz.decir(audio, i ? () => {} : alEmpezar, corte, tono))).catch(() => {});
     }
     if (corte.aborted) return false;
     this.aparte = false;
@@ -889,7 +892,7 @@ export class Charla {
         else if ('hace' in mensaje) hace = mensaje.hace;
         else if ('texto' in mensaje) {
           todo += ` ${mensaje.texto}`;
-          sonando.push(this.comun.altavoz.decir(mensaje.audio, () => oida(mensaje.texto), corte));
+          sonando.push(this.comun.altavoz.decir(mensaje.audio, () => oida(mensaje.texto), corte, mensaje.tono));
         }
       }
     }
