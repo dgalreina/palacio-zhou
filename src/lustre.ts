@@ -5,6 +5,7 @@ import {
   luminance,
   materialColor,
   mix,
+  mx_noise_float,
   normalView,
   pmremTexture,
   positionViewDirection,
@@ -14,7 +15,9 @@ import {
   vec3,
 } from 'three/tsl';
 import { con } from './acabado';
+import { alta } from './calidad';
 import type { Luces } from './luz';
+import { reflejar } from './realce';
 import { CENTRO_SALON, rampas, SALON, SALON_ALTO } from './plano';
 
 /** Lo pulido del palacio: rugosidad del reflejo y cuánto refleja de frente. */
@@ -27,7 +30,8 @@ const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
   placa: { rugoso: 0.3, fuerza: 1 },
   friso: { rugoso: 0.3, fuerza: 0.03 },
   seda: { rugoso: 0.55, fuerza: 0.012 },
-  cinabrio: { rugoso: 0.35, fuerza: 0.022 },
+  // El suelo rojo de los salones. En alta, laca pulida: se ven en él las llamas y quien está de pie.
+  cinabrio: alta ? { rugoso: 0.13, fuerza: 0.06 } : { rugoso: 0.35, fuerza: 0.022 },
 };
 
 /**
@@ -75,5 +79,11 @@ function pulir(original: THREE.MeshStandardMaterial, { rugoso, fuerza }: { rugos
   } else {
     material.emissiveNode = reflejo.mul(rasante.mul(0.25 * (1 - rugoso)).add(fuerza));
   }
+  if (alta && material.name === 'cinabrio') {
+    // Pisado durante años: unas partes brillan más que otras.
+    const gastado = mx_noise_float(positionWorld.mul(1.7)).mul(0.5).add(mx_noise_float(positionWorld.mul(6)).mul(0.25)).toVar();
+    material.roughness = 0.24;
+    reflejar(material, 0.11, gastado.mul(0.04).add(rugoso));
+  } else reflejar(material, fuerza, rugoso);
   return material;
 }

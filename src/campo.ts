@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, float, materialColor, max, mix, mrt, mx_noise_float, normalView, positionLocal, positionWorld, smoothstep, step, texture, time, transformNormalToView, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { alta } from './calidad';
+import { darRelieve } from './relieve';
 import { HOJAS_NORMAL } from './acabado';
 import { dado } from './azar';
 import { SOL_DIRECCION } from './escena';
@@ -35,6 +37,7 @@ export function vestirTierra(original: THREE.MeshStandardMaterial) {
   const briznas = mx_noise_float(p.mul(11)).mul(0.28).add(mx_noise_float(p.mul(0.05)).mul(0.22)).add(1);
   const tono = mx_noise_float(p.mul(0.12)).mul(0.12).add(1);
   material.colorNode = materialColor.mul(tono).mul(mix(vec3(1), vec3(1.42, 1.38, 0.86).mul(briznas), cubre));
+  if (alta) darRelieve(material, cubre);
   return material as unknown as THREE.MeshStandardMaterial;
 }
 

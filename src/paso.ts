@@ -5,7 +5,7 @@ import { Empuje } from './empuje';
 import { ALTO, FRENTE, LADO, type Huesos } from './huesos';
 
 /** Metros que avanza con dos pasos, al ritmo de `PASEO`. */
-const ZANCADA = 1.08;
+const ZANCADA = 1.02;
 /** Lo mismo en una escalera: un peldaño por paso, que son de 40 cm. */
 const ZANCADA_ESCALERA = 0.8;
 /** Parte de la zancada que cada pie pasa en el suelo. */
@@ -13,6 +13,10 @@ const PISA = 0.62;
 /** Grados que levanta la punta al posar el talón, y el talón al despegar. */
 const PUNTA = 15;
 const TALON = 34;
+/** Lo que el talón sigue subiendo nada más despegar. */
+const RECOGE = 13;
+/** Parte de la zancada que el cuerpo va por delante del centro de la pisada: el pie se posa cerca y se despega lejos. */
+const DELANTERO = 0.045;
 /** Lo que levanta el pie al pasarlo, y lo que se acercan los pies al centro, de pie y andando. */
 const ALZA = 0.03;
 const JUNTA = [0.022, 0.066] as const;
@@ -58,16 +62,24 @@ type Suelo = (x: number, z: number) => number;
 /** Cada cuánto se tantea el suelo bajo la suela, y a partir de qué salto es un peldaño y no una cuesta. */
 const TANTEO = 0.09;
 const PELDANO = 0.09;
+/** Momento del ciclo en que la cadera va más baja y el cuerpo más deprisa: con los dos pies en el suelo. */
+const HONDO = 0.045;
 /** Metros por segundo a los que, como mucho, sube o baja un pie que cambia de peldaño. */
 const ALZADA = 2.6;
 /** Y a los que sube o baja la cadera. */
 const HUNDE = 0.5;
+/** Grados que adelanta la cadera de la pierna que avanza. */
+const TUERCE = 4.5;
 /** En una escalera, además, la cadera sube cuanto dé la pierna: el cuerpo llega con retraso y se subía en cuclillas. */
 const ESTIRA = 0.35;
 /** Metros por segundo a los que, como mucho, sube y baja el cuerpo en una escalera: lo justo para no ir a tirones. */
 const [SUBE, CAE] = [0.36, 0.48];
-/** Lo que va siempre agachado en llano: con la pierna recta del todo, botaba a cada paso. */
-const AFLOJA = 0.012;
+/** De lo que la cadera tendría que bajar y subir con las piernas rectas, lo que hace: el resto lo absorben las rodillas. */
+const BOTE = 0.62;
+/** Metros que se adelanta y se atrasa el cuerpo: se frena al posar un pie y se impulsa al despegar el otro. */
+const VAIVEN = 0.007;
+/** Puntos de medio ciclo en que se mira cuánto hay que bajar. */
+const MIRADAS = 12;
 /** Lo que se puede adelantar o atrasar un pie para caber entero en su peldaño, y de dónde a dónde llega la suela. */
 const ACOMODA = 0.3;
 /** Lo que prefiere estirarse antes que poner los dos pies en el mismo peldaño, o saltarse uno. */
@@ -204,6 +216,7 @@ export class Paso {
   private brio = 0;
   private antes = 0;
   private baja = 0;
+  private demas = 0;
   private alto?: number;
   private subiendo = 0;
   private readonly huellas: readonly [Huella, Huella];
@@ -249,20 +262,50 @@ export class Paso {
       z = abre * (1 - 2 * u);
       giro = -punta * (1 - smoothstep(u, 0, 0.2)) + TALON * smoothstep(u, 0.6, 1.15) * 1.25;
     } else {
-      // Sale y llega con la velocidad del suelo, para no dar tirones.
+      // Sale con la velocidad del suelo y llega con la mitad, para no dar tirones ni pasarse de largo.
       const u = (t - PISA) / (1 - PISA);
       const m = -largo * (1 - PISA);
       const [u2, u3] = [u * u, u * u * u];
-      z = -abre * (2 * u3 - 3 * u2 + 1) + m * (u3 - 2 * u2 + u) + abre * (3 * u2 - 2 * u3) + m * (u3 - u2);
+      z = -abre * (2 * u3 - 3 * u2 + 1) + m * (u3 - 2 * u2 + u) + abre * (3 * u2 - 2 * u3) + m * 0.5 * (u3 - u2);
       const despega = TALON * smoothstep(1, 0.6, 1.15) * 1.25;
-      giro = despega * (1 - smoothstep(u, 0, 0.55)) - punta * smoothstep(u, 0.5, 0.95);
+      giro = despega * (1 - smoothstep(u, 0.02, 0.66)) + RECOGE * Math.sin(Math.PI * clamp(u / 0.5, 0, 1)) - punta * smoothstep(u, 0.5, 0.95);
       y = ALZA * Math.sin(Math.PI * u) ** 1.3 * brio;
     }
     giro *= brio;
+    z -= DELANTERO * largo * (1 - escalera);
     // Gira sobre la punta o sobre el talón, que son los que tocan.
     const apoyo = giro > 0 ? -DELANTE : ATRAS;
     const [s, c] = [Math.sin(degToRad(giro)), Math.cos(degToRad(giro))];
     return { z: PIE[0] + z - apoyo + TOBILLO * s + apoyo * c, y: y + TOBILLO * c - apoyo * s, giro, enSuelo, base: z, aire: enSuelo ? undefined : (t - PISA) / (1 - PISA) };
+  }
+
+  /**
+   * Lo que baja la cadera en llano: una onda suave, la más alta que deja llegar a las dos piernas en todo el ciclo.
+   * Bajarla solo cuando hacía falta la dejaba caer de golpe y luego quieta arriba: parecía que se paraba a cada paso.
+   */
+  private onda(largo: number, brio: number, tuerce: number) {
+    const faltan: number[] = [];
+    for (let k = 0; k < MIRADAS; k++) {
+      const t = k / MIRADAS / 2;
+      const pie = [this.pisada(t, largo, brio, 0), this.pisada(t + 0.5, largo, brio, 0)];
+      faltan.push(
+        Math.max(
+          ...pie.map((p, i) => {
+            if (!p.enSuelo) return 0; // Por el aire da igual que no llegue del todo.
+            const z = CADERA[0] + this.vaiven(t) * brio + (i ? 1 : -1) * MEDIA * Math.sin(degToRad(tuerce * brio * Math.cos(2 * Math.PI * t)));
+            return CADERA[1] - p.y - Math.sqrt(LARGA ** 2 - (p.z - z) ** 2);
+          }),
+        ),
+      );
+    }
+    const hondo = (BOTE / 2) * (Math.max(...faltan) - Math.min(...faltan));
+    const ola = (t: number) => hondo * Math.cos(4 * Math.PI * (t - HONDO));
+    const media = Math.max(...faltan.map((f, k) => f - ola(k / MIRADAS / 2)));
+    return media + ola(this.fase);
+  }
+
+  private vaiven(t: number) {
+    return VAIVEN * Math.sin(4 * Math.PI * (t - HONDO));
   }
 
   /** Metros por segundo, radianes por segundo y, de 0 a 1, si va por una escalera. La altura de cada pie la busca él. */
@@ -279,7 +322,7 @@ export class Paso {
     const recoloca = frena && fuera > SUELTO;
     const gira = Math.abs(vuelta) > 0.25;
     const quieto = rapidez < 0.02 && !recoloca && !gira;
-    const ritmo = Math.max(rapidez / paso, recoloca ? RECOLOCA : 0, gira ? Math.max(RECOLOCA, Math.abs(vuelta) * 0.85) : 0);
+    const ritmo = Math.max(rapidez / paso, recoloca ? RECOLOCA * (1 - smoothstep(c, 0.35, 0.85)) : 0, gira ? Math.max(RECOLOCA, Math.abs(vuelta) * 0.85) : 0);
     // En una escalera, el paso se atrasa o se adelanta hasta ir a la par de los peldaños.
     const corre = this.huellas[this.fase > PISA ? 0 : 1].corre;
     if (!quieto) this.fase = (this.fase + ritmo * (1 - clamp(corre * 1.5, -0.3, 0.3) * escalera) * dt) % 1;
@@ -298,7 +341,7 @@ export class Paso {
     tela.onda.value.set(this.fase * 4 * Math.PI, 0.007 * brio);
     if (quieto && brio < 0.01 && fuera < 0.002) {
       this.fase = this.fase > 0.06 && this.fase < 0.56 ? LISTO - 0.5 : LISTO;
-      this.baja = 0;
+      this.baja = this.demas = 0;
       tela.izquierda.value.set(0, 0);
       tela.derecha.value.set(0, 0);
       for (const [nombre, s] of [['Left', 1], ['Right', -1]] as const) {
@@ -313,25 +356,29 @@ export class Paso {
     const f = this.fase * 2 * Math.PI;
     // Pasa el peso al pie que pisa y adelanta un poco la cadera de la pierna que avanza.
     const lado = 0.016 * Math.sin(f - 0.35) * brio;
-    const tuerce = -3 * Math.cos(f) * brio;
+    const tuerce = -TUERCE * Math.cos(f) * brio;
+    const adelanta = this.vaiven(this.fase) * brio * (1 - escalera);
     const cae = 1.2 * Math.sin(f) * brio;
     const pies = ([1, -1] as const).map((s) => {
       const pie = this.pisada((this.fase + (s > 0 ? 0 : 0.5)) % 1, largo, brio, escalera);
       const huella = this.huellas[s > 0 ? 0 : 1];
       if (quieto) huella.soltar(dt, this.cuerpo);
-      else huella.seguir(this.cuerpo, s * (MEDIA - junta), pie.base, pie.aire, clamp(vuelta * 0.18, -0.35, 0.35), (largo * PISA) / 2 + ((1 - (pie.aire ?? 1)) * (1 - PISA) * rapidez) / Math.max(ritmo, 0.1), this.huellas[s > 0 ? 1 : 0].alto, dt);
+      else huella.seguir(this.cuerpo, s * (MEDIA - junta), pie.base, pie.aire, clamp(vuelta * 0.18, -0.35, 0.35), largo * (PISA / 2 - DELANTERO * (1 - escalera)) + ((1 - (pie.aire ?? 1)) * (1 - PISA) * rapidez) / Math.max(ritmo, 0.1), this.huellas[s > 0 ? 1 : 0].alto, dt);
       pie.z += huella.z;
       pie.y += huella.alto - this.cuerpo.position.y;
-      const cadera = [CADERA[0] - s * MEDIA * Math.sin(degToRad(tuerce)), CADERA[1] + s * MEDIA * Math.sin(degToRad(cae))] as const;
+      const cadera = [CADERA[0] + adelanta - s * MEDIA * Math.sin(degToRad(tuerce)), CADERA[1] + s * MEDIA * Math.sin(degToRad(cae))] as const;
       return { s, pie, cadera, huella, pesa: pie.y + huella.pesa - huella.alto };
     });
     // Baja la cadera lo justo para que lleguen los dos pies.
     const faltan = pies.map(({ pie, cadera, pesa }) => cadera[1] - pesa - Math.sqrt(LARGA ** 2 - (pie.z - cadera[0]) ** 2));
     const blando = THREE.MathUtils.lerp(220, 60, escalera);
     const junto = Math.log(Math.exp(faltan[0]! * blando) + Math.exp(faltan[1]! * blando)) / blando;
-    const falta = Math.max(THREE.MathUtils.lerp(AFLOJA * brio, -ESTIRA, escalera), junto);
-    // Sin botes. En la escalera se suaviza la altura de verdad, no lo que se aparta de un cuerpo que llega tarde.
-    const llano = this.baja + clamp(falta - this.baja, -HUNDE * dt, HUNDE * dt);
+    const falta = Math.max(-ESTIRA, junto);
+    const onda = this.onda(largo, brio, TUERCE);
+    // Solo si una huella ha quedado a desmano, al girar o al parar, hace falta bajar más.
+    this.demas = damp(this.demas, Math.max(0, Math.max(...faltan) - onda), 12, dt);
+    // En la escalera se suaviza la altura de verdad, no lo que se aparta de un cuerpo que llega tarde.
+    const llano = this.baja + clamp(onda + this.demas - this.baja, -HUNDE * dt, HUNDE * dt);
     const venia = this.baja + y - antes;
     const enEscalera = venia + clamp(damp(venia, falta, 14, dt) - venia, -SUBE * dt, CAE * dt);
     this.baja = THREE.MathUtils.lerp(llano, enEscalera, escalera);
@@ -340,6 +387,7 @@ export class Paso {
     const hueso = huesos.get('Hips')!;
     hueso.position.x += lado;
     hueso.position.y -= baja;
+    hueso.position.z += adelanta;
     huesos.girar('Hips', ALTO, tuerce);
     huesos.girar('Hips', FRENTE, cae);
     huesos.girar('Spine', FRENTE, -cae * 0.8);

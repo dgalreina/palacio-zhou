@@ -16,6 +16,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { con } from './acabado';
+import { alta } from './calidad';
 import { SOL_DIRECCION } from './escena';
 import { enMitadEste, enPisoAlto, puertas, type Puerta } from './plano';
 
@@ -134,7 +135,7 @@ export class Rayos {
     const lejana = smoothstep(2, 4.5, positionView.z.negate());
     material.colorNode = vec4(vec3(COLOR.r, COLOR.g, COLOR.b).mul(destello.mul(1.7)), redonda.mul(lejana));
     // No tienen relieve: no deben tocar el de lo que hay detrás.
-    material.mrtNode = mrt({ normal: vec4(0) });
+    material.mrtNode = mrt(alta ? { normal: vec4(0), base: vec4(0) } : { normal: vec4(0) });
     const motas = new THREE.Sprite(material);
     motas.count = sitios.length / 3;
     motas.frustumCulled = false;

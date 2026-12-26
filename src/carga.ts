@@ -109,20 +109,26 @@ export function abrir() {
     pantalla.hidden = !rota;
     pantalla.querySelector('picture')?.remove(); // La pintura ya no hace falta, y ocupa memoria.
   }, 1600); // Cuando acaba de desvanecerse.
-  if (compatible) anunciarModo();
+  if (!compatible) return;
+  anunciar('Modo compatible · volver al normal', () => {
+    direccion.delete('compatible');
+    location.href = `${location.pathname}?${direccion}`;
+  });
 }
 
-/** Un letrero mientras dure el modo compatible; al tocarlo se vuelve al normal. */
-function anunciarModo() {
+/** Un letrero arriba que hace algo al tocarlo. Con `segundos`, se va solo. */
+export function anunciar(texto: string, alTocar: () => void, segundos?: number) {
+  document.getElementById('modo')?.remove();
   const letrero = document.createElement('button');
   letrero.id = 'modo';
   letrero.type = 'button';
-  letrero.textContent = 'Modo compatible · volver al normal';
+  letrero.textContent = texto;
   letrero.onclick = () => {
-    direccion.delete('compatible');
-    location.href = `${location.pathname}?${direccion}`;
+    letrero.remove();
+    alTocar();
   };
   document.body.append(letrero);
+  if (segundos) setTimeout(() => letrero.remove(), segundos * 1000);
 }
 
 // --- Descargas ----------------------------------------------------------------

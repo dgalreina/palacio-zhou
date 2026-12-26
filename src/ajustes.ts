@@ -1,4 +1,6 @@
 import type * as THREE from 'three/webgpu';
+import { alta, elegirCalidad } from './calidad';
+import { compatible } from './carga';
 import type { Charlas } from './charla';
 import type { Nitidez } from './nitidez';
 import type { Ronda } from './ronda';
@@ -45,9 +47,14 @@ export class Ajustes {
     this.boton.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>';
     this.fondo.className = 'ajustes';
     this.fondo.innerHTML = `<div role="dialog" aria-label="Ajustes"><header><strong>Ajustes</strong><button type="button" aria-label="Cerrar">✕</button></header>
-      <label>Medir<input type="checkbox" role="switch" /></label>
+      <label${compatible ? ' hidden' : ''}>Calidad alta<input id="calidad" type="checkbox" role="switch" /></label>
+      <p${compatible ? ' hidden' : ''}>Reflejos, sombras y luz más reales. Pensada para ordenador: en un móvil puede ir lento o gastar mucha batería. Al cambiarla se vuelve a cargar el juego.</p>
+      <label>Medir<input id="medir" type="checkbox" role="switch" /></label>
       <p>Enseña en pantalla cómo va el juego: imágenes por segundo, resolución, gráfica y qué voz está hablando.</p></div>`;
-    this.interruptor = this.fondo.querySelector('input')!;
+    this.interruptor = this.fondo.querySelector('#medir')!;
+    const calidad = this.fondo.querySelector<HTMLInputElement>('#calidad')!;
+    calidad.checked = alta;
+    calidad.addEventListener('change', () => elegirCalidad(calidad.checked ? 'alta' : 'normal'));
     this.letrero.id = 'medidas';
     document.body.append(this.boton, this.fondo, this.letrero);
 
@@ -114,6 +121,7 @@ export class Ajustes {
     const { voz, espera, gemini } = this.charlas.medidas;
     this.letrero.textContent = [
       `${Math.round(this.imagenes / this.tiempo)} fps · peor ${Math.round(this.peor * 1000)} ms`,
+      `Calidad: ${alta ? 'alta' : 'normal'}`,
       `Imagen: ${width}×${height} (${Math.round(this.nitidez.parte * 100)} %)`,
       `Gráfica: ${grafica(this.renderer)}`,
       `Escena: ${(triangles / 1e6).toFixed(1).replace('.', ',')} M triángulos · ${drawCalls} piezas`,

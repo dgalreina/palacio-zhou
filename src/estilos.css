@@ -337,6 +337,10 @@ canvas {
   cursor: pointer;
 }
 
+.ajustes [hidden] {
+  display: none;
+}
+
 .ajustes p {
   margin: 4px 0 0;
   color: rgb(255 243 220 / 0.7);

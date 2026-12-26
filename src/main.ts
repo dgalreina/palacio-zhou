@@ -2,10 +2,11 @@ import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
 import { Ajustes } from './ajustes';
 import { podarArboles } from './arboles';
+import { alta, aPosta, elegirCalidad, noPudo, renunciar, vigilarCalidad } from './calidad';
 import { CamaraOrbital } from './camara';
 import { paso } from './campo';
 import { Charlas } from './charla';
-import { abrir, avanzar, compatible, fallar, romper } from './carga';
+import { abrir, anunciar, avanzar, compatible, fallar, romper } from './carga';
 import { Encuentro } from './encuentro';
 import { iniciarEntrada, leerMando } from './entrada';
 import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
@@ -21,8 +22,13 @@ import { Ronda } from './ronda';
 import { Rutas } from './rutas';
 import { Vida } from './vida';
 
+vigilarCalidad();
 const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: compatible });
-const nitidez = new Nitidez(renderer, Math.min(window.devicePixelRatio, compatible ? 1 : 2));
+/** En alta se dibuja con más puntos de los que tiene la pantalla: pelo, tejas y hojas dejan de parpadear. Como mucho, los de un 4K. */
+const PUNTOS = 8.3e6;
+const sobrada = Math.min(window.devicePixelRatio * 1.5, Math.max(1, Math.sqrt(PUNTOS / (window.innerWidth * window.innerHeight))));
+const nitidez = new Nitidez(renderer, alta ? sobrada : Math.min(window.devicePixelRatio, compatible ? 1 : 2));
+if (alta && !aPosta) nitidez.alAhogarse = () => anunciar('Va lento · pasar a calidad normal', () => elegirCalidad('normal'), 30);
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -35,6 +41,7 @@ const alPerderse = renderer.onDeviceLost;
 renderer.onDeviceLost = (info) => {
   alPerderse.call(renderer, info);
   renderer.setAnimationLoop(null);
+  if (alta) renunciar();
   romper(new Error(`${info.api}: ${info.message}`), 'La tarjeta gráfica se ha parado, seguramente por falta de memoria. Vuelve a intentarlo y, si se repite, cierra otras páginas o prueba el modo compatible.');
 };
 const alFallar = renderer.onError;
@@ -159,6 +166,7 @@ function abrirPuertas() {
   avanzar(0.94 + 0.015 * seguidas);
   if (seguidas < FLUIDAS && ahora - empieza < ESPERA_MAXIMA) return;
   abrir();
+  if (noPudo) anunciar('La calidad alta era demasiado para este aparato · vuelve la normal', () => {}, 8);
   cargando = false;
 }
 let cargando = true;

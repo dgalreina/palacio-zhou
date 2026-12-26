@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { float, Fn, materialColor, mx_noise_float, positionWorld, smoothstep, texture, vec2 } from 'three/tsl';
+import { float, Fn, int, ivec2, Loop, materialColor, mx_noise_float, positionWorld, smoothstep, texture, textureLoad, uniform, vec2 } from 'three/tsl';
 import { plantarArboles } from './arboles';
+import { alta } from './calidad';
 import { crearMontes, crearRio } from './fondo';
 import { crearCampo, crearHierba, crearMies, vestirTierra } from './campo';
 import { cargarModelo, cargarTextura } from './modelos';
@@ -96,6 +97,46 @@ const bordeLiso = Fn(({ depthTexture, shadowCoord, shadow }: { depthTexture: THR
   return suma.div(144);
 });
 
+/** Lo que mide el mapa de sombra, en metros: a lo ancho, a lo alto y a lo hondo. */
+const medidasSombra = uniform(new THREE.Vector3(1, 1, 1));
+/** Cuánto se abre el borde por cada metro que hay hasta lo que da la sombra, y entre qué anchos, en metros. */
+const APERTURA = 0.012;
+const BORDE = { fino: 0.012, ancho: 0.16 };
+/** Metros a la redonda en que se busca qué da la sombra. */
+const BUSCA = 0.13;
+
+/**
+ * En calidad alta, el borde es como el de verdad: nítido junto a lo que da la sombra y más suave cuanto más lejos está.
+ * Las muestras van siempre en la misma rejilla, sin azar: así no hay punteado.
+ */
+const bordeVivo = Fn(({ depthTexture, shadowCoord, shadow }: { depthTexture: THREE.DepthTexture; shadowCoord: THREE.Node<'vec3'>; shadow: THREE.LightShadow }) => {
+  const medida = vec2(shadow.mapSize.x, shadow.mapSize.y);
+  const metro = vec2(1).div(medidasSombra.xy).toVar();
+  const hondo = shadowCoord.z.toVar();
+  const cuantos = float(0).toVar();
+  const lejos = float(0).toVar();
+  // En bucles, no desplegado: cada material lleva su copia y tardaban una eternidad en prepararse.
+  Loop(16, ({ i }) => {
+    const en = vec2(float(int(i).mod(4)), float(int(i).div(4))).sub(1.5).div(1.5).mul(BUSCA);
+    const uv = shadowCoord.xy.add(metro.mul(en));
+    const tapa = hondo.sub((textureLoad(depthTexture, ivec2(uv.mul(medida)) as never) as unknown as THREE.Node<'vec4'>).r).mul(medidasSombra.z).toVar();
+    const es = tapa.greaterThan(0.02).select(float(1), float(0));
+    cuantos.addAssign(es);
+    lejos.addAssign(tapa.mul(es));
+  });
+  const ancho = lejos.div(cuantos.max(1)).mul(APERTURA).clamp(BORDE.fino, BORDE.ancho);
+  const paso = metro.mul(ancho).div(3).toVar();
+  const suma = float(0).toVar();
+  const total = float(0).toVar();
+  Loop(49, ({ i }) => {
+    const en = vec2(float(int(i).mod(7)), float(int(i).div(7))).sub(3).toVar();
+    const peso = en.dot(en).div(-7).exp().toVar();
+    total.addAssign(peso);
+    suma.addAssign((texture(depthTexture, shadowCoord.xy.add(paso.mul(en))).compare(hondo) as unknown as THREE.Node<'float'>).mul(peso));
+  });
+  return suma.div(total);
+});
+
 /** Ajusta la sombra a lo que hay que ver, mirado desde el sol: así no se malgasta detalle. */
 function encuadrarSombra(sol: THREE.DirectionalLight, enElCampo: boolean) {
   const sombra = sol.shadow.camera;
@@ -118,6 +159,7 @@ function encuadrarSombra(sol: THREE.DirectionalLight, enElCampo: boolean) {
   sombra.near = 1;
   sombra.far = -caja.min.z;
   sombra.updateProjectionMatrix();
+  medidasSombra.value.set(sombra.right - sombra.left, sombra.top - sombra.bottom, sombra.far - sombra.near);
 }
 
 let enElCampo = false;
@@ -136,10 +178,10 @@ function crearSol() {
   sol.name = 'sol';
   sol.castShadow = true;
   // Visto desde el sol, el palacio es muy largo y bajo: la sombra también.
-  sol.shadow.mapSize.set(8192, 2048);
+  sol.shadow.mapSize.set(8192, alta ? 4096 : 2048);
   sol.shadow.normalBias = 0.05;
   sol.shadow.bias = -0.0004;
-  (sol.shadow as unknown as { filterNode: unknown }).filterNode = bordeLiso;
+  (sol.shadow as unknown as { filterNode: unknown }).filterNode = alta ? bordeVivo : bordeLiso;
   const sombra = sol.shadow.camera;
   sombra.layers.set(CAPA_SOL);
   encuadrarSombra(sol, false);

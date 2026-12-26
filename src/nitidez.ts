@@ -1,9 +1,13 @@
 import type * as THREE from 'three/webgpu';
 
-/** Por debajo de esto, en imágenes por segundo, se dibuja con menos puntos. */
-const JUSTO = 40;
+import { alta } from './calidad';
+
+/** Por debajo de esto, en imágenes por segundo, se dibuja con menos puntos. En alta sobran puntos: antes, que vaya fluido. */
+const JUSTO = alta ? 50 : 40;
 /** Y si va así de holgado, se prueba a volver a subir. */
-const SOBRADO = 52;
+const SOBRADO = alta ? 57 : 52;
+/** Ni con los puntos justos llega a esto: es demasiado para el equipo. */
+const AHOGO = 28;
 const PASO = 0.85;
 /** De la resolución de partida, lo mínimo a lo que se baja. */
 const MINIMA = 0.55;
@@ -25,6 +29,9 @@ export class Nitidez {
   private esperaBajar = 0;
   private esperaSubir = 0;
   private castigo = 20;
+  private ahogos = 0;
+  /** Se llama una vez si el equipo no puede ni con la resolución más baja. */
+  alAhogarse?: () => void;
 
   constructor(
     private readonly renderer: THREE.WebGPURenderer,
@@ -60,6 +67,11 @@ export class Nitidez {
   }
 
   private decidir(fps: number) {
+    this.ahogos = fps < AHOGO ? this.ahogos + 1 : 0;
+    if (this.ahogos === 8) {
+      this.alAhogarse?.();
+      this.alAhogarse = undefined;
+    }
     const { prueba } = this;
     this.prueba = null;
     if (prueba && this.actual < prueba.antes && fps < prueba.fps * 1.08) {

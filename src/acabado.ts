@@ -4,7 +4,9 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 
+import { alta } from './calidad';
 import type { Rayos } from './rayos';
+import { realzar, salidasAltas } from './realce';
 
 /** Solo en desarrollo: `?sin=contacto,brillo,piel` quita pasos para comparar y medir. */
 const quitados = import.meta.env.DEV ? (new URLSearchParams(location.search).get('sin') ?? '').split(',') : [];
@@ -20,18 +22,24 @@ export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene
   let color: THREE.Node<'vec3'> = pase.getTextureNode('output').rgb;
 
   const profundidad = pase.getTextureNode('depth');
+  if (alta) {
+    pase.setMRT(salidasAltas());
+    pase.getTexture('base').type = THREE.UnsignedByteType;
+  }
   if (con('contacto')) {
-    const salidas = mrt({ output, normal: normalView });
-    // Sin mezcla, lo transparente que no tiene relieve (el polvo) borraría el de detrás.
-    salidas.setBlendMode('normal', new THREE.BlendMode(THREE.NormalBlending));
-    pase.setMRT(salidas);
+    if (!alta) {
+      const salidas = mrt({ output, normal: normalView });
+      // Sin mezcla, lo transparente que no tiene relieve (el polvo) borraría el de detrás.
+      salidas.setBlendMode('normal', new THREE.BlendMode(THREE.NormalBlending));
+      pase.setMRT(salidas);
+    }
     const normal = pase.getTextureNode('normal');
     const contacto = ao(profundidad, normal, camara);
-    contacto.resolutionScale = 0.5;
+    contacto.resolutionScale = alta ? 1 : 0.5;
     contacto.radius.value = 0.32;
     contacto.thickness.value = 0.6;
     contacto.scale.value = 1;
-    contacto.samples.value = 12;
+    contacto.samples.value = alta ? 16 : 12;
     const limpio = !con('limpieza') ? contacto.getTextureNode() : denoise(contacto.getTextureNode(), { depth: profundidad, normal, camera: camara });
     // La sombra de contacto conserva algo del color, como los rebotes de verdad.
     // Entre las hojas todo son huecos y la copa saldría negra: ellas la piden suave acortando su normal.
@@ -39,6 +47,7 @@ export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene
     const sombra = mix(float(1), limpio.r, cuanta);
     color = color.mul(mix(vec3(sombra), vec3(sombra.pow(0.75), sombra, sombra.pow(1.1)), 0.6));
   }
+  if (alta) color = realzar(pase, camara, color, con);
   if (con('rayos')) color = color.add(rayos.luz(profundidad, camara));
   if (con('brillo')) color = color.add(bloom(vec4(color, 1), 0.22, 0.55, 0.9).rgb);
   if (con('vineta')) {
