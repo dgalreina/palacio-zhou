@@ -5,6 +5,7 @@ import { alta } from './calidad';
 import { crearMontes, crearRio } from './fondo';
 import { crearCampo, crearHierba, crearMies, vestirTierra } from './campo';
 import { cargarModelo, cargarTextura } from './modelos';
+import { traerPalanquin } from './palanquin';
 import { ALTURA, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
 import { CAMINO, CAMPO, RIO } from './terreno.ts';
 
@@ -49,12 +50,13 @@ async function levantarPalacio(escena: THREE.Scene) {
     cielo.colorSpace = THREE.SRGBColorSpace;
     return cielo;
   });
-  const [cielo, luz, palacio, arboles, mies] = await Promise.all([
+  const [cielo, luz, palacio, arboles, mies, palanquin] = await Promise.all([
     cielos,
     cargarTextura('palacio-luz.webp'),
     cargarModelo('palacio.glb'),
     cielos.then((cielo) => plantarArboles(cielo, CIELO_FUERZA)),
     cargarTextura('mies.webp'),
+    cielos.then((cielo) => traerPalanquin(cielo, CIELO_FUERZA)),
   ]);
 
   escena.background = cielo;
@@ -71,7 +73,7 @@ async function levantarPalacio(escena: THREE.Scene) {
   enderezarSuelos(reflejo);
   // El camino pasa justo por el eje y va entero.
   reflejo.getObjectByName('camino')?.removeFromParent();
-  escena.add(palacio.scene, reflejo, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearHierba(templado, CIELO_FUERZA), crearMies(mies, templado, CIELO_FUERZA), crearRio(cielo, CIELO_FUERZA), crearMontes(), ...arboles);
+  escena.add(palacio.scene, reflejo, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearHierba(templado, CIELO_FUERZA), crearMies(mies, templado, CIELO_FUERZA), crearRio(cielo, CIELO_FUERZA), crearMontes(), palanquin, ...arboles);
 }
 
 /**

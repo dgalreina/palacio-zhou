@@ -254,6 +254,9 @@ export const personajes: Puesto[] = [
   { quien: 'shen', modelo: 'funcionario', x: -3.4, y: terreno(-3.4, 12.6), z: 12.6, giro: 0.35 },
 ];
 
+/** El palanquín espera posado a la derecha del camino, de cara al sur. Sus medidas son las de blender/palanquin.py. */
+export const PALANQUIN = { x: 4.6, z: 11.2, medio: { x: 0.45, z: 0.67 }, alto: 1.28, vara: { x: 0.487, r: 0.037, largo: 2.16 } };
+
 // --- Piezas sueltas --------------------------------------------------------------
 
 function bloque(forma: Forma, u: Rango, [y0, y1]: Rango, v: Rango, dejaVer = false) {
@@ -970,7 +973,15 @@ const tronco = ({ x, z, talla }: Arbol): Pieza => {
   return { forma: 'oculta', x0: x - r, x1: x + r, z0: z - r, z1: z + r, y0: y - 0.5, y1: y + 3, dejaVer: true };
 };
 
-export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...arboles.map(tronco)];
+/** Las varas se pueden pisar; la caja, no. */
+const palanquin = (): Pieza[] => {
+  const { x, z, medio, alto, vara } = PALANQUIN;
+  const y = terreno(x, z);
+  const bloque = (cx: number, mx: number, mz: number, y1: number): Pieza => ({ forma: 'oculta', x0: cx - mx, x1: cx + mx, z0: z - mz, z1: z + mz, y0: y - 0.2, y1: y + y1, dejaVer: true });
+  return [bloque(x, medio.x + 0.05, medio.z + 0.05, alto), ...[-1, 1].map((s) => bloque(x + s * vara.x, vara.r, vara.largo, 2 * vara.r))];
+};
+
+export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...arboles.map(tronco), ...palanquin()];
 export const cubiertas = [...techado, ...techado.map(espejo)];
 export const puertas: Puerta[] = [...sol, ...sol.map((p) => ({ ...p, centro: -p.centro }))];
 /** Las rampas, con los candiles de su pared. */

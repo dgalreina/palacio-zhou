@@ -14,6 +14,7 @@ Uso: python blender/texturas/pinturas.py   (necesita Pillow y numpy)
   con la cara de delante grabada, como los ladrillos huecos de Xianyang; piedra: lisa.
 - seda: tejido añil de rombos, para cortinas y ribetes; estera: junco trenzado.
 - placa: el forro de bronce de las vigas, con su borde.
+- vara, juncos y canamo: las varas pintadas, el tejadillo y las telas del palanquín.
 """
 import math
 import os
@@ -417,6 +418,82 @@ def estera(lado=512, tiras=16):
     guardar("estera", color, h, 2.2)
 
 
+def vara(ancho=1024, alto=256):
+    """Laca negra con una greca de nubes en rojo oscuro; `ancho` va a lo largo de la vara y `alto` le da la vuelta."""
+    k = 3
+    capa = Image.new("L", (ancho * k * 3, alto * k * 3), 0)
+    d = ImageDraw.Draw(capa)
+    def trazo(puntos, g):
+        d.line(puntos, fill=255, width=round(g * k), joint="curve")
+        for x, y in (puntos[0], puntos[-1]):
+            d.ellipse([x - g * k / 2, y - g * k / 2, x + g * k / 2, y + g * k / 2], fill=255)
+    def voluta(cx, cy, r, giro, mano, vueltas=1.35):
+        pts = []
+        for i in range(60):
+            t = i / 59
+            a = giro + mano * t * vueltas * 2 * math.pi
+            q = r * (1 - 0.82 * t)
+            pts.append((cx + q * math.cos(a), cy + q * math.sin(a)))
+        trazo(pts, 5)
+        return pts[0]
+    paso = ancho * k / 4
+    for col in range(12):
+        for fila in range(3):
+            for lado in (0, 1):
+                s = 1 if (col + lado) % 2 else -1
+                x, y = (col + 0.5 + lado * 0.5) * paso, (fila + 0.25 + lado * 0.5) * alto * k
+                a = voluta(x - 30 * k, y, 34 * k, -s * math.pi / 2, s)
+                b = voluta(x + 38 * k, y + s * 8 * k, 24 * k, s * math.pi / 2, s)
+                trazo([(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * (3 * t * t - 2 * t ** 3)) for t in np.linspace(0, 1, 30)], 5)
+                trazo([(x + 38 * k + q * k, y + s * (32 - 18 * math.sin(q / 60 * math.pi)) * k) for q in np.linspace(0, 60, 30)], 3.5)
+    m = np.asarray(capa.crop((ancho * k, alto * k, ancho * k * 2, alto * k * 2)).resize((ancho, alto), Image.LANCZOS)) / 255
+    # Años de manos y de hombros: la pintura está comida a trozos.
+    gasto = np.clip((nube(alto, ancho, 8, 51) - 0.36) * 7, 0.25, 1)
+    m = m * gasto
+    laca = np.array([0.055, 0.040, 0.036]) * (0.75 + 0.5 * nube(alto, ancho, 4, 52))[..., None]
+    color = laca + (np.array([0.46, 0.10, 0.06]) - laca) * m[..., None]
+    guardar("vara", color, m * 0.25 + nube(alto, ancho, 16, 53) * 0.12, 1.5)
+
+
+def juncos(lado=512, filas=8, canas=64):
+    """El tejadillo: haces de junco oscuro, en hiladas que se montan, cosidas con cordel."""
+    y, x = np.mgrid[0:lado, 0:lado] / lado
+    azar = np.random.default_rng(61)
+    f = y * filas
+    fila = np.floor(f).astype(int) % filas
+    corre = azar.random(filas)[fila] + 0.002 * np.sin(2 * math.pi * (3 * y + x))
+    c = (x + corre) % 1 * canas
+    i = np.floor(c).astype(int) % canas
+    dentro = f % 1
+    redondo = np.sqrt(np.clip(1 - ((c % 1 - 0.5) * 2) ** 2 * 0.95, 0, 1))
+    # Cada caña acaba a su altura, y la hilada de encima da sombra a la de debajo.
+    punta = 0.90 + 0.10 * azar.random((filas, canas))[fila, i]
+    tono = azar.uniform(0.80, 1.16, (filas, canas))[fila, i]
+    veta = 1 + 0.16 * (nube(lado, lado, 32, 62) - 0.5)
+    h = redondo * 0.5 + dentro * 0.9
+    corte = dentro > punta
+    h = np.where(corte, redondo * 0.3 - 0.1, h)
+    sombra = np.clip(dentro / 0.16, 0, 1) * 0.55 + 0.45
+    color = np.array([0.31, 0.24, 0.165]) * (tono * veta * (0.45 + 0.65 * redondo) * sombra * np.where(corte, 0.45, 1))[..., None]
+    cordel = np.clip(1 - np.abs(dentro - 0.52) / 0.045, 0, 1) * (0.55 + 0.45 * np.sin(c * math.pi) ** 2)
+    color += (np.array([0.40, 0.31, 0.20]) - color) * (np.clip(cordel * 1.5, 0, 1) * 0.8)[..., None]
+    guardar("juncos", color, h + cordel * 0.35, 1.6)
+
+
+def canamo(lado=512, hilos=64):
+    """Cáñamo basto, casi blanco: cada tela del palanquín lo tiñe de su color."""
+    y, x = np.mgrid[0:lado, 0:lado] / lado * hilos
+    azar = np.random.default_rng(71)
+    i, j = np.floor(x).astype(int), np.floor(y).astype(int)
+    encima = (i + j) % 2 == 0
+    grueso = azar.uniform(0.75, 1.0, (2, hilos))
+    fx, fy = np.abs(x % 1 - 0.5) * 2 / grueso[0][i], np.abs(y % 1 - 0.5) * 2 / grueso[1][j]
+    h = np.sqrt(np.clip(1 - np.where(encima, fy, fx) ** 2, 0, 1)) * 0.75 + 0.25 * np.sqrt(np.clip(1 - np.where(encima, fx, fy) ** 2 * 0.5, 0, 1))
+    tono = np.where(encima, azar.normal(1, 0.03, hilos)[j], azar.normal(1, 0.03, hilos)[i])
+    color = np.array([0.90, 0.87, 0.82]) * (tono * (0.62 + 0.40 * h) * (0.96 + 0.08 * nube(lado, lado, 4, 72)))[..., None]
+    guardar("canamo", color, h, 1.4)
+
+
 if __name__ == "__main__":
-    for pinta in (herraje, friso, cantos, suelos, tejas, disco, ladrillo, peldano, piedra, placa, seda, estera):
+    for pinta in (herraje, friso, cantos, suelos, tejas, disco, ladrillo, peldano, piedra, placa, seda, estera, vara, juncos, canamo):
         pinta()
