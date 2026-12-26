@@ -1,5 +1,5 @@
 import type * as THREE from 'three/webgpu';
-import type { Frase, Mensaje, Momento, Plan, Situacion, Turno } from '../servidor/charla';
+import type { Dicho, Frase, Mensaje, Momento, Plan, Situacion, Turno } from '../servidor/charla';
 import type { Quien } from '../servidor/personas';
 import { Altavoz } from './altavoz';
 import { Dictado } from './dictado';
@@ -19,6 +19,16 @@ const PENDIENTE = 25;
 const REPOSO = 12;
 const REPASO = 4;
 const REPASO_YA = 30;
+/** Con varios: lo que pueden decir seguido hasta que le toca a ella, lo que se espera a saber a quién le toca y las ganas de meter baza. */
+const SEGUIDAS = 3;
+const REPARTO = 2.5;
+const GANAS = 0.4;
+/** A quién llama ella al empezar. Si se equivoca, el servidor lo corrige. */
+const LLAMA: Record<Quien, RegExp> = {
+  dan: /^\W*(?:(?:oye|mira|eh|y|hola),?\s+)?(?:dan|príncipe|alteza)(?!\p{L})/iu,
+  shen: /^\W*(?:(?:oiga|mire|eh|y|hola),?\s+)?(?:shen|chen|sen|intendente)(?!\p{L})/iu,
+};
+const NOMBRES = { ella: 'Yun', dan: 'Dan', shen: 'Shen' } as const;
 const CUENTA = 'gemini-hoy';
 /** El cupo de Google se renueva a medianoche de California. */
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
@@ -78,6 +88,10 @@ export class Charlas {
   espera?: number;
   /** A quien estaba escuchándola cuando otro se metió por medio, para que vuelva a escucharla. */
   interrumpida?: Charla;
+  /** Quiénes están en la misma charla que él: todos oyen lo que se dice y cualquiera puede contestar. */
+  corro: (con: Charla) => Charla[] = (con) => [con];
+  /** Se está contestando entre varios: entre uno y otro tampoco se cuela nadie. */
+  private entreVarios = false;
 
   constructor() {
     this.boton.id = 'hablar';
@@ -115,7 +129,7 @@ export class Charlas {
   actualizar(ella: THREE.Vector3, dt: number, enMarcha: boolean) {
     if (!SERVIDOR) return;
     const lejos = (c: Charla) => ella.distanceTo(c.sitio);
-    const elegida = this.todas.find((c) => c.conversando) ?? this.todas.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+    const elegida = this.todas.find((c) => c.conversando) ?? this.enCara ?? this.todas.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
     for (const c of this.todas) c.actualizar(lejos(c), dt, enMarcha, c === elegida);
     this.actual = elegida.cerca ? elegida : undefined;
     this.boton.hidden = !this.actual;
@@ -127,17 +141,105 @@ export class Charlas {
 
   /** Alguien está hablando, escuchando o a punto. */
   get ocupada() {
-    return this.todas.some((c) => c.activa);
+    return this.entreVarios || this.todas.some((c) => c.activa);
   }
 
   /** Se puede intervenir sin pisar a nadie: nadie habla y ella, si la escuchan, no ha empezado. */
   get hueco() {
-    return this.todas.every((c) => !c.activa || (c.estado === 'escucha' && !this.dictado.oyendo));
+    return !this.entreVarios && this.todas.every((c) => !c.activa || (c.estado === 'escucha' && !this.dictado.oyendo));
   }
 
   /** La conversación en que están cara a cara. */
   get enCara() {
     return this.todas.find((c) => c.interlocutor);
+  }
+
+  /**
+   * Ella ha dicho algo a `primera`, o a quien esté con ellos: contesta quien toque y, si viene a cuento, después el otro.
+   * Devuelve quién se queda escuchándola, si nadie se ha puesto en marcha.
+   */
+  async contestar(primera: Charla, dicho: string, corte: AbortController): Promise<Charla | undefined> {
+    const grupo = this.corro(primera);
+    for (const c of grupo) c.intervenciones++;
+    if (grupo.length < 2) return (await primera.responder(corte.signal, { dicho })) ? undefined : primera;
+    this.entreVarios = true;
+    try {
+      return await this.contestarVarios(grupo, primera, dicho, corte);
+    } finally {
+      this.entreVarios = false;
+    }
+  }
+
+  private async contestarVarios(grupo: Charla[], primera: Charla, dicho: string, corte: AbortController) {
+    const lineas: Dicho[] = [...primera.lineas, { quien: 'yun', texto: dicho }];
+    const llamadas = grupo.filter((c) => LLAMA[c.quien].test(dicho));
+    const ultimo = lineas.findLast((l) => l.quien !== 'yun')?.quien;
+    // Se pide ya la respuesta de quien parece que toca, mientras el servidor lo confirma: así no se espera dos veces.
+    let quien = llamadas[0] ?? grupo.find((c) => c.quien === ultimo) ?? primera;
+    primera.salir();
+    quien.entrar(corte);
+    const tanteo = new AbortController();
+    corte.signal.addEventListener('abort', () => tanteo.abort(), { once: true });
+    let respuesta = quien.pedir(tanteo.signal, quien.conDicho({ de: 'ella', texto: dicho }));
+    const reparto = await this.repartir(primera, lineas, grupo, false);
+    if (corte.signal.aborted) return;
+    const elegido = grupo.find((c) => c.quien === reparto?.turno);
+    if (elegido && elegido !== quien) {
+      tanteo.abort();
+      quien.salir();
+      quien = elegido;
+      quien.entrar(corte);
+      respuesta = quien.pedir(corte.signal, quien.conDicho({ de: 'ella', texto: dicho }));
+    }
+    let enMarcha = false;
+    for (let n = 1; ; n++) {
+      const [este, otro] = [quien, grupo.find((c) => c !== quien)!];
+      // El siguiente va pensando mientras este habla, en cuanto se sabe lo que dice.
+      const sabia = otro.conDicho(...(n === 1 ? [{ de: 'ella', texto: dicho } as const] : []));
+      let luego: Promise<Response | undefined> | undefined;
+      const alSaberlo = (texto: string) => {
+        if (n >= SEGUIDAS || corte.signal.aborted) return;
+        lineas.push({ quien: este.quien, texto });
+        const leToca = n === 1 && reparto?.todos ? Promise.resolve(true) : this.repartir(primera, lineas, grupo, n === 1 && Math.random() < GANAS).then((r) => r?.turno === otro.quien);
+        luego = leToca.then((si) => (si && !corte.signal.aborted ? otro.pedir(corte.signal, [...sabia, { de: 'otro', quien: este.quien, texto }], 'baza') : undefined));
+      };
+      try {
+        if (await este.responder(corte.signal, { dicho: n === 1 ? dicho : undefined, momento: n > 1 ? 'baza' : undefined, respuesta, alSaberlo })) {
+          enMarcha = true;
+          este.salir();
+        }
+      } catch (error) {
+        if (n === 1) throw error;
+        break; // Se queda con las ganas de hablar.
+      }
+      const siguiente = await luego;
+      if (corte.signal.aborted) return;
+      // Puede haberse ido mientras tanto.
+      if (!siguiente || !this.corro(este).includes(otro)) break;
+      este.salir();
+      otro.entrar(corte);
+      [quien, respuesta] = [otro, Promise.resolve(siguiente)];
+    }
+    if (!enMarcha) return quien;
+    quien.salir();
+  }
+
+  /** A quién le toca hablar ahora. Si tarda o falla, no se sabe. */
+  private async repartir(una: Charla, lineas: readonly Dicho[], grupo: readonly Charla[], ganas: boolean): Promise<{ turno: Quien | 'yun'; todos: boolean } | undefined> {
+    const pedido = fetch(SERVIDOR, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ con: una.quien, reparte: { lineas: lineas.slice(-8), pueden: grupo.map((c) => c.quien), ganas } }),
+    })
+      .then(async (r) => (r.ok ? (JSON.parse((await r.text()).split('\n')[0]!) as Mensaje) : undefined))
+      .catch(() => undefined);
+    const mensaje = await Promise.race([pedido, pasan(REPARTO)]);
+    return mensaje && 'turno' in mensaje ? mensaje : undefined;
+  }
+
+  /** Lo hablado y lo que recuerdan, para copiarlo: es lo único que queda, y solo está en este aparato. */
+  get transcripcion() {
+    return this.todas.map((c) => c.transcripcion).join('\n\n');
   }
 
   /** Corta lo que esté sonando, sea de quien sea. */
@@ -205,18 +307,18 @@ export class Charla {
   intervenciones = 0;
   /** Lo que él decide hacer al terminar de hablar. */
   alActuar: (hace: string) => void = () => {};
-  /** Ha terminado de contestarle a ella. */
-  alContestar: (dicho: string, contestado: string) => void = () => {};
   /** Dónde está y qué hacía. */
   situacion: () => Situacion = () => ({});
   private enMarcha = false;
   private murmura = false;
   /** Habla, pero no con ella: ni cámara ni turno que contestar. */
   private aparte = false;
+  /** Le toca contestarle, aunque ella estuviera hablando con otro. */
+  private leToca = false;
 
   constructor(
     private readonly comun: Charlas,
-    private readonly quien: Quien,
+    readonly quien: Quien,
     readonly sitio: THREE.Vector3,
   ) {
     this.turnos = recordar(this.memoria);
@@ -252,8 +354,9 @@ export class Charla {
     if (cerca === this.cerca) return;
     this.cerca = cerca;
     if (!cerca) {
-      if (!this.aparte) this.cortar();
-      this.queda = 0;
+      // En un corro, el que se calla no corta al que habla.
+      if (this.activa && !this.aparte) this.cortar();
+      this.queda = this.pendiente = 0;
     }
     // Lo despierta ya, para que la primera respuesta no tarde más que las otras.
     else fetch(SERVIDOR).catch(() => {});
@@ -275,7 +378,42 @@ export class Charla {
 
   /** Ella le está hablando (o a punto), no un murmullo ni algo que diga él por su cuenta. */
   get escuchandola() {
-    return this.estado === 'escucha';
+    return this.estado === 'escucha' || (this.leToca && this.activa);
+  }
+
+  /** Está en una charla de varios que sigue, hable quien hable: no es un silencio. */
+  get enCorro() {
+    const grupo = this.comun.corro(this);
+    return grupo.length > 1 && grupo.some((c) => c.conversando);
+  }
+
+  /** Le llega el turno en una charla de varios, y el corte de uno es el de todos. */
+  entrar(corte: AbortController) {
+    this.corte = corte;
+    this.estado = 'piensa';
+    this.leToca = true;
+    if (!this.enMarcha) this.queda = SOBREMESA;
+  }
+
+  /** Deja el turno, sin cortar a quien siga. */
+  salir() {
+    this.estado = 'libre';
+    this.leToca = false;
+  }
+
+  /** Lo último que se ha dicho, con nombres. */
+  get lineas(): Dicho[] {
+    return this.turnos.slice(-7).map(({ de, texto, quien }) => ({ quien: de === 'ella' ? 'yun' : de === 'otro' ? quien! : this.quien, texto }));
+  }
+
+  conDicho(...nuevos: Turno[]): Turno[] {
+    return [...this.turnos, ...nuevos];
+  }
+
+  get transcripcion() {
+    const nombre = (t: Turno) => NOMBRES[t.de === 'ella' ? 'ella' : t.de === 'otro' ? t.quien! : this.quien];
+    const lineas = this.turnos.map((t) => `${nombre(t)}: ${t.texto}${t.hace ? ` [${t.hace}]` : ''}`);
+    return [`== Lo hablado con ${NOMBRES[this.quien]} ==`, ...lineas, `-- Lo que recuerda ${NOMBRES[this.quien]} --`, ...this.recuerdos.notas].join('\n');
   }
 
   /** Cómo está el personaje ahora mismo, para mover su boca y sus gestos. */
@@ -292,7 +430,7 @@ export class Charla {
       this.comun.altavoz.callar();
     }
     this.pendiente = 0;
-    this.murmura = this.aparte = false;
+    this.murmura = this.aparte = this.leToca = false;
     this.estado = 'libre';
   }
 
@@ -312,17 +450,16 @@ export class Charla {
 
   private async conversar(corte: AbortSignal, solo = false): Promise<void> {
     this.estado = 'escucha';
-    let sigue = false;
+    let sigue: Charla | undefined;
     try {
       const dicho = await this.comun.dictado.escuchar();
       if (corte.aborted) return;
       if (dicho) {
         this.comun.oidoSolo = true;
         this.pendiente = 0;
-        this.intervenciones++;
         this.estado = 'piensa';
         this.comun.altavoz.despertar('playback');
-        sigue = !(await this.responder(corte, dicho)) && this.comun.oidoSolo;
+        sigue = await this.comun.contestar(this, dicho, this.corte);
       } else if (!solo) this.comun.avisar('No te he oído. Pulsa y habla.');
     } catch (error) {
       if (corte.aborted) return;
@@ -331,8 +468,9 @@ export class Charla {
       else this.comun.avisar(error instanceof Error ? error.message : String(error));
     }
     if (corte.aborted) return;
-    if (sigue && this.cerca && !this.enMarcha) return this.escucharle(corte);
-    this.estado = 'libre';
+    if (sigue?.cerca && !this.enMarcha && this.comun.oidoSolo) return sigue.escucharle(corte);
+    this.salir();
+    sigue?.salir();
   }
 
   /** Sigue la charla sin tener que volver a pulsar. */
@@ -356,7 +494,7 @@ export class Charla {
     const antes = this.hablada;
     let hace: string | undefined;
     try {
-      hace = await this.responder(corte, undefined, momento);
+      hace = await this.responder(corte, { momento });
     } catch {
       // Se queda con las ganas de hablar.
     }
@@ -456,10 +594,10 @@ export class Charla {
     void this.escucharle((this.corte = new AbortController()).signal);
   }
 
-  /** Ha dicho algo delante de ella sin que fuera su turno: también es parte de la charla. */
-  recordarDicho(texto: string) {
-    this.turnos.push({ de: 'personaje', texto });
-    this.recuerdos.nuevas++;
+  /** Se ha dicho algo delante de ella sin que fuera su turno, o delante de él: también es parte de la charla. */
+  apuntar(...turnos: Turno[]) {
+    this.turnos.push(...turnos);
+    this.recuerdos.nuevas += turnos.length;
     this.guardarRecuerdos();
     this.guardar();
   }
@@ -527,22 +665,35 @@ export class Charla {
     return { ...this.situacion(), minutos, recuerdos: this.recuerdos.notas };
   }
 
-  /** Pide su respuesta y la hace sonar. Devuelve lo que decide hacer, si se mueve. */
-  private async responder(corte: AbortSignal, dicho?: string, momento?: Momento): Promise<string | undefined> {
+  /** Pide lo que contesta a eso. */
+  pedir(corte: AbortSignal, turnos: Turno[], momento?: Momento) {
+    return fetch(SERVIDOR, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ con: this.quien, turnos, situacion: { ...this.ahora(), momento } }),
+      signal: corte,
+    }).catch(() => undefined);
+  }
+
+  /**
+   * Pide su respuesta, si no venía ya pedida, y la hace sonar. La oyen todos los del corro. `alSaberlo`: ya se sabe entera,
+   * aunque aún esté sonando. Devuelve lo que decide hacer, si se mueve.
+   */
+  async responder(
+    corte: AbortSignal,
+    { dicho, momento, respuesta: pidiendo, alSaberlo }: { dicho?: string; momento?: Momento; respuesta?: Promise<Response | undefined>; alSaberlo?: (texto: string) => void },
+  ): Promise<string | undefined> {
     const fallo = () => new Error('Ahora no puede contestarte. Prueba otra vez.');
     const nuevos: Turno[] = dicho ? [{ de: 'ella', texto: dicho }] : [];
     const pedida = performance.now();
     let gastada = false;
-    const respuesta = await fetch(SERVIDOR, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ con: this.quien, turnos: [...this.turnos, ...nuevos], situacion: { ...this.ahora(), momento } }),
-      signal: corte,
-    }).catch(() => undefined);
+    const respuesta = await (pidiendo ?? this.pedir(corte, this.conDicho(...nuevos), momento));
     if (!respuesta?.ok || !respuesta.body) throw fallo();
 
     // Solo se recuerda lo que ha llegado a oírse: si lo interrumpe, el resto no se ha dicho.
     let contestado: Turno | undefined;
+    const oyentes = this.comun.corro(this).filter((c) => c !== this);
+    const oidos: Turno[] = [];
     const oida = (texto: string, audio: string) => {
       if (corte.aborted) return;
       this.comun.suena(audio);
@@ -551,17 +702,22 @@ export class Charla {
       this.hablada = performance.now();
       if (momento && this.cerca && !this.enMarcha) this.queda = SOBREMESA;
       if (!texto) return; // Solo la cola de lo que estaba diciendo.
-      if (contestado) contestado.texto += ` ${texto}`;
-      else {
-        this.turnos.push(...nuevos, (contestado = { de: 'personaje', texto }));
-        this.recuerdos.nuevas += nuevos.length + 1;
-        this.guardarRecuerdos();
+      if (contestado) {
+        for (const t of [contestado, ...oidos]) t.texto += ` ${texto}`;
+        for (const c of [this, ...oyentes]) c.guardar();
+        return;
       }
-      this.guardar();
+      this.apuntar(...nuevos, (contestado = { de: 'personaje', texto }));
+      for (const c of oyentes) {
+        const oido: Turno = { de: 'otro', quien: this.quien, texto };
+        oidos.push(oido);
+        c.apuntar(...nuevos.map((t) => ({ ...t })), oido);
+      }
     };
     const sonando: Promise<void>[] = [];
     let entera = false;
     let hace: string | undefined;
+    let todo = '';
     const lector = respuesta.body.pipeThrough(new TextDecoderStream()).getReader();
     let resto = '';
     while (true) {
@@ -578,15 +734,16 @@ export class Charla {
             gastada = true;
             this.comun.contar();
           }
+          todo += ` ${mensaje.texto}`;
           sonando.push(this.comun.altavoz.decir(mensaje.audio, () => oida(mensaje.texto, mensaje.audio), corte));
         }
       }
     }
+    if (entera && todo.trim()) alSaberlo?.(todo.trim());
     await Promise.all(sonando);
     if (corte.aborted) return;
     if (!entera && !contestado) throw fallo();
     if (contestado) this.hablada = performance.now();
-    if (contestado && dicho) this.alContestar(dicho, contestado.texto);
     if (!hace || !contestado) return;
     contestado.hace = hace;
     this.guardar();

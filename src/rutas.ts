@@ -12,7 +12,7 @@ const RADIO = 0.32;
 const ANCHO = 0.6;
 const PEGADO = 1.8;
 /** Por debajo de la terraza se sale del palacio: por ahí solo pasa quien puede irse. */
-const SUELO_MINIMO = 4.7;
+export const SUELO_MINIMO = 4.7;
 /** Lado de las casillas en que se reparten los bloques, para no mirarlos todos en cada paso. */
 const CASILLA = 2;
 /** La búsqueda se reparte entre fotogramas: cada tantos sitios se mira si ya ha gastado su rato, en milisegundos. */

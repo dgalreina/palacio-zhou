@@ -65,6 +65,14 @@ export const LUGARES: Lugar[] = [
   lugar('lampara-alta', 'la lámpara del piso alto', 'una llama que mirar, a solas', CX - 1.95, arriba, SALON.z0 + 3.2, NORTE),
 ];
 
+/** El sitio con nombre donde está alguien, si está en alguno. */
+export function cercaDe({ x, y, z }: { x: number; y: number; z: number }, sitios: readonly Lugar[] = LUGARES): Lugar | undefined {
+  const lejos = (l: Lugar) => Math.hypot(l.x - x, l.z - z) + (Math.abs(l.y - y) > 1.5 ? Infinity : 0);
+  const mejor = sitios.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+  return lejos(mejor) < AL_LADO ? mejor : undefined;
+}
+const AL_LADO = 5;
+
 /** Un alto en la ronda de Shen, y cuánto se queda. */
 export interface Parada extends Lugar {
   segundos: number;

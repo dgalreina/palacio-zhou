@@ -50,17 +50,25 @@ export class Ajustes {
       <label${compatible ? ' hidden' : ''}>Calidad alta<input id="calidad" type="checkbox" role="switch" /></label>
       <p${compatible ? ' hidden' : ''}>Reflejos, sombras y luz más reales. Pensada para ordenador: en un móvil puede ir lento o gastar mucha batería. Al cambiarla se vuelve a cargar el juego.</p>
       <label>Medir<input id="medir" type="checkbox" role="switch" /></label>
-      <p>Enseña en pantalla cómo va el juego: imágenes por segundo, resolución, gráfica y qué voz está hablando.</p></div>`;
+      <p>Enseña en pantalla cómo va el juego: imágenes por segundo, resolución, gráfica y qué voz está hablando.</p>
+      <label>Lo hablado<button id="copiar" type="button">Copiar</button></label>
+      <p>Copia las últimas conversaciones y lo que recuerda cada uno. Solo están en este aparato.</p></div>`;
     this.interruptor = this.fondo.querySelector('#medir')!;
     const calidad = this.fondo.querySelector<HTMLInputElement>('#calidad')!;
     calidad.checked = alta;
     calidad.addEventListener('change', () => elegirCalidad(calidad.checked ? 'alta' : 'normal'));
+    const copiar = this.fondo.querySelector<HTMLButtonElement>('#copiar')!;
+    copiar.addEventListener('click', async () => {
+      const bien = await navigator.clipboard.writeText(this.charlas.transcripcion).then(() => true, () => false);
+      copiar.textContent = bien ? 'Copiado' : 'No se ha podido';
+      window.setTimeout(() => (copiar.textContent = 'Copiar'), 2500);
+    });
     this.letrero.id = 'medidas';
     document.body.append(this.boton, this.fondo, this.letrero);
 
     this.boton.addEventListener('click', () => this.abrir());
     this.fondo.addEventListener('click', ({ target }) => {
-      if (target === this.fondo || (target as Element).closest('button')) this.cerrar();
+      if (target === this.fondo || (target as Element).closest('header button')) this.cerrar();
     });
     this.interruptor.addEventListener('change', () => this.poner(this.interruptor.checked));
     // Con la ventana abierta las teclas no llegan al juego.

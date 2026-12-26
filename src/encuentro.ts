@@ -1,8 +1,8 @@
 import type * as THREE from 'three/webgpu';
-import type { Frase, Linea, Momento, Situacion, Turno } from '../servidor/charla';
+import type { Frase, Lado, Linea, Momento, Presente, Situacion, Turno } from '../servidor/charla';
 import type { Quien } from '../servidor/personas';
-import { aTexto, type Charla } from './charla';
-import type { Bloque } from './colisiones';
+import { aTexto, type Charla, type Charlas } from './charla';
+import { distanciaLibre, type Bloque } from './colisiones';
 import type { Personaje } from './personaje';
 import type { Ronda } from './ronda';
 import { alcanzaAVer } from './sentidos';
@@ -26,8 +26,9 @@ const OTRA_VEZ = 240;
 const REINTENTO = 20;
 /** Shen puede hablarle a ella de Dan si él está más lejos que esto. */
 const EN_PRIVADO = 7;
-/** Segundos que se tiene presente lo que ha dicho el otro. */
-const RECIENTE = 40;
+/** Hasta dónde sabe cada uno que está el otro, si no hay pared por medio: mire o no hacia allí. */
+const PRESENTE = 13;
+const OJOS = 1.5;
 /** Grados de la reverencia de cada uno: a un príncipe se le hace más honda. */
 const REVERENCIA = { shen: 24, dan: 9 } as const;
 /** Segundos hasta que vuelven a tener ganas de charla, y las frases que caben en una, antes de que Shen se despida. */
@@ -35,10 +36,9 @@ const OTRA_CHARLA = 420;
 const LINEAS = 8;
 /** A menos de esto se dan cuenta de que ella los oye. */
 const LA_NOTAN = 9;
-/** Los tres juntos: a qué distancia, cuántas veces mete baza el que no habla y cada cuántos segundos como mucho. */
+/** A menos de esto de ella, los dos están en la misma charla; y una vez en ella, hasta algo más lejos. */
 const CORRO = 5;
-const BAZA = 0.5;
-const OTRA_BAZA = 18;
+const CORRO_SUELTA = 6.5;
 const GUARDADO = 'intendente-vistos';
 const HABLADO = 'charla-entre-intendente';
 
@@ -79,7 +79,7 @@ function recordar(): Recuerdo {
 /**
  * Lo que pasa cuando Shen se cruza con Dan. Lo saluda como a un príncipe; y si lo encuentra a solas con Yun, la primera vez
  * se hace oír para darles tiempo y luego la avisa a ella. La segunda se lo vuelve a decir, preocupado. Después, solo se le nota. No los delata.
- * Los dos hablan entre ellos aunque ella no esté, y con los tres juntos habla cualquiera.
+ * Los dos hablan entre ellos aunque ella no esté. Con los tres juntos hay una sola charla (`corro`, en src/charla.ts): todos oyen todo y contesta quien toque.
  */
 export class Encuentro {
   private readonly recuerdo = recordar();
@@ -87,7 +87,6 @@ export class Encuentro {
   private hastaSaludo = 0;
   private hastaVistos = 0;
   private hastaCharla = 0;
-  private hastaBaza = 0;
   /** Lo último que hablaron sin ella. */
   private hablado = recordarCharla();
   /** Hay una escena en marcha: no empieza otra. */
@@ -95,11 +94,16 @@ export class Encuentro {
   private reloj = 0;
   private loVe = false;
   private loVeDan = false;
-  private dicho?: { quien: Quien; texto: string; cuando: number };
+  /** No hay pared entre los dos. */
+  private seTienen = false;
+  private losTres = false;
+  /** A quien se le ha vuelto la cara hacia el que habla. */
+  private mirando?: Personaje;
   /** Se lo está diciendo a ella: cuando suene su voz, estará dicho. */
   private diciendolo = false;
 
   constructor(
+    charlas: Charlas,
     private readonly dan: Personaje,
     private readonly shen: Personaje,
     private readonly vida: Vida,
@@ -110,11 +114,10 @@ export class Encuentro {
     private readonly bloques: readonly Bloque[],
   ) {
     const [suya, laOtra] = [deDan.situacion, deShen.situacion];
-    deDan.situacion = () => ({ ...suya(), ...(this.danSabeQueEsta ? { cerca: 'shen' as const } : {}), dijo: this.loQueDijo('shen'), antes: this.hablado });
+    deDan.situacion = () => ({ ...suya(), presentes: this.presentes(dan, shen, 'shen'), antes: this.hablado });
     deShen.situacion = () => ({ ...laOtra(), ...this.loDeShen() });
     ronda.encargo = () => this.encargo;
-    deDan.alContestar = (dicho, contestado) => void this.meterBaza('dan', dicho, contestado);
-    deShen.alContestar = (dicho, contestado) => void this.meterBaza('shen', dicho, contestado);
+    charlas.corro = (c) => (this.losTres ? [deDan, deShen] : [c]);
   }
 
   /** Lo que tiene que decirle a ella, si Dan no puede oírlo. */
@@ -147,24 +150,25 @@ export class Encuentro {
     return this.ella.distanceTo(p) < JUNTOS && Math.abs(this.ella.y - p.y) < 1.2 && (this.vida.conElla || this.deDan.conversando || !!this.deDan.interlocutor);
   }
 
-  private get danSabeQueEsta() {
-    return !this.shen.ausente && (this.loVeDan || !!this.loQueDijo('shen')) && this.separados < 14;
-  }
-
-  private loQueDijo(quien: Quien) {
-    const { dicho } = this;
-    return dicho?.quien === quien && performance.now() - dicho.cuando < RECIENTE * 1000 ? dicho.texto : undefined;
+  /** El otro, si está ahí, y a qué lado le queda: con ella delante, él está vuelto hacia ella. */
+  private presentes(yo: Personaje, otro: Personaje, quien: Quien): Presente[] {
+    if (yo.ausente || otro.ausente || !this.seTienen || this.separados > PRESENTE) return [];
+    const [a, b] = [yo.grupo.position, otro.grupo.position];
+    const frente = this.ella.distanceTo(a) < CORRO ? Math.atan2(this.ella.x - a.x, this.ella.z - a.z) : yo.grupo.rotation.y;
+    const giro = Math.atan2(b.x - a.x, b.z - a.z) - frente;
+    const angulo = Math.atan2(Math.sin(giro), Math.cos(giro));
+    const lado: Lado = Math.abs(angulo) < 0.6 ? 'delante de ti' : Math.abs(angulo) > 2.4 ? 'detrás de ti' : angulo < 0 ? 'a tu derecha' : 'a tu izquierda';
+    return [{ quien, metros: this.separados, lado }];
   }
 
   private loDeShen(): Partial<Situacion> {
-    const cerca = this.loVe && this.separados < SE_FIJA + 1;
     this.diciendolo = !!this.encargo;
     return {
       antes: this.hablado,
       vistos: this.recuerdo.veces,
       aviso: this.recuerdo.pendiente && this.enPrivado,
-      juntos: cerca && this.juntos,
-      ...(cerca ? { cerca: 'dan' as const, dijo: this.loQueDijo('dan') } : {}),
+      juntos: this.seTienen && this.separados < SE_FIJA + 1 && this.juntos,
+      presentes: this.presentes(this.shen, this.dan, 'dan'),
     };
   }
 
@@ -172,7 +176,6 @@ export class Encuentro {
     this.hastaSaludo -= dt;
     this.hastaVistos -= dt;
     this.hastaCharla -= dt;
-    this.hastaBaza -= dt;
     const { juntos } = this;
     // Con él delante no están a solas: cuenta cuando se marcha y los vuelve a encontrar.
     if (juntos && (this.hastaVistos > 0 || !this.rato) && this.losTres) this.hastaVistos = Math.max(this.hastaVistos, OTRA_VEZ / 4);
@@ -186,7 +189,12 @@ export class Encuentro {
       this.reloj = 0.2;
       this.loVe = !this.shen.ausente && alcanzaAVer(this.shen, this.dan.grupo.position, this.bloques);
       this.loVeDan = !this.shen.ausente && alcanzaAVer(this.dan, this.shen.grupo.position, this.bloques);
+      this.seTienen = !this.shen.ausente && this.seVen(this.dan.grupo.position, this.shen.grupo.position);
+      const hasta = this.losTres ? CORRO_SUELTA : CORRO;
+      const cerca = (p: Personaje) => this.ella.distanceTo(p.grupo.position) < hasta && Math.abs(this.ella.y - p.grupo.position.y) < 1.2;
+      this.losTres = this.seTienen && this.aLaPar && cerca(this.dan) && cerca(this.shen);
     }
+    if (!this.enEscena) this.atenderse();
     if (this.enEscena || !this.ronda.libre) return;
     const lejos = this.separados;
     const seEntera = this.loVe || (lejos < OYE && this.aLaPar && this.deDan.conversando);
@@ -195,9 +203,26 @@ export class Encuentro {
     else if (this.hastaSaludo <= 0 && !(this.juntos && this.hastaVistos <= 0) && this.loVe && lejos < SE_FIJA && this.aLaPar && !this.enEscalera) void this.escena(() => this.cumplimentar());
   }
 
+  private seVen(a: THREE.Vector3, b: THREE.Vector3) {
+    const lejos = a.distanceTo(b) || 1;
+    if (lejos > PRESENTE) return false;
+    const d = { x: (b.x - a.x) / lejos, y: (b.y - a.y) / lejos, z: (b.z - a.z) / lejos };
+    return distanciaLibre(this.bloques, { x: a.x, y: a.y + OJOS, z: a.z }, d, lejos, 0) >= lejos - 0.1;
+  }
+
+  /** En la charla de los tres, el que calla mira al que habla. */
+  private atenderse() {
+    const habla = this.losTres && this.deDan.conversando && this.deDan.estado === 'habla' ? this.dan : this.losTres && this.deShen.conversando && this.deShen.estado === 'habla' ? this.shen : undefined;
+    const calla = habla && (habla === this.dan ? this.shen : this.dan);
+    if (calla !== this.mirando && this.mirando) this.mirando.mira = undefined;
+    this.mirando = calla;
+    if (calla) calla.mira = habla!.grupo.position;
+  }
+
   /** Pase lo que pase, al acabar cada uno sigue con lo suyo. */
   private async escena(hacer: () => Promise<void>) {
     this.enEscena = true;
+    this.mirando = undefined;
     try {
       await hacer();
     } finally {
@@ -225,7 +250,7 @@ export class Encuentro {
       this.ronda.detener();
       const texto = await this.deShen.terciar('se-oye', () => (this.dan.mira = this.shen.grupo.position));
       if (!texto) return;
-      this.anotar('shen', texto);
+      this.apuntar('shen', texto);
       this.hastaVistos = OTRA_VEZ;
       this.hastaSaludo = Math.max(this.hastaSaludo, 10);
       this.contar(1, true);
@@ -282,12 +307,13 @@ export class Encuentro {
       return pasan(3);
     }
     const saludo = aTexto(frases);
-    this.anotar('shen', saludo);
+    if (conElla) this.apuntar('shen', saludo);
     if (!conElla && this.hastaCharla <= 0) return this.conversar(saludo);
     // Estando ella con Dan, el saludo ha sido para los dos.
     if (conElla) this.ronda.saludados();
-    const respuesta = await this.deDan.pensar('contesta', undefined, { mudo: !this.ellaOye });
-    if (respuesta && (await this.deDan.soltar(respuesta, { sigueElla: true }))) this.anotar('dan', aTexto(respuesta));
+    const alSaludo = this.deDan.conDicho(...(conElla ? [] : [{ de: 'otro', quien: 'shen', texto: saludo } as const]));
+    const respuesta = await this.deDan.pensar('contesta', alSaludo, { mudo: !this.ellaOye });
+    if (respuesta && (await this.deDan.soltar(respuesta, { sigueElla: true })) && conElla) this.apuntar('dan', aTexto(respuesta));
     await pasan(0.6);
   }
 
@@ -347,7 +373,6 @@ export class Encuentro {
       if (!ultima) toca = this.pensar(otro, luego, [...lineas, linea], oida);
       if (!(await (quien === 'dan' ? this.deDan : this.deShen).soltar(frases))) break;
       lineas.push(linea);
-      this.anotar(quien, linea.texto);
       if (ultima) break;
       await pasan(0.25 + Math.random() * 0.5);
       [quien, momento] = [otro, luego];
@@ -361,35 +386,11 @@ export class Encuentro {
     void this.deShen.aprender(turnosDe('shen', lineas), 'dan');
   }
 
-  private anotar(quien: Quien, texto: string) {
-    this.dicho = { quien, texto, cuando: performance.now() };
-  }
-
-  /** Ella habla con uno y el otro está delante: a veces mete baza, y si lo nombra, siempre. */
-  private async meterBaza(quien: Quien, dicho: string, contestado: string) {
-    const otro = quien === 'dan' ? 'shen' : 'dan';
-    this.anotar(quien, contestado);
-    if (this.enEscena || !this.losTres || !(otro === 'dan' ? this.vida.quieto : this.ronda.quieto)) return;
-    const nombrado = (otro === 'dan' ? /\bDan\b|príncipe|alteza/ : /\b(shen|chen|intendente)\b/i).test(dicho);
-    if (!nombrado && (this.hastaBaza > 0 || Math.random() > BAZA)) return;
-    this.hastaBaza = OTRA_BAZA;
-    const charla = otro === 'dan' ? this.deDan : this.deShen;
-    const persona = otro === 'dan' ? this.dan : this.shen;
-    const frases = await charla.pensar('baza', undefined, { cerca: quien, dijo: contestado, dijoElla: dicho });
-    if (!frases || !this.losTres) return;
-    persona.mira = this.ella;
-    if (await charla.soltar(frases, { sigueElla: true })) {
-      const texto = aTexto(frases);
-      this.anotar(otro, texto);
-      charla.recordarDicho(texto);
-    }
-    persona.mira = undefined;
-  }
-
-  /** Los tres en corro, o casi. */
-  private get losTres() {
-    const cerca = (p: Personaje) => !p.ausente && this.ella.distanceTo(p.grupo.position) < CORRO && Math.abs(this.ella.y - p.grupo.position.y) < 1.2;
-    return cerca(this.dan) && cerca(this.shen) && this.aLaPar && (this.loVe || this.loVeDan);
+  /** Lo ha dicho delante de Yun: los dos lo recuerdan como parte de la charla con ella. */
+  private apuntar(quien: Quien, texto: string) {
+    const [suya, otra] = quien === 'dan' ? [this.deDan, this.deShen] : [this.deShen, this.deDan];
+    suya.apuntar({ de: 'personaje', texto });
+    otra.apuntar({ de: 'otro', quien, texto });
   }
 }
 

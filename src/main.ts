@@ -74,7 +74,7 @@ const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
-const encuentro = new Encuentro(gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas);
+const encuentro = new Encuentro(charlas, gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas);
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda);
 const rayos = new Rayos(escena);

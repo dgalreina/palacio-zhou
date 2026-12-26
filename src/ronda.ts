@@ -1,8 +1,8 @@
 import type { Charla } from './charla';
 import type { Bloque } from './colisiones';
-import { Compania } from './compania';
+import { Compania, Escolta } from './compania';
 import type { Jugadora } from './jugadora';
-import { CIPRES, LUGARES, RONDA, type Lugar, type Parada } from './lugares';
+import { cercaDe, CIPRES, LUGARES, RONDA, type Lugar, type Parada } from './lugares';
 import type { Personaje } from './personaje';
 import type { Punto, Rutas } from './rutas';
 import { Sentidos } from './sentidos';
@@ -38,6 +38,8 @@ const TRAS_HABLAR = 4;
 const PACIENCIA = [100, 160] as const;
 /** Lo que la espera, si ella se lo pide. */
 const ESPERA = 90;
+/** A cuánto se queda de ella si la sigue: un paso más atrás que Dan. */
+const DETRAS = 2.3;
 /** De guardia no es una estatua: cada tantos segundos mira hacia otro lado, hasta estos radianes. */
 const CAMBIA = [9, 20] as const;
 const OTEA = 0.6;
@@ -50,7 +52,7 @@ export class Ronda {
   /** Se ha parado a hablar: por dónde seguía. */
   private pendiente?: Punto[];
   /** Está con ella, cara a cara o acompañándola a un sitio, o se ha parado un momento por otro. */
-  private trato?: 'cara' | 'juntos' | 'cruce';
+  private trato?: 'cara' | 'juntos' | 'sigue' | 'cruce';
   /** Lo que se vuelve a mirar mientras está parado por otro. */
   private aQuien?: Punto;
   /** Lo que tiene que decirle a ella en cuanto pueda, antes que saludarla. */
@@ -60,6 +62,9 @@ export class Ronda {
   private desvio?: Lugar;
   private readonly sentidos: Sentidos;
   private readonly compania: Compania;
+  private readonly escolta: Escolta;
+  /** Segundos que le queda de esperarla donde está, porque se lo ha pedido. */
+  private aguarda = 0;
   private reencuentro = true;
   private sinTrato = 0;
   private calla = 0;
@@ -81,12 +86,15 @@ export class Ronda {
   ) {
     this.sentidos = new Sentidos(shen, bloques);
     this.compania = new Compania(shen);
+    this.escolta = new Escolta(shen, DETRAS, true);
     shen.caminante.minimo = -Infinity;
     shen.caminante.brio = BRIO;
     charla.situacion = () => ({ ...donde(), prisa: this.trato === 'cara' ? PACIENCIA.filter((s) => this.entretenido > s).length : 0 });
     const donde = () => {
       const { id } = RONDA[this.parada]!;
       if (this.trato === 'juntos') return { hacia: this.meta!.id, toca: id };
+      const cerca = cercaDe(shen.grupo.position, [...RONDA, ...LUGARES])?.id;
+      if (this.trato === 'sigue') return { sigue: true, lugar: cerca, toca: id };
       if (this.desvio) return { lugar: this.desvio.id, toca: id };
       return this.estado === 'va' ? { iba: id } : { lugar: id, falta: Math.max(0, Math.round(this.resta)) };
     };
@@ -98,7 +106,7 @@ export class Ronda {
     if (this.estado === 'fuera') return `fuera, vuelve en ${Math.max(0, Math.round(this.resta))} s`;
     const { nombre } = RONDA[this.parada]!;
     if (this.trato === 'cruce') return 'parado, con Dan cerca';
-    if (this.trato) return this.trato === 'juntos' ? `contigo, hacia ${this.meta!.nombre}` : 'contigo';
+    if (this.trato) return this.trato === 'juntos' ? `contigo, hacia ${this.meta!.nombre}` : this.trato === 'sigue' ? 'siguiéndote' : 'contigo';
     return `${this.estado === 'va' ? 'hacia' : 'en'} ${nombre}`;
   }
 
@@ -124,7 +132,7 @@ export class Ronda {
     this.sinTrato = presente && lejos < 6 ? 0 : this.sinTrato + dt;
     if (this.sinTrato > REENCUENTRO) this.reencuentro = true;
 
-    if (this.charla.conversando && this.trato !== 'juntos') this.atender();
+    if (this.charla.conversando && this.trato !== 'juntos' && this.trato !== 'sigue') this.atender();
     else if (!this.trato && presente && lejos < AVISO && this.charla.puedeHablar && !this.charla.estaConOtro && (this.encargo() || (this.reencuentro && lejos < SALUDO))) {
       this.reencuentro = false;
       this.atender();
@@ -137,13 +145,14 @@ export class Ronda {
       }
       void this.charla.tomarLaPalabra(encargo ?? 'saludo');
     }
-    this.entretenido = this.trato === 'cara' ? this.entretenido + dt : Math.max(0, this.entretenido - dt / 2);
+    this.entretenido = this.trato === 'cara' && this.aguarda <= 0 ? this.entretenido + dt : Math.max(0, this.entretenido - dt / 2);
     if (this.trato) {
       // El tiempo corre aunque lo entretengan: luego tendrá que irse a lo siguiente.
       if (this.estado === 'esta') this.resta = Math.max(TRAS_HABLAR, this.resta - dt);
       if (this.trato === 'cruce') {
         if (this.aQuien) caminante.mirar(Math.atan2(this.aQuien.x - x, this.aQuien.z - z));
       } else if (this.trato === 'juntos') this.acompanar(dt, lejos, haciaElla);
+      else if (this.trato === 'sigue') this.seguirla(dt, jugadora);
       else this.tratar(dt, lejos, haciaElla);
       return;
     }
@@ -252,10 +261,12 @@ export class Ronda {
   /** Cara a cara: no insiste si no le contestan, y se despide cuando le toca irse. */
   private tratar(dt: number, lejos: number, haciaElla: number) {
     this.shen.caminante.mirar(haciaElla);
-    if (this.charla.activa) {
+    if (this.charla.activa || this.charla.enCorro) {
       this.calla = 0;
       return;
     }
+    this.aguarda -= dt;
+    if (this.aguarda > 0) return;
     this.calla += dt;
     const leToca = this.estado === 'va' || !!this.desvio || this.resta <= TRAS_HABLAR;
     if (lejos > SE_VA) {
@@ -268,6 +279,18 @@ export class Ronda {
       this.calla = -Infinity;
       void this.charla.tomarLaPalabra('se-va').then(() => {
         if (this.trato === 'cara' && !this.charla.activa) this.seguir();
+      });
+    }
+  }
+
+  /** Va detrás de ella. La ronda puede esperar. */
+  private seguirla(dt: number, jugadora: Jugadora) {
+    const pasa = this.escolta.actualizar(dt, jugadora.grupo.position, jugadora.rapidez, !this.charla.activa && !this.charla.enCorro);
+    if (pasa === 'perdida' && !this.charla.activa) this.seguir();
+    else if (pasa === 'harto') {
+      this.escolta.empezar();
+      void this.charla.tomarLaPalabra('se-va').then(() => {
+        if (this.trato === 'sigue' && !this.charla.activa) this.seguir();
       });
     }
   }
@@ -299,7 +322,20 @@ export class Ronda {
   private hacer(hace: string) {
     const [que, id] = hace.split(' ');
     if (que === 'seguir') this.seguir();
-    else if (que === 'esperar') this.resta = Math.max(this.resta, ESPERA);
+    else if (que === 'esperar') {
+      this.resta = Math.max(this.resta, ESPERA);
+      this.aguarda = ESPERA;
+      if (this.trato === 'cruce') return;
+      this.trato = 'cara';
+      this.calla = 0;
+      this.saludada = -1;
+      this.shen.caminante.parar();
+    } else if (que === 'venir' && this.estado !== 'fuera') {
+      this.trato = 'sigue';
+      this.pendiente = this.desvio = undefined;
+      this.aguarda = 0;
+      this.escolta.empezar();
+    }
     else if (que === 'ir') {
       const meta = [...RONDA, ...LUGARES].find((l) => l.id === id);
       if (!meta || this.estado === 'fuera') return;
@@ -316,6 +352,7 @@ export class Ronda {
     const aqui = RONDA[this.parada]!;
     const { pendiente } = this;
     this.trato = this.pendiente = this.desvio = undefined;
+    this.aguarda = 0;
     caminante.brio = BRIO;
     const movido = Math.hypot(grupo.position.x - aqui.x, grupo.position.z - aqui.z) > 0.6 || Math.abs(grupo.position.y - aqui.y) > 1;
     if (this.estado === 'va') {

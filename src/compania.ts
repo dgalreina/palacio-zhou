@@ -1,5 +1,7 @@
+import { PASEO } from './andar';
 import type { Lugar } from './lugares';
 import type { Personaje } from './personaje';
+import { SUELO_MINIMO, type Punto } from './rutas';
 
 /** Con ella más lejos de lo primero, se para a esperarla; con ella a menos de lo segundo, sigue. */
 const REZAGADA = 6.5;
@@ -53,5 +55,97 @@ export class Compania {
     void this.persona.caminante.ir(meta, meta.giro).then((hay) => {
       if (!hay && orden === this.orden && this.atras === 0 && !this.persona.caminante.andando) this.sinCamino = true;
     });
+  }
+}
+
+/** Detrás de ella: si se para, a cuánto se queda y cuánto tiene que alejarse para volver a andar. */
+const ARRANCA = 0.95;
+/** Lo más ligero que anda para no perderla. */
+const DEPRISA = 2.4;
+/** Cada cuánto corrige el camino, en segundos, y cuánto tiene que haberse movido ella, en metros. */
+const CORRIGE = 0.45;
+const MOVIDA = 0.6;
+/** Con otro más cerca que esto, da unos pasos y se pone a este ángulo de él, alrededor de ella. */
+const APRETADOS = 1.3;
+const AL_LADO = 0.85;
+/** Segundos parados y callados hasta cansarse, esperándola donde no puede seguirla y buscándola si la pierde. */
+const HARTO = 90;
+const AGUARDA = 120;
+const LA_BUSCA = 20;
+const PERDIDA = 45;
+
+/** Ir detrás de ella adonde vaya. */
+export class Escolta {
+  private meta?: Punto;
+  private corrige = 0;
+  private parados = 0;
+  private aguarda = 0;
+  private perdida = 0;
+  private buscando = false;
+  /** Ya se ha hecho a un lado en este alto, y se está haciendo. */
+  private apartado = false;
+  private apartandose = false;
+
+  /** `deja`: a cuánto se queda de ella. `cede`: si la siguen dos, es él quien se hace a un lado. */
+  constructor(
+    private readonly persona: Personaje,
+    private readonly deja: number,
+    private readonly cede = false,
+  ) {}
+
+  empezar() {
+    this.meta = undefined;
+    this.corrige = this.parados = this.aguarda = this.perdida = 0;
+  }
+
+  /** `calla`: nadie habla. Qué ha pasado: la sigue, ha bajado adonde él no puede, llevan mucho parados o la ha perdido. */
+  actualizar(dt: number, ella: Punto, rapidez: number, calla: boolean): 'sigue' | 'frontera' | 'harto' | 'perdida' {
+    const { caminante, grupo } = this.persona;
+    const { x, y, z } = grupo.position;
+    const lejos = Math.hypot(ella.x - x, ella.y - y, ella.z - z);
+    const haciaElla = Math.atan2(ella.x - x, ella.z - z);
+    this.parados = calla && rapidez < 0.3 ? this.parados + dt : 0;
+    if (ella.y < (caminante.minimo ?? SUELO_MINIMO)) {
+      if (caminante.andando) caminante.parar(haciaElla);
+      caminante.mirar(haciaElla);
+      this.aguarda += dt;
+      return this.aguarda > AGUARDA ? 'perdida' : 'frontera';
+    }
+    this.aguarda = 0;
+    if (this.apartandose && caminante.andando && lejos < this.deja + 2) return 'sigue';
+    this.apartandose = false;
+    if (lejos < this.deja + (caminante.andando ? 0 : ARRANCA)) {
+      if (caminante.andando) caminante.parar(haciaElla);
+      caminante.mirar(haciaElla);
+      this.meta = undefined;
+      this.perdida = 0;
+      if (this.cede && rapidez < 0.1) this.apartarse(ella);
+      return this.parados > HARTO ? 'harto' : 'sigue';
+    }
+    this.apartado = false;
+    // A su paso, y más ligero cuanto más atrás.
+    caminante.brio = Math.min(DEPRISA, Math.max(1, rapidez / PASEO) + Math.max(0, lejos - this.deja - 0.6) * 0.5);
+    this.perdida = lejos > PERDIDA || !caminante.andando ? this.perdida + dt : 0;
+    if (this.perdida > LA_BUSCA) return 'perdida';
+    this.corrige -= dt;
+    const { meta } = this;
+    if (this.corrige > 0 || this.buscando || (meta && caminante.andando && Math.hypot(ella.x - meta.x, ella.y - meta.y, ella.z - meta.z) < MOVIDA)) return 'sigue';
+    this.corrige = CORRIGE;
+    this.meta = { x: ella.x, y: ella.y, z: ella.z };
+    this.buscando = true;
+    void caminante.ir(this.meta).finally(() => (this.buscando = false));
+    return 'sigue';
+  }
+
+  private apartarse(ella: Punto) {
+    const { caminante, grupo } = this.persona;
+    const { x, z } = grupo.position;
+    const otro = caminante.otros.find((o) => Math.hypot(o.x - x, o.z - z) < APRETADOS && Math.abs(o.y - ella.y) < 1);
+    if (this.apartado || !otro) return;
+    this.apartado = this.apartandose = true;
+    const [suyo, mio] = [Math.atan2(otro.x - ella.x, otro.z - ella.z), Math.atan2(x - ella.x, z - ella.z)];
+    const a = suyo + (Math.sin(mio - suyo) < 0 ? -AL_LADO : AL_LADO);
+    caminante.brio = 1;
+    void caminante.ir({ x: ella.x + Math.sin(a) * this.deja, y: ella.y, z: ella.z + Math.cos(a) * this.deja }, a + Math.PI);
   }
 }

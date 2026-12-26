@@ -1,10 +1,10 @@
 import type { Plan } from '../servidor/charla';
 import type { Charla } from './charla';
 import type { Bloque } from './colisiones';
-import { Compania } from './compania';
+import { Compania, Escolta } from './compania';
 import type { Animo } from './expresion';
 import type { Jugadora } from './jugadora';
-import { LUGARES, type Lugar } from './lugares';
+import { cercaDe, LUGARES, type Lugar } from './lugares';
 import type { Personaje } from './personaje';
 import type { Punto } from './rutas';
 import { Sentidos } from './sentidos';
@@ -19,7 +19,11 @@ const REENCUENTRO = 75;
 const AUSENTE = 10 * 60_000;
 const OYE_MURMULLO = 9;
 
-type Estado = 'va' | 'esta' | 'decide' | 'trato' | 'juntos' | 'espera';
+/** A cuánto se queda de ella si la sigue. */
+const DETRAS = 1.7;
+
+/** `juntos`: van a un sitio. `sigue`: va él detrás de ella. */
+type Estado = 'va' | 'esta' | 'decide' | 'trato' | 'juntos' | 'sigue' | 'espera';
 const lugar = (id?: string) => LUGARES.find((l) => l.id === id);
 
 /** La vida del príncipe Dan: qué hace a solas, cuándo la ve, cómo la trata y adónde van juntos. */
@@ -34,6 +38,9 @@ export class Vida {
   private recientes = ['salon'];
   private readonly sentidos: Sentidos;
   private readonly compania: Compania;
+  private readonly escolta: Escolta;
+  /** Ya le ha dicho que no puede bajar de la terraza. */
+  private avisada = false;
   private sinTrato = Infinity;
   /** Hace tanto que no se tratan que toca saludarse. */
   private reencuentro = true;
@@ -56,14 +63,20 @@ export class Vida {
   ) {
     this.sentidos = new Sentidos(dan, bloques);
     this.compania = new Compania(dan);
-    charla.situacion = () => ({ lugar: this.aqui.id, hacia: this.estado === 'juntos' ? this.destino?.id : undefined, pensaba: this.piensa });
+    this.escolta = new Escolta(dan, DETRAS);
+    charla.situacion = () => ({
+      lugar: cercaDe(dan.grupo.position)?.id,
+      hacia: this.estado === 'juntos' ? this.destino?.id : undefined,
+      sigue: this.estado === 'sigue',
+      pensaba: this.conElla ? undefined : this.piensa,
+    });
     charla.alActuar = (hace) => this.hacer(hace);
     for (const gesto of ['pointerdown', 'keydown', 'mando']) window.addEventListener(gesto, () => (this.toque = performance.now()));
   }
 
   /** Está tratando con Yun: hablan, callan juntos o van a algún sitio. */
   get conElla() {
-    return this.estado === 'trato' || this.estado === 'juntos';
+    return this.estado === 'trato' || this.estado === 'juntos' || this.estado === 'sigue';
   }
 
   /** Sabe que ella anda por ahí. */
@@ -100,7 +113,7 @@ export class Vida {
 
   /** Para el letrero de medir: dónde está y en qué anda. */
   get resumen() {
-    const hace: Record<Estado, string> = { va: 'de camino', esta: 'a solas', decide: 'decidiendo', trato: 'contigo', juntos: 'andando contigo', espera: 'esperándote' };
+    const hace: Record<Estado, string> = { va: 'de camino', esta: 'a solas', decide: 'decidiendo', trato: 'contigo', juntos: 'andando contigo', sigue: 'siguiéndote', espera: 'esperándote' };
     const hacia = (this.estado === 'va' || this.estado === 'juntos') && this.destino ? `, hacia ${this.destino.nombre}` : `, en ${this.aqui.nombre}`;
     return hace[this.estado] + hacia;
   }
@@ -129,12 +142,13 @@ export class Vida {
     }
 
     // Si le habla ella, deja lo que hacía; yendo juntos, se habla andando.
-    if (this.charla.escuchandola && this.estado !== 'juntos') this.atender(haciaElla);
+    if (this.charla.escuchandola && this.estado !== 'juntos' && this.estado !== 'sigue') this.atender(haciaElla);
 
     if (this.pausa) return;
     if (this.estado === 'va' || this.estado === 'esta' || this.estado === 'decide') this.solo(dt, ella, lejos, haciaElla, presente);
     else if (this.estado === 'trato') this.tratar(dt, lejos, haciaElla);
     else if (this.estado === 'juntos') this.acompanar(dt, lejos, haciaElla);
+    else if (this.estado === 'sigue') this.seguirla(dt, jugadora);
     else {
       this.resta -= dt;
       if (presente && lejos < SALUDO) this.dan.caminante.mirar(haciaElla);
@@ -200,7 +214,7 @@ export class Vida {
   /** Cara a cara: no tiene prisa. Se queja si no le contesta y, tras un buen rato callados, vuelve a lo suyo. */
   private tratar(dt: number, lejos: number, haciaElla: number) {
     this.dan.caminante.mirar(this.contempla() ? this.aqui.giro : haciaElla);
-    if (this.charla.activa) {
+    if (this.charla.activa || this.charla.enCorro) {
       this.calla = 0;
       return;
     }
@@ -213,10 +227,27 @@ export class Vida {
       this.hablar('silencio');
     } else if (this.calla > (this.sinContestar ? 20 : 60)) {
       this.calla = -Infinity;
-      const vuelta = this.vuelta;
-      void this.charla.tomarLaPalabra('se-va').then(() => {
-        if (vuelta === this.vuelta && this.estado === 'trato' && !this.charla.activa) void this.decidir();
-      });
+      this.despedirse();
+    }
+  }
+
+  private despedirse() {
+    const { vuelta, estado } = this;
+    void this.charla.tomarLaPalabra('se-va').then(() => {
+      if (vuelta === this.vuelta && this.estado === estado && !this.charla.activa) void this.decidir();
+    });
+  }
+
+  /** Va detrás de ella, hasta el borde de la terraza. */
+  private seguirla(dt: number, jugadora: Jugadora) {
+    const pasa = this.escolta.actualizar(dt, jugadora.grupo.position, jugadora.rapidez, !this.charla.activa && !this.charla.enCorro);
+    if (pasa === 'frontera' && !this.avisada && !this.charla.activa) {
+      this.avisada = true;
+      this.hablar('frontera');
+    } else if (pasa === 'perdida' && !this.charla.activa) void this.decidir();
+    else if (pasa === 'harto') {
+      this.escolta.empezar();
+      this.despedirse();
     }
   }
 
@@ -239,7 +270,7 @@ export class Vida {
     }
   }
 
-  private hablar(momento: 'saludo' | 'silencio' | 'no-sigue' | 'llegada') {
+  private hablar(momento: 'saludo' | 'silencio' | 'no-sigue' | 'llegada' | 'frontera') {
     void this.charla.tomarLaPalabra(momento);
   }
 
@@ -252,6 +283,12 @@ export class Vida {
       this.estado = 'espera';
       this.resta = 180;
       this.dan.caminante.parar();
+      return;
+    }
+    if (que === 'venir') {
+      this.estado = 'sigue';
+      this.avisada = false;
+      this.escolta.empezar();
       return;
     }
     const meta = lugar(id);

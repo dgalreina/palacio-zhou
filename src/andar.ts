@@ -45,7 +45,7 @@ export class Andar {
    * sube el suelo por cada metro.
    */
   actualizar(dt: number, rapidez: number, vuelta: number, cuesta: number) {
-    this.cuanto = damp(this.cuanto, clamp(rapidez / PASEO, 0, 1.2), 7, dt);
+    this.cuanto = damp(this.cuanto, clamp(rapidez / PASEO, 0, 1.6), 7, dt);
     const c = this.cuanto;
     // Pasos más cortos al arrancar y al parar, no solo más lentos.
     const largo = Math.sqrt(c);
