@@ -42,15 +42,18 @@ Unos 25 años. Es el joven del salón.
   cuándo se ausenta el rey), pero le cuesta pedírselo porque la pondría en peligro.
 - Según cómo le hable ella, se abre, disimula o miente.
 
-## Shen, escriba de los sellos (inventado)
+## Shen, intendente del palacio (inventado)
 
 45 años. El funcionario que entra y sale de palacio.
 
-- Anota quién entra y quién sale, y ningún salvoconducto vale sin su sello. Es híper estricto y muy buena persona.
+- Lleva la casa: comida, leña, lámparas, esteras, y que a nadie le falte nada. Guarda el sello sin el que no vale ningún
+  salvoconducto, pero solo habla de eso si le preguntan. Es híper estricto y muy buena persona.
+- Conoce a Zhao Yun de siempre. No le prohíbe ni le exige nada que el juego no impida de verdad.
 - Su nombre significa «prudente». Su frase sale de un manual de Qin para funcionarios, hallado en Shuihudi, que
   también pide ser firme sin violencia, no decidir con ira y no castigar al inocente: es su forma de ser.
 - Es viudo. Vive en la ciudad con su hija Ling, de 12 años, que escribe mejor que él.
-- Siente respeto por Zhao Yun y cierta vergüenza por cómo tratan a Dan, pero tiene orden de apuntar con quién habla él.
+- Siente respeto por Zhao Yun y cierta vergüenza por cómo tratan a Dan, y el canciller le pregunta con quién habla él.
+  Contesta con vaguedades, y como no sabe mentir, lo pasa mal.
 - **Lo que esconde:** tras la rebelión de Chengjiao raspó de la lista de condenados el nombre de un aprendiz de 19 años,
   inocente. Es su única falta a la ley, le costaría la vida, y no se arrepiente.
 - **Lo que aporta:** noticias de fuera y la única puerta de salida para Dan. No se le compra ni se le engaña: solo
@@ -61,8 +64,8 @@ Unos 25 años. Es el joven del salón.
 
 Una concubina de Zhao y un rehén de Yan hablando a solas es motivo de sobra para acusarlos de traición. Los dos lo saben.
 
-Shen es ese peligro con cara: si los ve juntos, su deber es apuntarlo. La primera vez se hace oír al llegar y luego avisa a
-Zhao Yun. Tampoco él está a salvo: quien sepa lo del nombre raspado tiene su vida en la mano.
+El peligro son los que miran y lo cuentan: los hombres de Lao Ai, los del canciller. Shen no los delata: si los ve juntos, se
+hace oír al llegar y luego le pide a Zhao Yun que tengan cuidado. Tampoco él está a salvo: quien sepa lo del nombre raspado tiene su vida en la mano.
 
 ## Lo que aún no ha pasado
 
@@ -84,6 +87,6 @@ Nadie en el juego puede saberlo; sirve para sembrar pistas.
 
 ## Por decidir
 
-- Qué pasa exactamente si Shen los apunta, y si Dan puede llegar a conseguir el salvoconducto.
+- Quién puede delatarlos y qué pasa entonces, y si Dan puede llegar a conseguir el salvoconducto.
 - Si Zheng aparece en persona más adelante.
 - Si la historia tiene finales distintos según lo que hable y haga Zhao Yun.

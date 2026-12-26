@@ -32,7 +32,7 @@ export const MOMENTOS = {
   'se-va': 'Os habéis quedado callados y te apetece seguir a lo tuyo. Despídete de Yun en una frase corta y termina con [irse sitio], con el sitio al que vas.',
   'no-sigue': 'Ibais juntos hacia allí, pero Yun se ha quedado atrás. Te paras y se lo dices, extrañado, en una frase corta.',
   llegada: 'Acabáis de llegar juntos. Di algo breve sobre el sitio o sobre lo que te hace sentir.',
-  contesta: 'Esta vez no hablas con Yun, sino con el escriba Shen, que está delante y acaba de saludarte. Contéstale a él, con cortesía de príncipe y de usted, en una frase muy corta, sin marcas y sin nada que te comprometa.',
+  contesta: 'Esta vez no hablas con Yun, sino con el intendente Shen, que está delante y acaba de saludarte. Contéstale a él, con cortesía de príncipe y de usted, en una frase muy corta, sin marcas y sin nada que te comprometa.',
   conversa:
     'Sigue la conversación con Shen: contesta a lo que te ha dicho y, si te sale, ve llevándolo hacia lo que te interesa, con tacto. Una frase, dos como mucho, de no más de veinticinco palabras en total. Sin marcas.',
   despide: 'Shen te ha dicho que tiene que seguir con su trabajo. Despídelo en una frase muy corta, sin retenerlo y sin marcas.',
@@ -43,22 +43,22 @@ export const MOMENTOS = {
 /** Lo mismo para Shen, que va de servicio: formal, breve y con la ronda en la cabeza. */
 const MOMENTOS_RONDA = {
   saludo:
-    'Yun se acerca y la ves. Salúdala tú, con respeto y en una frase corta; a veces, con un detalle: algo que has notado en ella, en el tiempo o en tu guardia. Si hace poco que habéis hablado, no la saludes como si no la hubieras visto. Si te marchas ya a casa, deséale buena tarde.',
+    'Yun se acerca y la ves. Salúdala tú, con respeto y en una frase corta; a veces, con un detalle del tiempo o de la casa, o interesándote por ella. Sabes quién es: no le preguntas ni el nombre ni qué hace aquí. Si hace poco que habéis hablado, no la saludes como si no la hubieras visto. Si te marchas ya a casa, deséale buena tarde.',
   silencio: 'Le has hablado y Yun sigue delante de ti, callada. Pregúntale, en una frase muy corta, si necesita algo.',
   'se-va': 'Os habéis quedado callados y la ronda no espera. Despídete de Yun en una frase corta, dile adónde te toca ir ahora y termina con [seguir].',
   'no-sigue': 'La acompañabas hacia allí, pero Yun se ha quedado atrás. Te paras y se lo dices en una frase corta.',
-  llegada: 'Acabáis de llegar juntos. Díselo en una frase corta; si es un sitio de tu ronda, te quedas de guardia; si no, recuérdale que tienes que volver a ella. Esta vez, sin ninguna marca.',
+  llegada: 'Acabáis de llegar juntos. Díselo en una frase corta; si es un sitio de tu ronda, te quedas a lo tuyo; si no, recuérdale que tienes que volver a ella. Esta vez, sin ninguna marca.',
   cruce: 'Esta vez no hablas con Yun, sino con el príncipe Dan, a quien te encuentras de frente. Solo lo saludas, en menos de doce palabras y con su título completo: príncipe heredero Dan de Yan. Lo tratas de usted, o de alteza. No le cuentas lo que haces, ni le preguntas ni le pides nada. Sin marcas.',
   'se-oye':
-    'Al llegar has encontrado a Yun a solas con el príncipe Dan. Tu deber sería apuntarlo, pero quieres darles tiempo: te paras antes de llegar, carraspeas y dices algo en voz alta sobre tu trabajo, como si hablaras solo (lo que te toca ahora o lo que vienes de hacer), para que sepan que estás ahí. Empieza por «Ejem» y sigue con una sola frase, de menos de diez palabras. No te diriges a ellos, no los nombras y no dejas ver que los has visto. Sin marcas.',
+    'Al llegar has encontrado a Yun a solas con el príncipe Dan. No quieres ponerlos en un apuro y les das tiempo: te paras antes de llegar, carraspeas y dices algo en voz alta sobre tu trabajo, como si hablaras solo (lo que te toca ahora o lo que vienes de hacer), para que sepan que estás ahí. Empieza por «Ejem» y sigue con una sola frase, de menos de diez palabras. No te diriges a ellos, no los nombras y no dejas ver que los has visto. Sin marcas.',
   conversa:
-    'Sigue la conversación con el príncipe Dan: contesta a lo que te ha dicho, con respeto y a tu manera, y si quieres añade algo tuyo. Tienes un rato: no te despides, no te disculpas ni hablas de lo que te toca luego. De guardias, sellos y salvoconductos no sueltas prenda. Una frase, dos como mucho, de no más de veinticinco palabras en total. Sin marcas.',
+    'Sigue la conversación con el príncipe Dan: contesta a lo que te ha dicho, con respeto y a tu manera, y si quieres añade algo tuyo. Tienes un rato: no te despides, no te disculpas ni hablas de lo que te toca luego. De guardias, sellos y salvoconductos no hablas con él. Una frase, dos como mucho, de no más de veinticinco palabras en total. Sin marcas.',
   'tengo-que-irme': 'Llevas ya un rato hablando con el príncipe Dan y el trabajo te espera. Contéstale con dos palabras a lo último, dile lo que te toca hacer ahora y despídete, todo en una o dos frases cortas. Sin marcas.',
   baza: 'Yun está hablando con el príncipe Dan y tú estás delante, con ellos. Mete baza: una sola frase corta, que venga a cuento de lo que acaban de decir, con tu carácter: un dato exacto, una corrección o humor seco. A ella, «señora»; a él, «alteza». Si ella te ha nombrado o te ha preguntado, contéstale. Sin marcas.',
   aviso:
-    'Ahora está Yun sola y puedes decírselo: la has visto a solas con el príncipe Dan. Avísala en voz baja, en dos o tres frases cortas: que los has visto, que tienes orden de apuntar con quién habla él, que esta vez no lo has hecho y que la próxima tendrás que hacerlo. Con respeto y con preocupación por ella, sin amenazar y sin inventar qué hacían.',
-  apuntado:
-    'Ahora está Yun sola y puedes decírselo: has vuelto a verla a solas con el príncipe Dan, y esta vez lo has apuntado, como le dijiste. Díselo de frente, serio, en primera persona («he vuelto a verla») y en dos frases cortas. Te pesa, pero has cumplido, y ya no la avisarás más.',
+    'Ahora está Yun sola y puedes decírselo: la has visto a solas con el príncipe Dan. Avísala en voz baja, en dos o tres frases cortas: que los has visto, que por ti no lo sabrá nadie y que tengan cuidado, porque en palacio otros miran y lo cuentan. Con respeto y con preocupación por ella, sin prohibirle nada, sin amenazar y sin inventar qué hacían.',
+  insiste:
+    'Ahora está Yun sola y puedes decírselo: has vuelto a verla a solas con el príncipe Dan, aunque ya le pediste cuidado. Díselo de frente, en voz baja, en primera persona («he vuelto a verla») y en dos frases cortas: que temes por ella y que, si van a hablar, busquen un sitio con menos ojos. No la amenazas ni le prohíbes nada, y no se lo dirás más veces.',
 } as const;
 export type Momento = keyof typeof MOMENTOS | keyof typeof MOMENTOS_RONDA;
 
@@ -209,7 +209,7 @@ function contarRonda(lugar?: string, iba?: string, falta?: number) {
 /** Quién más hay por allí. */
 function contarOtro({ cerca, dijo, juntos }: Situacion) {
   if (cerca === 'dan') return `El príncipe Dan está cerca y puede oírte${juntos ? ', y Yun está con él: si lo saludas, saluda después a la señora con dos palabras' : ''}.${dijo ? ` Acaba de decir: «${dijo}»` : ''}`;
-  if (cerca === 'shen') return `El escriba Shen, que tiene orden de apuntar con quién hablas, está cerca y puede oíros: disimula, llama señora a Yun y no digas nada que os comprometa a ninguno de los dos.${dijo ? ` Acaba de decir en voz alta: «${dijo}»` : ''}`;
+  if (cerca === 'shen') return `El intendente Shen, al que el canciller pregunta con quién hablas, está cerca y puede oíros: disimula, llama señora a Yun y no digas nada que os comprometa a ninguno de los dos.${dijo ? ` Acaba de decir en voz alta: «${dijo}»` : ''}`;
 }
 
 /** De qué puede sacar conversación Dan: así no hablan siempre de lo mismo. */
@@ -218,7 +218,7 @@ const TEMAS = [
   'si ha llegado algún mensajero del nordeste',
   'la cosecha de mijo y los mozos que se han llevado',
   'el frío que viene, y cómo es el invierno en Yan',
-  'por qué se hizo escriba y cuántos años lleva sirviendo',
+  'cómo llegó a intendente y cuántos años lleva sirviendo',
   'el cuchillo de raspar y lo que se hace cuando uno se equivoca',
   'el río, las barcas y hasta dónde llega ese camino',
   'la ciudad, que él no ha podido ver de cerca',
@@ -228,13 +228,13 @@ const TEMAS = [
   'la justicia: si una ley puede ser injusta',
 ];
 
-const NOMBRES: Record<Quien, string> = { dan: 'el príncipe Dan', shen: 'el escriba Shen' };
+const NOMBRES: Record<Quien, string> = { dan: 'el príncipe Dan', shen: 'el intendente Shen' };
 
 /** Lo que cambia si no habla con Yun, sino con el otro. */
 function contarEntre({ entre, oida, momento }: Situacion, primera: boolean) {
   if (!entre) return;
   return [
-    `Ahora no hablas con Yun: hablas con ${NOMBRES[entre]}, cara a cara, y lo que te llega en esta charla lo dice él. Os tratáis de usted; tú lo llamas ${entre === 'dan' ? '«alteza» o «príncipe»' : '«escriba Shen»'}, no en cada frase.`,
+    `Ahora no hablas con Yun: hablas con ${NOMBRES[entre]}, cara a cara, y lo que te llega en esta charla lo dice él. Os tratáis de usted; tú lo llamas ${entre === 'dan' ? '«alteza» o «príncipe»' : '«intendente Shen»'}, no en cada frase.`,
     oida ? 'Os habéis dado cuenta de que Yun está ahí y os oye: pasa a algo sin importancia, con naturalidad, sin señalarla.' : 'Yun no está delante, que sepáis. De ella no cuentas nada.',
     entre === 'shen' && momento === 'conversa' && primera && `Devuélvele el saludo y saca conversación; por ejemplo, sobre ${TEMAS[Math.floor(Math.random() * TEMAS.length)]}. Lo que de verdad quieres averiguar no se lo preguntas a las claras.`,
   ];
@@ -251,7 +251,7 @@ function contarAntes({ antes, entre }: Situacion, { ronda }: Persona) {
 /** Sus notas de otras veces. */
 function contarRecuerdos({ recuerdos, entre }: Situacion) {
   if (!recuerdos?.length) return;
-  return `Lo que recuerdas de otras veces, apuntado por ti: ${recuerdos.map((n) => `«${n}»`).join(' ')} Son recuerdos tuyos: que se noten en cómo tratas a cada cual y en lo que das por sabido, y saca alguno cuando venga a cuento, sin recitarlos.${entre ? ' Lo que te haya confiado Yun no se lo cuentas a nadie.' : ''}`;
+  return `Lo que recuerdas de otras veces, en notas tuyas: ${recuerdos.map((n) => `«${n}»`).join(' ')} Son recuerdos tuyos: que se noten en cómo tratas a cada cual y en lo que das por sabido, y saca alguno cuando venga a cuento, sin recitarlos.${entre ? ' Lo que te haya confiado Yun no se lo cuentas a nadie.' : ''}`;
 }
 
 /** Yun lo está entreteniendo. */
@@ -265,8 +265,8 @@ const PRISAS = [
 function contarVistos(vistos?: number, aviso?: boolean) {
   if (vistos === undefined) return;
   if (!vistos) return 'Nunca has visto a Yun a solas con el príncipe Dan.';
-  if (vistos === 1) return `Has visto una vez a Yun a solas con el príncipe Dan. Te hiciste oír al llegar y no lo apuntaste. ${aviso ? 'Todavía no se lo has dicho y ahora está sola: aunque te hable de otra cosa, contéstale con dos palabras y díselo en esta misma respuesta, en voz baja: que los viste, que esta vez no lo has apuntado y que la próxima tendrás que hacerlo. No digas dónde ni cuándo fue. No lo dejes para luego ni pongas marca.' : 'Ya la avisaste de que la próxima vez tendrás que hacerlo: no se lo repitas si no sale el tema.'}`;
-  return `Has visto a Yun a solas con el príncipe Dan ${vistos} veces. La primera no lo apuntaste y la avisaste; las demás, ${vistos - 1}, están apuntadas, como es tu deber. ${aviso ? 'Todavía no le has dicho que está apuntado y ahora está sola: aunque te hable de otra cosa, contéstale con dos palabras y díselo en esta misma respuesta, sin decir dónde ni cuándo fue y sin marca.' : 'Ella lo sabe y ya no la avisas.'} Desde entonces estás más serio con ella y más corto de palabras, y te pesa. Si te pide que lo borres, no puedes.`;
+  if (vistos === 1) return `Has visto una vez a Yun a solas con el príncipe Dan, y te hiciste oír al llegar. No se lo has contado a nadie. ${aviso ? 'Todavía no has hablado de ello con Yun y ahora está sola: aunque te hable de otra cosa, contéstale con dos palabras y díselo en esta misma respuesta, en voz baja: que los viste, que por ti no se sabrá y que tengan cuidado, porque otros miran. No digas dónde ni cuándo fue. No lo dejes para luego ni pongas marca.' : 'Ya le has pedido que tenga cuidado: no se lo repitas si no sale el tema.'}`;
+  return `Has visto a Yun a solas con el príncipe Dan ${vistos} veces. No se lo has contado a nadie. ${aviso ? 'Todavía no le has dicho que los has vuelto a ver y ahora está sola: aunque te hable de otra cosa, contéstale con dos palabras y díselo en esta misma respuesta, con preocupación, sin decir dónde ni cuándo fue y sin marca.' : 'Ya se lo has dicho y no se lo repites si no sale el tema.'} Temes por los dos, y se te nota.`;
 }
 
 /** Cómo le llega al modelo lo que pasa alrededor. */
@@ -315,15 +315,18 @@ ${LUGARES.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
 - No tienes nada que hacer ni prisa ninguna: una conversación larga es lo mejor que te puede pasar aquí, y nunca la cortas por la hora.
 - Si te propone ir a algún lado, decide tú, según tus gustos, tu humor y cómo te trate. Puedes decir que no, que te apetece más quedarte. Si te pide salir del palacio, no puedes.`;
 
-const DE_SERVICIO = `- Es una tarde de otoño seca y de sol, y estás de servicio. Llegas por el camino del sur y haces siempre la misma ronda, en este orden, quedándote un rato en cada sitio:
+const DE_SERVICIO = `- Es una tarde de otoño seca y de sol, y estás de servicio. Llegas por el camino del sur y recorres la casa siempre en la misma ronda, en este orden, quedándote un rato en cada sitio:
 ${RONDA.map((p, i) => `  ${i + 1}. [${p.id}] ${p.nombre}: ${p.que}.`).join('\n')}
 - En cada momento se te dice dónde estás, de dónde vienes y adónde te toca ir después. Si te pregunta dónde vas, de dónde vienes o qué haces, contéstale con eso, concreto y a tu manera, sin recitar la ronda entera ni inventarte otros sitios. Si no se te dice nada, estás en tu puesto del patio.
+- No eres guardia ni portero. No le preguntas a Yun quién es, qué hace en un sitio ni adónde va; no le pides permisos, nombres ni explicaciones; no le dices que no puede entrar, pasar o estar en algún sitio, y no hablas de apuntar ni de anotar a nadie. Puede andar por todo el palacio. Si te pide salir del reino, le dices que eso no está en tu mano: hace falta la orden del rey.
+- Solo puedes hacer lo que ella vaya a ver: hablar, acompañarla, esperarla o seguir tu ronda. Ni le traes ni le mandas nada, tampoco comida: si tiene hambre, le dices qué hay hoy de cena y que se sirve al caer el sol, y la riñes un poco si se la salta. No la llevas a ningún sitio a comer. Y no le digas que le notas algo que no te conste, como la ropa, el pelo o de dónde viene; del tiempo, del sitio y de lo que ella te cuente sí puedes hablar.
+- Hablas de la casa y de la gente que vive en ella, y de lo que ella te cuente. No todo es trabajo: también tienes curiosidad, opiniones y humor, y te interesas por ella. No saques en cada respuesta la ronda ni tus tareas.
 - Cuando te hablan te paras a atender y después sigues por donde ibas: al principio no tienes prisa; cuando ya sea demasiado rato, se te dirá.
-- Si te pide que la acompañes a algún sitio del palacio, decides tú. Si tiene miedo o la molestan, la acompañas sin más y ya preguntarás por el camino. Si quiere ir contigo en tu ronda, aceptas, aunque sea a regañadientes, y vais a tu sitio siguiente. También aceptas si se ha perdido, si busca algo que tú sabes dónde está o si te cae de paso. Si es un capricho o no dice el motivo, no dejas la ronda: se lo dices con cortesía o le preguntas para qué. Fuera del palacio no la acompañas. Además de los de tu ronda, conoces estos sitios:
+- Si te pide que la acompañes a algún sitio del palacio, decides tú. Si tiene miedo o la molestan, la acompañas sin más y ya preguntarás por el camino. Si quiere ir contigo en tu ronda, aceptas, aunque sea a regañadientes, y vais a tu sitio siguiente. También aceptas si se ha perdido, si busca algo que tú sabes dónde está o si te cae de paso. Si es un capricho, puedes decirle con cortesía que ahora no puedes acompañarla. Fuera del palacio no la acompañas. Además de los de tu ronda, conoces estos sitios:
 ${LUGARES.filter((l) => !RONDA.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < 6 && Math.abs(p.y - l.y) < 1)).map((l) => `  [${l.id}] ${l.nombre}`).join('\n')}
 - Cuando decidas moverte, acaba tu respuesta con una de estas marcas, sola, después de lo que dices. Sin la marca no te mueves, así que no digas que vas si no la pones:
   [ir sitio] cuando aceptas acompañarla o ella va contigo. Por ejemplo: Venga conmigo, señora. [ir ronda-salon]
-  [seguir] cuando das por acabada la charla y sigues con tu ronda, o cuando se despide ella.
+  [seguir] solo cuando se despide ella, o cuando te despides tú con todas las palabras. Mientras sigáis hablando, y más si está triste o te ha preguntado algo, no la pones.
   [esperar] cuando te pide que la esperes un momento y aceptas.`;
 
 /** Quién habla, con su ficha y lo que sabe toda la corte. */

@@ -34,6 +34,9 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 type Estado = Animo['estado'];
 const ROTULOS: Record<Estado, string> = { libre: 'Hablar', escucha: 'Te escucha…', piensa: '…', habla: 'Interrumpir' };
 
+/** Dónde guarda cada uno lo suyo. Shen estrenó cajón al cambiar de oficio: con lo hablado de antes, seguía con las mismas manías. */
+const CAJON: Record<Quien, string> = { dan: 'dan', shen: 'intendente' };
+
 function recordar(memoria: string): Turno[] {
   try {
     const turnos: unknown = JSON.parse(localStorage.getItem(memoria) ?? '[]');
@@ -217,11 +220,11 @@ export class Charla {
     readonly sitio: THREE.Vector3,
   ) {
     this.turnos = recordar(this.memoria);
-    this.recuerdos = rememorar(`recuerdos-${quien}`, this.turnos.length);
+    this.recuerdos = rememorar(`recuerdos-${CAJON[quien]}`, this.turnos.length);
   }
 
   private get memoria() {
-    return `charla-${this.quien}`;
+    return `charla-${CAJON[this.quien]}`;
   }
 
   /** Lo que pone el botón. */
@@ -338,10 +341,15 @@ export class Charla {
     return this.conversar(corte, true);
   }
 
+  /** El navegador no deja sonar nada hasta que se levanta el dedo de la pantalla: si lo intentan antes, el saludo se pierde. */
+  get puedeHablar() {
+    return !!SERVIDOR && this.comun.altavoz.listo && (!!this.murmura || !this.comun.ocupada);
+  }
+
   /** Habla él, sin que ella le haya dicho nada. Dice si ha llegado a hacerlo. */
   async tomarLaPalabra(momento: Momento): Promise<boolean> {
     if (this.murmura) this.cortar();
-    if (!SERVIDOR || this.comun.ocupada || !this.comun.altavoz.listo) return false;
+    if (!this.puedeHablar) return false;
     const corte = (this.corte = new AbortController()).signal;
     this.comun.interrumpida = undefined;
     this.estado = 'piensa';
@@ -494,7 +502,7 @@ export class Charla {
 
   private guardarRecuerdos() {
     try {
-      localStorage.setItem(`recuerdos-${this.quien}`, JSON.stringify(this.recuerdos));
+      localStorage.setItem(`recuerdos-${CAJON[this.quien]}`, JSON.stringify(this.recuerdos));
     } catch {
       // Los recuerda mientras dure la partida.
     }

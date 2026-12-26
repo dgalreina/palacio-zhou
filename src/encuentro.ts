@@ -39,8 +39,8 @@ const LA_NOTAN = 9;
 const CORRO = 5;
 const BAZA = 0.5;
 const OTRA_BAZA = 18;
-const GUARDADO = 'shen-vistos';
-const HABLADO = 'charla-entre';
+const GUARDADO = 'intendente-vistos';
+const HABLADO = 'charla-entre-intendente';
 
 /** Lo que Shen recuerda de una visita a otra. */
 interface Recuerdo {
@@ -78,7 +78,7 @@ function recordar(): Recuerdo {
 
 /**
  * Lo que pasa cuando Shen se cruza con Dan. Lo saluda como a un príncipe; y si lo encuentra a solas con Yun, la primera vez
- * se hace oír para darles tiempo y luego la avisa a ella. La segunda los apunta y se lo dice. Después, solo apunta.
+ * se hace oír para darles tiempo y luego la avisa a ella. La segunda se lo vuelve a decir, preocupado. Después, solo se le nota. No los delata.
  * Los dos hablan entre ellos aunque ella no esté, y con los tres juntos habla cualquiera.
  */
 export class Encuentro {
@@ -120,7 +120,7 @@ export class Encuentro {
   /** Lo que tiene que decirle a ella, si Dan no puede oírlo. */
   private get encargo() {
     if (!this.recuerdo.pendiente || !this.enPrivado) return;
-    return this.recuerdo.veces === 1 ? 'aviso' : 'apuntado';
+    return this.recuerdo.veces === 1 ? 'aviso' : 'insiste';
   }
 
   private get enPrivado() {
@@ -178,7 +178,7 @@ export class Encuentro {
     if (juntos && (this.hastaVistos > 0 || !this.rato) && this.losTres) this.hastaVistos = Math.max(this.hastaVistos, OTRA_VEZ / 4);
     this.rato = juntos ? this.rato + dt : 0;
     if (this.diciendolo) {
-      if (this.deShen.estado === 'habla' && this.deShen.conversando) this.apuntar(this.recuerdo.veces, false);
+      if (this.deShen.estado === 'habla' && this.deShen.conversando) this.contar(this.recuerdo.veces, false);
       if (this.deShen.estado === 'libre' || this.deShen.estado === 'habla') this.diciendolo = false;
     }
     this.reloj -= dt;
@@ -208,7 +208,7 @@ export class Encuentro {
     }
   }
 
-  private apuntar(veces: number, pendiente: boolean) {
+  private contar(veces: number, pendiente: boolean) {
     Object.assign(this.recuerdo, { veces, pendiente });
     guardar(GUARDADO, this.recuerdo);
   }
@@ -216,7 +216,7 @@ export class Encuentro {
   private async sorprender() {
     const { veces, pendiente } = this.recuerdo;
     this.hastaVistos = REINTENTO;
-    // Mientras no la haya avisado, no sería justo apuntarlos.
+    // Mientras no la haya avisado, vuelve a darles tiempo.
     if (veces === 0 || (veces === 1 && pendiente)) {
       const { x, y, z } = this.shen.grupo.position;
       const { cara } = this.shen;
@@ -228,19 +228,19 @@ export class Encuentro {
       this.anotar('shen', texto);
       this.hastaVistos = OTRA_VEZ;
       this.hastaSaludo = Math.max(this.hastaSaludo, 10);
-      this.apuntar(1, true);
+      this.contar(1, true);
       await pasan(0.7);
       this.dan.mira = undefined;
       if (this.juntos) await this.deDan.tomarLaPalabra('disimula');
       await pasan(3);
       return;
     }
-    // Ya está avisada: se para, los mira y toma nota sin decir nada.
+    // Ya está avisada: se para y los mira, preocupado, sin decir nada.
     this.hastaVistos = OTRA_VEZ;
     this.hastaSaludo = Math.max(this.hastaSaludo, 10);
     this.ronda.detener(this.dan.grupo.position);
     this.shen.mira = this.dan.grupo.position;
-    this.apuntar(veces + 1, veces === 1);
+    this.contar(veces + 1, veces === 1);
     await pasan(1.5);
     if (this.loVeDan) this.dan.mira = this.shen.grupo.position;
     await pasan(2.5);
@@ -370,7 +370,7 @@ export class Encuentro {
     const otro = quien === 'dan' ? 'shen' : 'dan';
     this.anotar(quien, contestado);
     if (this.enEscena || !this.losTres || !(otro === 'dan' ? this.vida.quieto : this.ronda.quieto)) return;
-    const nombrado = (otro === 'dan' ? /\bDan\b|príncipe|alteza/ : /\b(shen|chen|escriba)\b/i).test(dicho);
+    const nombrado = (otro === 'dan' ? /\bDan\b|príncipe|alteza/ : /\b(shen|chen|intendente)\b/i).test(dicho);
     if (!nombrado && (this.hastaBaza > 0 || Math.random() > BAZA)) return;
     this.hastaBaza = OTRA_BAZA;
     const charla = otro === 'dan' ? this.deDan : this.deShen;

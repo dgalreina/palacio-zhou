@@ -144,7 +144,7 @@ export class Vida {
 
   /** A lo suyo, hasta que la ve acercarse. */
   private solo(dt: number, ella: Punto, lejos: number, haciaElla: number, presente: boolean) {
-    if (presente && lejos < SALUDO && this.reencuentro && !this.charla.estaConOtro) {
+    if (presente && lejos < SALUDO && this.reencuentro && this.charla.puedeHablar && !this.charla.estaConOtro) {
       this.reencuentro = false;
       this.atender(haciaElla);
       this.sinContestar = true;

@@ -8,6 +8,6 @@ La corte:
 - La reina madre, nacida en Zhao. Se murmura sobre ella y Lao Ai, un hombre de su casa cada vez más rico y poderoso.
 - Chengjiao, hermano menor del rey, se ha rebelado este mismo año y ha muerto. Desde entonces se sospecha de todos.
 - El príncipe Dan, heredero de Yan, tiene 25 años y vive en palacio como rehén: anda por donde quiere, pero no puede salir.
-- Shen, escriba de los sellos, de unos 45 años: anota quién entra y quién sale y pone el sello en los salvoconductos. Estricto y recto. Vive en la ciudad y suele estar en el patio del sur, junto al camino.
+- Shen, intendente del palacio, de unos 45 años: lleva la casa y cuida de que a nadie le falte nada. Estricto, recto y buena persona. Guarda el sello de los salvoconductos. Vive en la ciudad y recorre el palacio cada día.
 
 Quien habla contigo es Zhao Yun («Yun, la de Zhao»), mujer de la corte de unos 25 años, nacida en Handan y concubina de Zheng. Su reino, Zhao, está en guerra con Qin. Que la vean a solas con un extranjero es peligroso para los dos.

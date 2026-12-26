@@ -8,7 +8,7 @@ import type { Punto, Rutas } from './rutas';
 import { Sentidos } from './sentidos';
 
 /** Cuánto tiene que acercarse para que la salude, y cuánto alejarse para darla por ida. */
-const SALUDO = 4;
+const SALUDO = 5;
 const SE_VA = 5.5;
 /** Si tiene algo que decirle, la para desde más lejos. */
 const AVISO = 6;
@@ -54,7 +54,7 @@ export class Ronda {
   /** Lo que se vuelve a mirar mientras está parado por otro. */
   private aQuien?: Punto;
   /** Lo que tiene que decirle a ella en cuanto pueda, antes que saludarla. */
-  encargo: () => 'aviso' | 'apuntado' | undefined = () => undefined;
+  encargo: () => 'aviso' | 'insiste' | undefined = () => undefined;
   private meta?: Lugar;
   /** Dónde está por acompañarla, fuera de su ronda. */
   private desvio?: Lugar;
@@ -125,7 +125,7 @@ export class Ronda {
     if (this.sinTrato > REENCUENTRO) this.reencuentro = true;
 
     if (this.charla.conversando && this.trato !== 'juntos') this.atender();
-    else if (!this.trato && presente && lejos < AVISO && !this.charla.estaConOtro && (this.encargo() || (this.reencuentro && lejos < SALUDO))) {
+    else if (!this.trato && presente && lejos < AVISO && this.charla.puedeHablar && !this.charla.estaConOtro && (this.encargo() || (this.reencuentro && lejos < SALUDO))) {
       this.reencuentro = false;
       this.atender();
       this.saludada = this.charla.intervenciones;
