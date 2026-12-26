@@ -80,7 +80,7 @@ jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
 const encuentro = new Encuentro(charlas, gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas, mozos);
-const palanquin = new Mozos(charlas, mozos, tratos.slice(gente.length), gente.map((persona, i) => ({ quien: personajes[i].quien, persona })), jugadora.grupo.position, piezas);
+const palanquin = new Mozos(charlas, mozos, tratos.slice(gente.length), gente.map((persona, i) => ({ quien: personajes[i].quien, persona })), jugadora.grupo.position, piezas, ronda, tratos[1], gente[1]);
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda);
 const rayos = new Rayos(escena);
@@ -197,7 +197,7 @@ renderer.setAnimationLoop(() => {
   const enCara = charlas.enCara;
   const interlocutor = enCara && !todos[tratos.indexOf(enCara)].caminante.andando ? enCara.sitio : undefined;
   jugadora.actualizar(camara.giro, dt, interlocutor);
-  camara.actualizar(jugadora.grupo.position, dt, interlocutor);
+  camara.actualizar(jugadora.grupo.position, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
   camara.camara.updateMatrixWorld();
   proyeccion.multiplyMatrices(camara.camara.projectionMatrix, camara.camara.matrixWorldInverse);
   vista.setFromProjectionMatrix(proyeccion, camara.camara.coordinateSystem);

@@ -36,12 +36,14 @@ export interface Presente {
   quien: Quien;
   metros?: number;
   lado?: Lado;
+  /** Está en la charla, no solo a la vista. */
+  charla?: boolean;
 }
 export const LADOS = ['delante de ti', 'a tu derecha', 'a tu izquierda', 'detrás de ti'] as const;
 export type Lado = (typeof LADOS)[number];
 
 const BAZA =
-  'Estáis hablando los tres y ahora te toca a ti. Si Yun te ha dicho o te ha pedido algo, o se lo ha dicho a los dos, contéstale tú también, y con tu marca si te mueves. Si no, añade algo que venga a cuento de lo último que se ha dicho, a ella o al otro, con tu carácter. Una frase corta, dos como mucho, sin repetir lo que ya ha dicho el otro.';
+  'Estáis hablando varios y ahora te toca a ti. Si Yun te ha dicho o te ha pedido algo, o se lo ha dicho a todos, contéstale tú también, y con tu marca si te mueves. Si no, añade algo que venga a cuento de lo último que se ha dicho, a ella o al otro, con tu carácter. Una frase corta, dos como mucho, sin repetir lo que ya ha dicho el otro.';
 
 /** Por qué habla él sin que ella le haya dicho nada. */
 export const MOMENTOS = {
@@ -212,7 +214,7 @@ function leer(datos: unknown): Peticion {
     sigue: s.sigue === true,
     presentes: Array.isArray(s.presentes)
       ? s.presentes.slice(0, 6).flatMap((p): Presente[] =>
-          esQuien(p?.quien) ? [{ quien: p.quien, metros: typeof p.metros === 'number' ? Math.max(1, Math.min(50, Math.round(p.metros))) : undefined, lado: LADOS.find((l) => l === p.lado) }] : [],
+          esQuien(p?.quien) ? [{ quien: p.quien, metros: typeof p.metros === 'number' ? Math.max(1, Math.min(50, Math.round(p.metros))) : undefined, lado: LADOS.find((l) => l === p.lado), charla: p.charla === true }] : [],
         )
       : undefined,
     palanquin: typeof s.palanquin === 'number' && s.palanquin >= 0 ? Math.max(1, Math.min(50, Math.round(s.palanquin))) : undefined,
@@ -262,22 +264,27 @@ const OIDO = 8;
 /** Y desde aquí ya no cuenta como que esté en la charla de los del palanquín. */
 const CORRILLO = 4;
 
+const HOY_NO_SALE = 'Hoy el palanquín no sale: si ella quiere que la lleven, hoy no puede ser, sin prometerle cuándo ni inventarte una avería.';
+
 /** Quién más hay por allí. Lo dice el juego: si no, juraría que no hay nadie. */
 function contarOtros({ presentes, palanquin, juntos, momento }: Situacion, { espera }: Persona) {
   if (!presentes) return;
   if (espera) {
-    const vistos = presentes.map(({ quien, metros, lado }) => {
+    const vistos = presentes.map(({ quien, metros, lado, charla }) => {
       const sitio = `${metros ? ` a ${metros} ${metros === 1 ? 'metro' : 'metros'}` : ''}${lado ? `, ${lado}` : ''}`;
       if (PERSONAS_DE_PIE.has(quien)) return `${CORTO[quien]} está contigo,${sitio || ' a tu lado'}, y oye lo que se dice.`;
       const alguien = quien === 'dan' ? 'al príncipe Dan' : 'al intendente Shen';
-      return (metros ?? 1) > CORRILLO ? `Se ve ${alguien}${sitio}, a lo suyo: no está en la charla y no le hablas.` : `Tienes cerca${quien === 'dan' ? '' : ','} ${alguien},${sitio}, y oye lo que se dice: con él delante te pones formal, pero quien te habla es Yun y le contestas a ella.`;
+      return !charla && (metros ?? 1) > CORRILLO ? `Se ve ${alguien}${sitio}, a lo suyo: no está en la charla y no le hablas.` : `Tienes cerca${quien === 'dan' ? '' : ','} ${alguien},${sitio}, y ${charla ? 'habla con vosotros' : 'oye lo que se dice'}: con él delante te pones más formal, sin dejar de ser tú, y a él también lo tratas de usted${quien === 'dan' ? '' : ' y lo llamas «señor intendente»'}. Fíjate en quién te habla: si es Yun, le contestas a ella.`;
     });
     return `${vistos.join(' ')} No se ve a nadie más por aquí.`;
   }
-  const mozos = palanquin && `Junto al palanquín, a ${palanquin} metros, esperan de pie los dos porteadores, Douzi (el delgado, de chaqueta ocre) y Shitou (el fuerte, de azul oscuro). Están a lo suyo: no los saques tú ni los llames, pero si ella pregunta por ellos sabes quiénes son, y puede acercarse a hablarles cuando quiera.`;
-  if (!presentes.length && mozos) return `${mozos} No hay nadie más por aquí cerca.`;
+  const mozos = presentes.some(({ quien }) => PERSONAS_DE_PIE.has(quien))
+    ? 'Douzi (el delgado, bromista) y Shitou (el fuerte, callado), los dos porteadores del palanquín, están aquí, en la charla, y oyen lo que se dice. Los tuteas; a ti te hablan de usted. Delante de ellos no hablas de Yun y el príncipe Dan ni de nada delicado. No contestes por ellos si la pregunta es para ellos. ' + HOY_NO_SALE
+    : palanquin && `Junto al palanquín, a ${palanquin} metros, esperan de pie los dos porteadores, Douzi (el delgado, de chaqueta ocre) y Shitou (el fuerte, de azul oscuro). Están a lo suyo: no los saques tú ni los llames, pero si ella pregunta por ellos sabes quiénes son, y puede acercarse a hablarles cuando quiera. ${HOY_NO_SALE}`;
+  const señores = presentes.filter(({ quien }) => !PERSONAS_DE_PIE.has(quien));
+  if (!señores.length && mozos) return `${mozos} No hay nadie más por aquí cerca.`;
   if (!presentes.length) return 'Por aquí cerca no hay nadie más que Yun y tú. Si ella te señala a alguien, le dices que ahora no lo ves; no que no exista.';
-  const otros = presentes
+  const otros = señores
     .map(({ quien, metros, lado }) => {
       // Desde más lejos se le ve, pero no oye.
       if ((metros ?? 1) > OIDO) return `Se ve ${quien === 'dan' ? 'al príncipe Dan' : 'al intendente Shen'} a ${metros} metros${lado ? `, ${lado}` : ''}: desde allí no os oye.`;
@@ -422,7 +429,7 @@ ${LUGARES.filter((l) => !RONDA.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < 6 
   [esperar] cuando te pide que la esperes un momento y aceptas.`;
 
 const DE_PIE = `- Es una tarde de otoño seca y de sol. Esperáis los dos de pie junto al palanquín, al lado del camino del sur, a la entrada del palacio. No te mueves de ahí, porque el palanquín no se deja solo: nunca dices que vas a algún sitio, que la acompañas ni que le traes, le das o le enseñas algo. Si te lo pide, le dices que no puedes dejar el palanquín.
-- Hoy el palanquín no sale. Si te pide que la llevéis, le dices a tu manera que hoy no puede ser, sin prometerle cuándo y sin echarle la culpa a nadie.
+- Hoy el palanquín no sale. Si te pide que la llevéis, le dices a tu manera que hoy no puede ser, sin prometerle cuándo, sin echarle la culpa a nadie y sin inventarte una avería: el palanquín está perfecto. Esto vale también si otro le ha dicho que sí.
 - Lo tuyo es lo de fuera: el mercado, los caminos, la gente de la ciudad, lo que se rumorea. De lo que pasa dentro del palacio sabes poco y te puede la curiosidad, pero no la interrogas.
 - No le preguntas quién es, qué hace en un sitio ni adónde va, y no le dices que no puede entrar, pasar o estar en alguna parte. No le digas que le notas algo que no te conste, como la ropa, el pelo o la cara que trae; del tiempo, del sitio y de lo que ella te cuente sí puedes hablar.
 - Los dos os oís siempre. Os pincháis con cariño, y ninguno cuenta delante de ella lo que el otro le ha confiado.
@@ -655,6 +662,7 @@ async function repartir({ lineas, pueden, ganas }: NonNullable<Peticion['reparte
   const opciones = [...pueden.filter((q) => q !== ultimo.quien), ...(ultimo.quien === 'yun' ? [] : ['yun' as const])];
   if (opciones.length === 1) return { turno: opciones[0]!, todos: false };
   const nombres = { yun: 'Yun', dan: 'Dan, príncipe de Yan, amigo de Yun: ella lo tutea', shen: 'Shen, intendente del palacio: ella le habla de usted', douzi: 'Douzi, porteador, muchacho hablador y bromista (el dictado lo escribe a veces «Dosi» o «Doce»)', shitou: 'Shitou, porteador, fuerte, callado y tímido con ella (el dictado lo escribe a veces «Sito», «Chito» o «Shito»)' };
+  const varios = pueden.length > 2;
   const respuesta = await conectar(clave, 2500).messages.create(
     {
       model: MODELO,
@@ -667,11 +675,11 @@ ${
 - A quien nombra para llamarlo («Dan, ¿tú qué crees?»). Nombrar a alguien para hablar de él no es llamarlo: en «Shen, a su derecha está Dan» le habla a Shen, y en «¿qué piensa usted de Dan?», también.
 - Si no llama a nadie, fíjate en si habla de tú o de usted y en a quién le va lo que dice.
 - Si sigue siendo parte de la misma conversación, a quien le contestó el último.
-- Si habla a los dos, a quien le toque más de cerca.
-Y di en «todos» si lo que ha dicho pide que conteste también el otro: les habla de vosotros o de ustedes, a los dos, los llama a los dos, o presenta a uno y a otro.`
+- Si habla a ${varios ? 'varios' : 'los dos'}, a quien le toque más de cerca.${varios ? '\n- «Chicos» o «muchachos» son Douzi y Shitou.' : ''}
+Y di en «todos» si lo que ha dicho pide que conteste también ${varios ? 'algún otro: les habla de vosotros o de ustedes, a varios, llama a más de uno' : 'el otro: les habla de vosotros o de ustedes, a los dos, los llama a los dos'}, o presenta a uno y a otro.`
     : `Acaba de hablar ${ultimo.quien}. Elige:
-- Al otro, si ${ultimo.quien} se dirige a él: lo llama por su nombre o por su título para preguntarle o decirle algo.
-- yun, en lo demás: le toca contestar a ella.${ganas ? '\n- También al otro si tendría algo que decir de verdad sobre esto.' : ''}
+- ${varios ? 'A otro de ellos' : 'Al otro'}, si ${ultimo.quien} se dirige a él: lo llama por su nombre o por su título para preguntarle o decirle algo.
+- yun, en lo demás: le toca contestar a ella.${ganas ? (varios ? '\n- También a otro de ellos, si lo último que preguntó Yun era también para él y aún no ha contestado, o si tendría algo que decir de verdad sobre esto.' : '\n- También al otro si tendría algo que decir de verdad sobre esto.') : ''}
 En «todos», siempre false.`
 }`,
       messages: [{ role: 'user', content: lineas.map((l) => `${CORTO[l.quien]}: ${l.texto}`).join('\n') }],

@@ -232,6 +232,11 @@ export class Ronda {
     return this.sentidos.presente;
   }
 
+  /** Parado: con ella, siguiéndola o en su puesto. Al que solo pasa de largo no se le mete en una charla. */
+  get aMano() {
+    return this.estado !== 'fuera' && (this.trato ? this.trato !== 'cruce' : this.estado === 'esta');
+  }
+
   /** De guardia y sin nadie que lo entretenga. */
   get quieto() {
     return this.libre && this.estado === 'esta';

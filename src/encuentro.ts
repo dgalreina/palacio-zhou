@@ -26,6 +26,8 @@ const OTRA_VEZ = 240;
 const REINTENTO = 20;
 /** Shen puede hablarle a ella de Dan si él está más lejos que esto. */
 const EN_PRIVADO = 7;
+/** Y si los porteadores están a más de esto de ella. */
+const SIN_TESTIGOS = 5;
 /** Hasta dónde sabe cada uno que está el otro, si no hay pared por medio: mire o no hacia allí. */
 const PRESENTE = 13;
 const OJOS = 1.5;
@@ -131,6 +133,7 @@ export class Encuentro {
 
   private get enPrivado() {
     const p = this.dan.grupo.position;
+    if (this.mozos.some((m) => this.ella.distanceTo(m.grupo.position) < SIN_TESTIGOS)) return false;
     return this.ella.distanceTo(p) > EN_PRIVADO || Math.abs(this.ella.y - p.y) > 2;
   }
 

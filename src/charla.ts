@@ -29,6 +29,8 @@ const REPASO = 4;
 const REPASO_YA = 30;
 /** Con varios: lo que pueden decir seguido hasta que le toca a ella, lo que se espera a saber a quién le toca y las ganas de meter baza. */
 const SEGUIDAS = 3;
+/** Siendo más, se enredan más: a ella no le importa, que puede cortarlos. */
+const SEGUIDAS_MUCHOS = 5;
 const REPARTO = 2.5;
 const GANAS = 0.4;
 /** A quién llama ella al empezar. Si se equivoca, el servidor lo corrige. */
@@ -330,16 +332,28 @@ export class Charlas {
       respuesta = quien.pedir(corte.signal, quien.conDicho({ de: 'ella', texto: dicho }));
     }
     let enMarcha = false;
+    /** Los que ya han contestado a lo que ha dicho ella. */
+    const yaHan = new Set<Charla>();
     for (let n = 1; ; n++) {
-      const [este, otro] = [quien, grupo.find((c) => c !== quien)!];
+      const este = quien;
+      const otros = grupo.filter((c) => c !== este);
       // El siguiente va pensando mientras este habla, en cuanto se sabe lo que dice.
-      const sabia = otro.conDicho(...(n === 1 ? [{ de: 'ella', texto: dicho } as const] : []));
-      let luego: Promise<Response | undefined> | undefined;
+      const sabian = new Map(otros.map((c) => [c, c.conDicho(...(n === 1 ? [{ de: 'ella', texto: dicho } as const] : []))]));
+      yaHan.add(este);
+      let luego: Promise<{ otro: Charla; respuesta?: Response } | undefined> | undefined;
       const alSaberlo = (texto: string) => {
-        if (n >= SEGUIDAS || corte.signal.aborted) return;
+        if (n >= (otros.length > 1 ? SEGUIDAS_MUCHOS : SEGUIDAS) || corte.signal.aborted) return;
         lineas.push({ quien: este.quien, texto });
-        const leToca = n === 1 && reparto?.todos ? Promise.resolve(true) : this.repartir(primera, lineas, grupo, n === 1 && Math.random() < GANAS).then((r) => r?.turno === otro.quien);
-        luego = leToca.then((si) => (si && !corte.signal.aborted ? otro.pedir(corte.signal, [...sabia, { de: 'otro', quien: este.quien, texto }], 'baza') : undefined));
+        const callan = otros.filter((c) => !yaHan.has(c));
+        const paraTodos = !!reparto?.todos && callan.length > 0;
+        // Si les habla a los dos, contesta el otro y no hay que preguntarlo; con más, hay que ver cuál.
+        const leToca =
+          n === 1 && paraTodos && otros.length === 1
+            ? Promise.resolve(otros[0])
+            : this.repartir(primera, lineas, grupo, paraTodos || (n === 1 && Math.random() < GANAS)).then((r) => otros.find((c) => c.quien === r?.turno) ?? (n === 1 && paraTodos ? callan[0] : undefined));
+        luego = leToca.then(async (otro) =>
+          otro && !corte.signal.aborted ? { otro, respuesta: await otro.pedir(corte.signal, [...sabian.get(otro)!, { de: 'otro', quien: este.quien, texto }], 'baza') } : undefined,
+        );
       };
       try {
         if (await este.responder(corte.signal, { dicho: n === 1 ? dicho : undefined, momento: n > 1 ? 'baza' : undefined, respuesta, alSaberlo })) {
@@ -353,10 +367,10 @@ export class Charlas {
       const siguiente = await luego;
       if (corte.signal.aborted) return;
       // Puede haberse ido mientras tanto.
-      if (!siguiente || !this.corro(este).includes(otro)) break;
+      if (!siguiente?.respuesta || !this.corro(este).includes(siguiente.otro)) break;
       este.salir();
-      otro.entrar(corte);
-      [quien, respuesta] = [otro, Promise.resolve(siguiente)];
+      siguiente.otro.entrar(corte);
+      [quien, respuesta] = [siguiente.otro, Promise.resolve(siguiente.respuesta)];
     }
     if (!enMarcha) return quien;
     quien.salir();

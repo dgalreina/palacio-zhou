@@ -21,6 +21,11 @@ const CHARLA = {
   inclinacion: 0.05,
   alto: 0.5,
 };
+/** Con más gente en la charla: a menos de esto de la línea de la mirada, en metros, alguien tapa una cara; y lo que cuesta. */
+const ESTORBA = 0.45;
+const TAPADA = 6;
+/** Si ya mira a los dos desde un ángulo así respecto a la espalda de ella, no hace falta moverse al cambiar quien habla. */
+const VALE = [0.55, 1.75] as const;
 /** Lo deprisa que se coloca para la charla, y lo que tarda en volver a ir pegada a ella. */
 const RITMO_CHARLA = 2.6;
 const VUELTA = 1.6;
@@ -39,7 +44,7 @@ export class CamaraOrbital {
   private iniciada = false;
   /** Lo que se levanta de más por falta de sitio. */
   private alza = 0;
-  private conversaba = false;
+  private conversaba?: THREE.Vector3;
   /** Se está colocando para la charla; en cuanto quien juega mueve la cámara, manda quien juega. */
   private colocando = false;
   private rumbo = 0;
@@ -79,23 +84,47 @@ export class CamaraOrbital {
     return Math.max((lado + this.plano.aire) / (alto * this.camara.aspect), CHARLA.alto / alto) + fondo;
   }
 
-  /** Desde qué lado mirar a los dos: el que pille más a mano, salvo que haya un muro. */
-  private elegirLado(ella: THREE.Vector3, otro: THREE.Vector3) {
+  /** A cuántas de las dos caras taparía alguien mirando desde ahí. */
+  private tapadas(ella: THREE.Vector3, otro: THREE.Vector3, resto: readonly THREE.Vector3[], giro: number, lejos: number) {
+    const x = (ella.x + otro.x) / 2 + Math.sin(giro) * lejos;
+    const z = (ella.z + otro.z) / 2 + Math.cos(giro) * lejos;
+    let cuantas = 0;
+    for (const cara of [ella, otro]) {
+      const [dx, dz] = [cara.x - x, cara.z - z];
+      const largo = Math.hypot(dx, dz);
+      const tapa = (p: THREE.Vector3) => {
+        const avance = ((p.x - x) * dx + (p.z - z) * dz) / largo;
+        return avance > -ESTORBA && avance < largo && Math.abs((p.x - x) * dz - (p.z - z) * dx) / largo < ESTORBA;
+      };
+      if (resto.some(tapa)) cuantas++;
+    }
+    return cuantas;
+  }
+
+  /** Desde qué lado mirar a los dos: el que pille más a mano, salvo que haya un muro o se ponga alguien por medio. */
+  private elegirLado(ella: THREE.Vector3, otro: THREE.Vector3, resto: readonly THREE.Vector3[]) {
     const eje = Math.atan2(ella.x - otro.x, ella.z - otro.z);
     const { abre } = this.plano;
     const giro = this.giro;
     let mejor = Infinity;
-    for (const rumbo of [eje - abre, eje + abre]) {
+    const lados = [eje - abre, eje + abre];
+    if (resto.length) {
+      const ahora = Math.abs(Math.atan2(Math.sin(giro - eje), Math.cos(giro - eje)));
+      if (this.conversaba && ahora > VALE[0] && ahora < VALE[1]) lados.push(giro);
+      // Entre varios, a veces solo se ve bien algo más de frente o más de espaldas.
+      for (const mas of [-0.5, 0.4, 0.7]) lados.push(eje - abre - mas, eje + abre + mas);
+    }
+    for (const rumbo of lados) {
       this.giro = rumbo;
       const hace = this.encuadre(ella, otro, rumbo);
-      const coste = Math.abs(Math.atan2(Math.sin(rumbo - giro), Math.cos(rumbo - giro))) + 10 * (hace - this.probar(CHARLA.inclinacion, hace));
+      const coste = Math.abs(Math.atan2(Math.sin(rumbo - giro), Math.cos(rumbo - giro))) + 10 * (hace - this.probar(CHARLA.inclinacion, hace)) + TAPADA * this.tapadas(ella, otro, resto, rumbo, hace);
       if (coste < mejor) [mejor, this.rumbo] = [coste, rumbo];
     }
     this.giro = giro;
   }
 
-  /** `otro`: con quién está conversando. */
-  actualizar(objetivo: THREE.Vector3, dt: number, otro?: THREE.Vector3) {
+  /** `otro`: con quién está conversando. `resto`: los demás de la charla, que pueden ponerse por medio. */
+  actualizar(objetivo: THREE.Vector3, dt: number, otro?: THREE.Vector3, resto: readonly THREE.Vector3[] = []) {
     const gesto = leerCamara();
     const { clamp, damp } = THREE.MathUtils;
     this.giro -= gesto.giroX * SENSIBILIDAD;
@@ -115,10 +144,9 @@ export class CamaraOrbital {
     let pedida = this.distanciaPedida;
     if (otro) {
       this.destino.lerpVectors(objetivo, otro, 0.5).y += this.plano.mira;
-      if (!this.conversaba) {
-        this.colocando = true;
-        this.elegirLado(objetivo, otro);
-      }
+      if (!this.conversaba) this.colocando = true;
+      // Al cambiar quien habla se mira otra vez, salvo que quien juega ya la haya puesto a su gusto.
+      if (!this.conversaba || (resto.length && this.conversaba !== otro && this.colocando)) this.elegirLado(objetivo, otro, resto);
       if (Math.abs(gesto.giroX) + Math.abs(gesto.giroY) > 2) this.colocando = false;
       if (this.colocando) {
         const falta = Math.atan2(Math.sin(this.rumbo - this.giro), Math.cos(this.rumbo - this.giro));
@@ -127,7 +155,7 @@ export class CamaraOrbital {
       }
       pedida = this.encuadre(objetivo, otro, this.giro);
     }
-    this.conversaba = !!otro;
+    this.conversaba = otro;
     this.calma = otro ? 1 : Math.max(0, this.calma - dt / VUELTA);
     this.alcance = this.calma ? damp(this.alcance, pedida, RITMO_CHARLA, dt) : pedida;
     const sigue = otro ? RITMO_CHARLA : THREE.MathUtils.lerp(12, RITMO_CHARLA, this.calma);
