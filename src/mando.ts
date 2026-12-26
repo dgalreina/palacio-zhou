@@ -15,7 +15,7 @@ const curva = (v: number) => {
 
 /**
  * Mando de consola, por USB o Bluetooth. Palanca izquierda, andar y correr; derecha, la cámara; gatillos, el zoom;
- * ✕, hablar; Options, los ajustes, donde ✕ cambia el interruptor y ○ cierra. Lo avisa con sucesos de la ventana; «mando», al tocarlo.
+ * ✕, hablar, con un toque o manteniéndolo; Options, los ajustes, donde ✕ cambia el interruptor y ○ cierra. Lo avisa con sucesos de la ventana; «mando», al tocarlo.
  */
 export class Mando {
   lado = 0;
@@ -38,6 +38,7 @@ export class Mando {
     if (!mando) {
       this.lado = this.frente = 0;
       this.corre = false;
+      if (this.antes.includes(EQUIS)) window.dispatchEvent(new Event('mando-soltar'));
       this.antes = [];
       return { giroX: 0, giroY: 0, zoom: 0 };
     }
@@ -51,6 +52,7 @@ export class Mando {
     const recien = (b: number) => apretados.includes(b) && !this.antes.includes(b);
     const enAjustes = !!document.querySelector('.ajustes.visible');
     if (recien(EQUIS)) window.dispatchEvent(new Event(enAjustes ? 'mando-marcar' : 'mando-hablar'));
+    if (this.antes.includes(EQUIS) && !apretados.includes(EQUIS)) window.dispatchEvent(new Event('mando-soltar'));
     if (recien(OPTIONS) || (enAjustes && recien(CIRCULO))) window.dispatchEvent(new Event('mando-ajustes'));
     this.antes = apretados;
 

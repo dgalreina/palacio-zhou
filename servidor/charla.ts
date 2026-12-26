@@ -106,6 +106,8 @@ export interface Situacion {
   juntos?: boolean;
   /** No habla con Yun, sino con este otro: los turnos de «ella» son de él. */
   entre?: Quien;
+  /** Con la voz de siempre aunque quede cupo de la buena: se elige en los ajustes. */
+  rapida?: boolean;
   /** Yun está lejos para oírlos: no hace falta voz. */
   mudo?: boolean;
   /** Se han dado cuenta de que Yun está ahí. */
@@ -213,6 +215,7 @@ function leer(datos: unknown): Peticion {
     juntos: s.juntos === true,
     entre: esQuien(s.entre) ? s.entre : undefined,
     mudo: s.mudo === true,
+    rapida: s.rapida === true,
     oida: s.oida === true,
     antes: Array.isArray(s.antes) ? s.antes.slice(-10).flatMap((l) => (esQuien(l?.quien) && corta(l.texto, 240) ? { quien: l.quien, texto: corta(l.texto, 240) } : [])) : undefined,
     recuerdos: Array.isArray(s.recuerdos) ? s.recuerdos.slice(-NOTAS).flatMap((n) => corta(n, NOTA) || []) : undefined,
@@ -564,7 +567,7 @@ async function* contestar(peticion: Peticion, papel: Papel, claves: Claves, cort
   }
   if (peticion.situacion.mudo) {
     for await (const texto of habladas()) yield { texto, audio: '' };
-  } else if (claves.gemini && hayActor()) {
+  } else if (claves.gemini && !peticion.situacion.rapida && hayActor()) {
     const frases: string[] = [];
     for await (const frase of habladas()) frases.push(frase);
     if (frases.length) yield* interpretar(frases, tono, locutor, claves, corte);

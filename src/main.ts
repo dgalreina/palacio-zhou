@@ -131,6 +131,7 @@ async function prepararTodo() {
   await respiro();
   await acabado.preparar((parte) => avanzar(0.68 + 0.2 * parte));
   avanzar(0.88, 'Colocando a la corte');
+  ronda.recibirla(jugadora.grupo.position);
   await respiro();
   // La primera vez que se dibuja cada cosa cuesta: de pocas en pocas, la página no se queda parada.
   const mallas: THREE.Object3D[] = [];

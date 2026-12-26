@@ -429,7 +429,10 @@ body:has(> #modo) > #medidas {
   font: 1.05rem Georgia, serif;
   letter-spacing: 0.02em;
   transform: translateX(-50%);
-  touch-action: manipulation;
+  touch-action: none; /* Se puede mantener apretado: ni menús ni lupa. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: pointer;
   transition: background 0.3s, border-color 0.3s;
 }

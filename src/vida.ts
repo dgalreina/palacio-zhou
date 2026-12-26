@@ -1,3 +1,4 @@
+import type * as THREE from 'three/webgpu';
 import type { Plan } from '../servidor/charla';
 import type { Charla } from './charla';
 import type { Bloque } from './colisiones';
@@ -10,7 +11,9 @@ import type { Punto } from './rutas';
 import { Sentidos } from './sentidos';
 
 /** Cuánto tiene que acercarse para que la salude. */
-const SALUDO = 4;
+const SALUDO = 5;
+/** Y cuánto alejarse para darla por ida. */
+const SE_VA = 5.5;
 /** A esta distancia se conversa: si la ve más lejos, da él los pasos que faltan. */
 const CONVERSA = 1.7;
 /** Segundos sin tratarse para volver a saludarla. */
@@ -157,7 +160,7 @@ export class Vida {
   }
 
   /** A lo suyo, hasta que la ve acercarse. */
-  private solo(dt: number, ella: Punto, lejos: number, haciaElla: number, presente: boolean) {
+  private solo(dt: number, ella: THREE.Vector3, lejos: number, haciaElla: number, presente: boolean) {
     if (presente && lejos < SALUDO && this.reencuentro && this.charla.puedeHablar && !this.charla.estaConOtro) {
       this.reencuentro = false;
       this.atender(haciaElla);
@@ -167,6 +170,7 @@ export class Vida {
       return;
     }
     if (this.sinTrato > REENCUENTRO) this.reencuentro = true;
+    if (this.reencuentro && this.hayAlguien) this.charla.preparar('saludo', ella);
     if (this.estado === 'va' && !this.dan.caminante.andando) {
       this.estado = 'esta';
       const llegado = this.destino && Math.hypot(this.dan.grupo.position.x - this.destino.x, this.dan.grupo.position.z - this.destino.z) < 1;
@@ -219,7 +223,7 @@ export class Vida {
       return;
     }
     this.calla += dt;
-    if (lejos > SALUDO + 1.5) {
+    if (lejos > SE_VA) {
       if (this.calla > 2.5) void this.decidir();
     } else if (this.sinContestar && this.quejas === 0) {
       if (this.calla < 12) return;

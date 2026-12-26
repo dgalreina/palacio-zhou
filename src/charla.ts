@@ -2,7 +2,7 @@ import type * as THREE from 'three/webgpu';
 import type { Dicho, Frase, Mensaje, Momento, Plan, Situacion, Turno } from '../servidor/charla';
 import type { Quien } from '../servidor/personas';
 import { Altavoz } from './altavoz';
-import { Dictado } from './dictado';
+import { Dictado, llano } from './dictado';
 import type { Animo } from './expresion';
 
 /** El servidor de las conversaciones. El de la web publicada está en .env.production. */
@@ -11,6 +11,14 @@ const SERVIDOR: string = import.meta.env.VITE_CHARLA ?? (import.meta.env.DEV ? '
 const CERCA = 2.6;
 const LEJOS = 7;
 const RECUERDOS = 40;
+/** Apretar el botón más de esto, en milisegundos, es hablar con él apretado; menos, un toque. */
+const MANTIENE = 350;
+const CONSEJO = 'consejo-mantener';
+/** Si ella viene hacia él desde menos de esto, va preparando el saludo, voz incluida. En metros y metros por segundo. */
+const VIENE = { lejos: 16, alto: 2.5, rapidez: 0.4 } as const;
+/** Lo que vale un saludo preparado, en segundos: si ya no está en el mismo sitio, mucho menos. Y cada cuánto puede preparar otro. */
+const VALE = { aqui: 240, enOtro: 25 } as const;
+const OTRO_SALUDO = 45;
 /** Segundos de silencio hasta que la cámara vuelve a su sitio. */
 const SOBREMESA = 9;
 /** Cuánto se espera a que conteste cuando es él quien ha hablado, en segundos. */
@@ -30,6 +38,7 @@ const LLAMA: Record<Quien, RegExp> = {
 };
 const NOMBRES = { ella: 'Yun', dan: 'Dan', shen: 'Shen' } as const;
 const CUENTA = 'gemini-hoy';
+const VOZ = 'voz-rapida';
 /** El cupo de Google se renueva a medianoche de California. */
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
 /** Gemini manda WAV y la voz de reserva, MP3: por ahí se sabe quién habla. */
@@ -72,6 +81,30 @@ function rememorar(donde: string, turnos: number): Memoria {
   return { notas: [], nuevas: turnos };
 }
 
+/** Una respuesta que se va pidiendo antes de saber si hará falta. */
+interface Adelanto {
+  corte: AbortController;
+  respuesta: Promise<Response | undefined>;
+}
+interface Contestacion extends Adelanto {
+  dicho: string;
+  quien: Charla;
+  turnos: number;
+  reparto?: Promise<Reparto | undefined>;
+}
+interface Preparado extends Adelanto {
+  momento: Momento;
+  cuando: number;
+  turnos: number;
+  sitio: string;
+  delante: string;
+}
+type Con = number | 'tecla' | 'mando';
+interface Reparto {
+  turno: Quien | 'yun';
+  todos: boolean;
+}
+
 /** Lo que comparten todas las conversaciones: el botón, el micrófono y el altavoz. Solo se habla con uno a la vez: el más cercano. */
 export class Charlas {
   private readonly boton = document.createElement('button');
@@ -92,8 +125,21 @@ export class Charlas {
   corro: (con: Charla) => Charla[] = (con) => [con];
   /** Se está contestando entre varios: entre uno y otro tampoco se cuela nadie. */
   private entreVarios = false;
+  /** Hablan con la voz rápida en vez de con Gemini. */
+  private rapida = false;
+  /** El botón que ella tiene apretado: con qué (un dedo, por su número, la tecla o el mando), con quién, desde cuándo y qué ha hecho al apretarlo. */
+  private apretada?: { con: Con; charla: Charla; desde: number; hizo: 'abrir' | 'callarlo' | 'nada'; reloj: number };
+  /** El navegador no ha dejado abrir el micrófono al apretar: se prueba al soltar. */
+  alSoltar = false;
+  /** Lo que contestarían si ella hubiera acabado ya de hablar. */
+  private adelanto?: Contestacion;
 
   constructor() {
+    try {
+      this.rapida = localStorage.getItem(VOZ) === '1';
+    } catch {
+      // Sin almacén, la buena.
+    }
     this.boton.id = 'hablar';
     this.boton.type = 'button';
     this.aviso.id = 'aviso';
@@ -101,11 +147,22 @@ export class Charlas {
     this.boton.hidden = this.aviso.hidden = true;
     document.body.append(this.boton, this.aviso);
     if (!SERVIDOR) return;
-    this.boton.addEventListener('click', () => this.actual?.pulsar());
+    fetch(SERVIDOR).catch(() => {}); // Que se vaya despertando.
+    this.boton.addEventListener('pointerdown', (e) => e.button === 0 && this.apretar(e.pointerId));
+    // Con el teclado o un lector de pantalla no hay dedo que mantener.
+    this.boton.addEventListener('click', (e) => e.detail === 0 && this.actual?.pulsar());
+    this.boton.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('pointerup', (e) => this.soltar(e.pointerId));
+    window.addEventListener('pointercancel', (e) => this.soltar(e.pointerId, true));
+    // El iPhone a veces se calla que se ha levantado el dedo.
+    window.addEventListener('touchend', (e) => ![...e.touches].some((d) => d.target === this.boton) && typeof this.apretada?.con === 'number' && this.soltar(this.apretada.con));
+    window.addEventListener('keyup', (e) => e.code === 'KeyE' && this.soltar('tecla'));
+    window.addEventListener('mando-soltar', () => this.soltar('mando'));
+    window.addEventListener('blur', () => this.apretada && this.soltar(this.apretada.con, true));
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyE' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) this.actual?.pulsar();
+      if (e.code === 'KeyE' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) this.apretar('tecla');
     });
-    window.addEventListener('mando-hablar', () => this.actual?.pulsar());
+    window.addEventListener('mando-hablar', () => this.apretar('mando'));
     window.addEventListener('gamepadconnected', (e) => {
       if (e.gamepad.mapping === 'standard') this.avisar('Mando listo. ✕ para hablar; L2 y R2, alejar y acercar.');
       else this.avisar('Este navegador no reconoce bien el mando. Prueba con Chrome o Edge.');
@@ -117,6 +174,57 @@ export class Charlas {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) for (const c of this.todas) c.cortar();
     });
+  }
+
+  /** Aprieta el botón. Ya se la escucha; si estaba hablando él, se calla, y si no lo suelta enseguida, le habla ella. */
+  private apretar(con: Con) {
+    const charla = this.actual;
+    if (!charla || this.apretada) return;
+    this.alSoltar = false;
+    const abrir = () => {
+      this.dictado.mantenido = true;
+      charla.pulsar();
+      apretada.hizo = 'abrir';
+    };
+    const apretada = (this.apretada = { con, charla, desde: performance.now(), hizo: 'nada' as 'abrir' | 'callarlo' | 'nada', reloj: 0 });
+    if (charla.estado === 'escucha') this.dictado.mantenido = true;
+    else if (charla.conversando) {
+      charla.cortar();
+      apretada.hizo = 'callarlo';
+      apretada.reloj = window.setTimeout(abrir, MANTIENE);
+    } else abrir();
+  }
+
+  /** Lo suelta: si lo tenía apretado, ha acabado de hablar; si era un toque, se la sigue escuchando hasta que se calle. `sinQuerer`: se lo ha quitado el aparato. */
+  private soltar(con: Con, sinQuerer = false) {
+    const { apretada } = this;
+    if (apretada?.con !== con) return;
+    this.apretada = undefined;
+    clearTimeout(apretada.reloj);
+    const { charla, desde, hizo } = apretada;
+    const toque = performance.now() - desde < MANTIENE;
+    this.dictado.mantenido = false;
+    if (this.alSoltar && charla.cerca && !charla.activa) {
+      this.alSoltar = false;
+      if (!sinQuerer) charla.pulsar();
+      return;
+    }
+    // El iPhone solo deja sonar lo que se prepara al levantar el dedo.
+    if (!this.altavoz.listo) this.altavoz.despertar();
+    if (sinQuerer || charla.estado !== 'escucha') return;
+    if (!toque || hizo === 'nada') this.dictado.acabar();
+    else this.aconsejar();
+  }
+
+  /** La primera vez que da un toque, se le cuenta la otra manera. */
+  private aconsejar() {
+    try {
+      if (localStorage.getItem(CONSEJO)) return;
+      localStorage.setItem(CONSEJO, '1');
+    } catch {
+      return;
+    }
+    this.avisar('Te escucha. También puedes hablar con el botón apretado y soltarlo al acabar.');
   }
 
   con(quien: Quien, sitio: THREE.Vector3) {
@@ -134,7 +242,9 @@ export class Charlas {
     this.actual = elegida.cerca ? elegida : undefined;
     this.boton.hidden = !this.actual;
     if (!this.actual) return;
-    const { estado, rotulo } = this.actual;
+    const { estado } = this.actual;
+    const manteniendo = estado === 'escucha' && this.apretada && performance.now() - this.apretada.desde > MANTIENE;
+    const rotulo = manteniendo ? 'Suelta al acabar' : this.actual.rotulo;
     if (this.boton.dataset.estado !== estado) this.boton.dataset.estado = estado;
     if (this.boton.textContent !== rotulo) this.boton.textContent = rotulo;
   }
@@ -161,7 +271,7 @@ export class Charlas {
   async contestar(primera: Charla, dicho: string, corte: AbortController): Promise<Charla | undefined> {
     const grupo = this.corro(primera);
     for (const c of grupo) c.intervenciones++;
-    if (grupo.length < 2) return (await primera.responder(corte.signal, { dicho })) ? undefined : primera;
+    if (grupo.length < 2) return (await primera.responder(corte.signal, { dicho, respuesta: this.aprovechar(primera, dicho, corte)?.respuesta })) ? undefined : primera;
     this.entreVarios = true;
     try {
       return await this.contestarVarios(grupo, primera, dicho, corte);
@@ -170,18 +280,72 @@ export class Charlas {
     }
   }
 
+  get conGemini() {
+    return !this.rapida;
+  }
+
+  set conGemini(si: boolean) {
+    this.rapida = !si;
+    try {
+      localStorage.setItem(VOZ, si ? '0' : '1');
+    } catch {
+      // Dura lo que la partida.
+    }
+    // Lo que ya tuvieran pensado venía con la otra voz.
+    for (const c of this.todas) c.descartar();
+  }
+
+  /** Puede que haya acabado de hablar: se va pidiendo lo que le contestarían, sin que se note. */
+  adelantar(primera: Charla, dicho: string) {
+    if (this.adelanto && llano(this.adelanto.dicho) === llano(dicho)) return;
+    this.olvidar();
+    const grupo = this.corro(primera);
+    const quien = grupo.length < 2 ? primera : this.aQuien(grupo, primera, dicho);
+    const corte = new AbortController();
+    this.adelanto = {
+      dicho,
+      quien,
+      corte,
+      turnos: quien.conDicho().length,
+      respuesta: quien.pedir(corte.signal, quien.conDicho({ de: 'ella', texto: dicho })),
+      reparto: grupo.length < 2 ? undefined : this.repartir(primera, [...primera.lineas, { quien: 'yun', texto: dicho }], grupo, false),
+    };
+  }
+
+  /** No era eso lo que iba a decir. */
+  olvidar() {
+    this.adelanto?.corte.abort();
+    this.adelanto = undefined;
+  }
+
+  /** Lo adelantado, si vale para lo que al final ha dicho y para quien le contesta. */
+  private aprovechar(quien: Charla, dicho: string, corte: AbortController) {
+    const { adelanto } = this;
+    if (!adelanto || adelanto.quien !== quien || adelanto.turnos !== quien.conDicho().length || llano(adelanto.dicho) !== llano(dicho)) return void this.olvidar();
+    this.adelanto = undefined;
+    corte.signal.addEventListener('abort', () => adelanto.corte.abort(), { once: true });
+    const { respuesta, reparto } = adelanto;
+    // Si salió mal, se vuelve a pedir como si nada.
+    return { reparto, corte: adelanto.corte, respuesta: respuesta.then((r) => (r?.ok || corte.signal.aborted ? r : quien.pedir(corte.signal, quien.conDicho({ de: 'ella', texto: dicho })))) };
+  }
+
+  /** Quién parece que le va a contestar. */
+  private aQuien(grupo: readonly Charla[], primera: Charla, dicho: string) {
+    const ultimo = primera.lineas.findLast((l) => l.quien !== 'yun')?.quien;
+    return grupo.find((c) => LLAMA[c.quien].test(dicho)) ?? grupo.find((c) => c.quien === ultimo) ?? primera;
+  }
+
   private async contestarVarios(grupo: Charla[], primera: Charla, dicho: string, corte: AbortController) {
     const lineas: Dicho[] = [...primera.lineas, { quien: 'yun', texto: dicho }];
-    const llamadas = grupo.filter((c) => LLAMA[c.quien].test(dicho));
-    const ultimo = lineas.findLast((l) => l.quien !== 'yun')?.quien;
     // Se pide ya la respuesta de quien parece que toca, mientras el servidor lo confirma: así no se espera dos veces.
-    let quien = llamadas[0] ?? grupo.find((c) => c.quien === ultimo) ?? primera;
+    let quien = this.aQuien(grupo, primera, dicho);
+    const adelanto = this.aprovechar(quien, dicho, corte);
     primera.salir();
     quien.entrar(corte);
-    const tanteo = new AbortController();
+    const tanteo = adelanto?.corte ?? new AbortController();
     corte.signal.addEventListener('abort', () => tanteo.abort(), { once: true });
-    let respuesta = quien.pedir(tanteo.signal, quien.conDicho({ de: 'ella', texto: dicho }));
-    const reparto = await this.repartir(primera, lineas, grupo, false);
+    let respuesta = adelanto?.respuesta ?? quien.pedir(tanteo.signal, quien.conDicho({ de: 'ella', texto: dicho }));
+    const reparto = (await adelanto?.reparto) ?? (await this.repartir(primera, lineas, grupo, false));
     if (corte.signal.aborted) return;
     const elegido = grupo.find((c) => c.quien === reparto?.turno);
     if (elegido && elegido !== quien) {
@@ -225,7 +389,7 @@ export class Charlas {
   }
 
   /** A quién le toca hablar ahora. Si tarda o falla, no se sabe. */
-  private async repartir(una: Charla, lineas: readonly Dicho[], grupo: readonly Charla[], ganas: boolean): Promise<{ turno: Quien | 'yun'; todos: boolean } | undefined> {
+  private async repartir(una: Charla, lineas: readonly Dicho[], grupo: readonly Charla[], ganas: boolean): Promise<Reparto | undefined> {
     const pedido = fetch(SERVIDOR, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -281,7 +445,7 @@ export class Charlas {
   }
 
   suena(audio: string) {
-    this.voz = esGemini(audio) ? 'Gemini' : 'la de reserva';
+    this.voz = esGemini(audio) ? 'Gemini' : 'la rápida';
   }
 }
 
@@ -315,6 +479,11 @@ export class Charla {
   private aparte = false;
   /** Le toca contestarle, aunque ella estuviera hablando con otro. */
   private leToca = false;
+  private preparado?: Preparado;
+  private hastaPreparar = 0;
+  private distancia = Infinity;
+  /** Metros por segundo a los que ella se le acerca. */
+  private acercandose = 0;
 
   constructor(
     private readonly comun: Charlas,
@@ -342,6 +511,9 @@ export class Charla {
   /** En cada fotograma. `elegida`: es con quien toca hablar, porque ya hablan o porque es el más cercano. */
   actualizar(distancia: number, dt: number, enMarcha: boolean, elegida: boolean) {
     this.enMarcha = enMarcha;
+    this.hastaPreparar -= dt;
+    if (dt > 0 && this.distancia < Infinity) this.acercandose += ((this.distancia - distancia) / dt - this.acercandose) * Math.min(1, dt * 4);
+    this.distancia = distancia;
     this.callados = this.activa ? 0 : this.callados + dt;
     const { nuevas } = this.recuerdos;
     if (!this.repasando && (nuevas >= REPASO_YA || (nuevas >= REPASO && this.callados > REPOSO))) void this.repasar();
@@ -422,7 +594,54 @@ export class Charla {
     return { estado: this.estado, ...(this.activa ? this.comun.altavoz.voz() : { fuerza: 0, redonda: 0 }) };
   }
 
+  /** En qué está: si cambia, lo que tenía preparado puede no venir a cuento. */
+  private get marco() {
+    const { lugar, iba, presentes } = this.situacion();
+    return { sitio: `${lugar} ${iba}`, delante: (presentes ?? []).map((p) => p.quien).join(' ') };
+  }
+
+  /** Ella viene hacia aquí: se le va ocurriendo qué decirle, para no hacerla esperar. Se puede llamar en cada fotograma. `ya`: sin mirar si viene. */
+  preparar(momento: Momento, ella: THREE.Vector3, ya = false) {
+    if (!SERVIDOR || this.hastaPreparar > 0 || this.comun.ocupada) return;
+    const viene = this.distancia < VIENE.lejos && this.acercandose > VIENE.rapidez && Math.abs(ella.y - this.sitio.y) < VIENE.alto;
+    if (!viene && !ya) return;
+    if (this.vale(momento)) return;
+    this.hastaPreparar = OTRO_SALUDO;
+    this.preparado?.corte.abort();
+    const corte = new AbortController();
+    const respuesta = this.pedir(corte.signal, this.turnos, momento).then((r) => {
+      // Se descarga entera ya, la use o no: a medio leer, el servidor se queda esperando.
+      void r?.clone().arrayBuffer().catch(() => {});
+      return r;
+    });
+    this.preparado = { momento, corte, respuesta, cuando: performance.now(), turnos: this.turnos.length, ...this.marco };
+  }
+
+  /** Olvida lo que tenía preparado. */
+  descartar() {
+    this.preparado?.corte.abort();
+    this.preparado = undefined;
+    this.hastaPreparar = 0;
+  }
+
+  private vale(momento: Momento) {
+    const p = this.preparado;
+    if (!p || p.momento !== momento || p.turnos !== this.turnos.length) return false;
+    const { sitio, delante } = this.marco;
+    return p.delante === delante && performance.now() - p.cuando < (p.sitio === sitio ? VALE.aqui : VALE.enOtro) * 1000;
+  }
+
+  /** Lo que tenía preparado para decirle, si aún viene a cuento. */
+  private sacar(momento: Momento, corte: AbortSignal) {
+    const p = this.vale(momento) ? this.preparado : undefined;
+    if (!p) return;
+    this.preparado = undefined;
+    corte.addEventListener('abort', () => p.corte.abort(), { once: true });
+    return p.respuesta.then((r) => (r?.ok || corte.aborted ? r : this.pedir(corte, this.turnos, momento)));
+  }
+
   cortar() {
+    if (this.estado === 'escucha') this.comun.olvidar();
     this.corte.abort();
     // El micrófono y el altavoz pueden estar con otro.
     if (this.activa) {
@@ -452,7 +671,7 @@ export class Charla {
     this.estado = 'escucha';
     let sigue: Charla | undefined;
     try {
-      const dicho = await this.comun.dictado.escuchar();
+      const dicho = await this.comun.dictado.escuchar((quizas) => !corte.aborted && this.comun.adelantar(this, quizas));
       if (corte.aborted) return;
       if (dicho) {
         this.comun.oidoSolo = true;
@@ -465,6 +684,7 @@ export class Charla {
       if (corte.aborted) return;
       // Si el navegador no deja abrir el micrófono sin un toque, no se insiste: queda el botón.
       if (solo) this.comun.oidoSolo = false;
+      else if (this.comun.dictado.mantenido) this.comun.alSoltar = true;
       else this.comun.avisar(error instanceof Error ? error.message : String(error));
     }
     if (corte.aborted) return;
@@ -494,7 +714,7 @@ export class Charla {
     const antes = this.hablada;
     let hace: string | undefined;
     try {
-      hace = await this.responder(corte, { momento });
+      hace = await this.responder(corte, { momento, respuesta: this.sacar(momento, corte) });
     } catch {
       // Se queda con las ganas de hablar.
     }
@@ -662,7 +882,7 @@ export class Charla {
 
   private ahora(): Situacion {
     const minutos = this.hablada === undefined ? undefined : (performance.now() - this.hablada) / 60_000;
-    return { ...this.situacion(), minutos, recuerdos: this.recuerdos.notas };
+    return { ...this.situacion(), rapida: !this.comun.conGemini, minutos, recuerdos: this.recuerdos.notas };
   }
 
   /** Pide lo que contesta a eso. */
@@ -685,7 +905,8 @@ export class Charla {
   ): Promise<string | undefined> {
     const fallo = () => new Error('Ahora no puede contestarte. Prueba otra vez.');
     const nuevos: Turno[] = dicho ? [{ de: 'ella', texto: dicho }] : [];
-    const pedida = performance.now();
+    // Para ella, la espera empieza cuando se calla.
+    const pedida = dicho ? this.comun.dictado.callada : performance.now();
     let gastada = false;
     const respuesta = await (pidiendo ?? this.pedir(corte, this.conDicho(...nuevos), momento));
     if (!respuesta?.ok || !respuesta.body) throw fallo();

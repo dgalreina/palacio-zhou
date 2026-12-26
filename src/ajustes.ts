@@ -49,6 +49,8 @@ export class Ajustes {
     this.fondo.innerHTML = `<div role="dialog" aria-label="Ajustes"><header><strong>Ajustes</strong><button type="button" aria-label="Cerrar">✕</button></header>
       <label${compatible ? ' hidden' : ''}>Calidad alta<input id="calidad" type="checkbox" role="switch" /></label>
       <p${compatible ? ' hidden' : ''}>Reflejos, sombras y luz más reales. Pensada para ordenador: en un móvil puede ir lento o gastar mucha batería. Al cambiarla se vuelve a cargar el juego.</p>
+      <label>Voz Gemini<input id="voz" type="checkbox" role="switch" /></label>
+      <p>Actúa mejor, pero tarda más en empezar. Sin ella hablan con la voz rápida. Se nota desde la siguiente respuesta; con «Medir» ves cuánto tarda cada una.</p>
       <label>Medir<input id="medir" type="checkbox" role="switch" /></label>
       <p>Enseña en pantalla cómo va el juego: imágenes por segundo, resolución, gráfica y qué voz está hablando.</p>
       <label>Lo hablado<button id="copiar" type="button">Copiar</button></label>
@@ -57,6 +59,9 @@ export class Ajustes {
     const calidad = this.fondo.querySelector<HTMLInputElement>('#calidad')!;
     calidad.checked = alta;
     calidad.addEventListener('change', () => elegirCalidad(calidad.checked ? 'alta' : 'normal'));
+    const voz = this.fondo.querySelector<HTMLInputElement>('#voz')!;
+    voz.checked = this.charlas.conGemini;
+    voz.addEventListener('change', () => (this.charlas.conGemini = voz.checked));
     const copiar = this.fondo.querySelector<HTMLButtonElement>('#copiar')!;
     copiar.addEventListener('click', async () => {
       const bien = await navigator.clipboard.writeText(this.charlas.transcripcion).then(() => true, () => false);

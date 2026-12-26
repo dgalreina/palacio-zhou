@@ -1,3 +1,4 @@
+import type * as THREE from 'three/webgpu';
 import type { Charla } from './charla';
 import type { Bloque } from './colisiones';
 import { Compania, Escolta } from './compania';
@@ -132,6 +133,7 @@ export class Ronda {
     this.sinTrato = presente && lejos < 6 ? 0 : this.sinTrato + dt;
     if (this.sinTrato > REENCUENTRO) this.reencuentro = true;
 
+    if (!this.trato && this.reencuentro) this.charla.preparar(this.encargo() ?? 'saludo', ella);
     if (this.charla.conversando && this.trato !== 'juntos' && this.trato !== 'sigue') this.atender();
     else if (!this.trato && presente && lejos < AVISO && this.charla.puedeHablar && !this.charla.estaConOtro && (this.encargo() || (this.reencuentro && lejos < SALUDO))) {
       this.reencuentro = false;
@@ -185,6 +187,11 @@ export class Ronda {
       // Con ella al lado se queda ahí, como quien espera la barca.
       if (this.oculto(ella)) this.irse();
     } else if (this.resta <= 0) void this.siguiente();
+  }
+
+  /** Ella empieza la partida casi delante de él: el primer saludo se piensa mientras carga el juego. */
+  recibirla(ella: THREE.Vector3) {
+    this.charla.preparar(this.encargo() ?? 'saludo', ella, true);
   }
 
   /** Está a lo suyo, y en palacio. */

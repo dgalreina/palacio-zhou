@@ -1,6 +1,7 @@
 /**
  * La calidad de la imagen. La normal es la misma en todas partes; la alta suma rebotes de luz, reflejos en vivo, sombras
- * más finas y más resolución. En un ordenador viene puesta y en un móvil no, pero se puede cambiar en los ajustes.
+ * más finas y más resolución. En un ordenador viene puesta. En un móvil no puede con ella: siempre se entra en la normal y,
+ * si se pide la alta en los ajustes, dura solo esa visita.
  */
 export type Calidad = 'normal' | 'alta';
 
@@ -8,9 +9,15 @@ const ELEGIDA = 'calidad';
 /** Mientras se juega en alta queda apuntado: si el móvil cierra la página de golpe, al volver se sabe. */
 const EN_MARCHA = 'calidad-en-marcha';
 
+/** Un móvil o una tableta. Algunos dicen que tienen ratón (por el lápiz) y el iPad se hace pasar por un Mac: por eso no basta con mirar los dedos. */
+const movil = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+/** Lo elegido se recuerda siempre en un ordenador y solo durante la visita en un móvil. */
+const almacen = (que: string) => (movil && que === ELEGIDA ? sessionStorage : localStorage);
+
 function leer(que: string) {
   try {
-    return localStorage.getItem(que);
+    return almacen(que).getItem(que);
   } catch {
     return null; // Sin almacén, lo que toque por el aparato.
   }
@@ -18,15 +25,13 @@ function leer(que: string) {
 
 function apuntar(que: string, valor: string | null) {
   try {
-    if (valor === null) localStorage.removeItem(que);
-    else localStorage.setItem(que, valor);
+    if (valor === null) almacen(que).removeItem(que);
+    else almacen(que).setItem(que, valor);
   } catch {
     // Dura lo que la partida.
   }
 }
 
-/** Un móvil o una tableta: solo dedos, sin ratón. */
-const soloDedos = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 const direccion = new URLSearchParams(location.search);
 const pedida = direccion.get('calidad');
 /** La última vez, en alta, el aparato cerró el juego: se vuelve a la normal. */
@@ -38,7 +43,7 @@ if (noPudo) {
 const elegida = pedida ?? leer(ELEGIDA);
 /** Si la ha elegido quien juega, no se le propone cambiarla. */
 export const aPosta = elegida !== null;
-export const alta = !direccion.has('compatible') && (elegida ?? (soloDedos ? 'normal' : 'alta')) === 'alta';
+export const alta = !direccion.has('compatible') && (elegida ?? (movil ? 'normal' : 'alta')) === 'alta';
 
 /** Cambiarla obliga a cargar otra vez: cambian los materiales de todo el palacio. */
 export function elegirCalidad(calidad: Calidad) {
