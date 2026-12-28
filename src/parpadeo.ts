@@ -119,6 +119,8 @@ export class Parpadeo {
   private readonly mallas: { formas: number[]; cual: number }[] = [];
   private espera = randFloat(1, 4);
   private marcha = Infinity;
+  /** De 0 a 1, lo cerrados que los lleva por la cara que pone; en negativo, muy abiertos. */
+  entorna = 0;
 
   constructor(modelo: THREE.Object3D) {
     const busca = (nombre: RegExp) => {
@@ -154,6 +156,6 @@ export class Parpadeo {
     }
     const t = this.marcha;
     const cierra = t < BAJA ? smoothstep(t, 0, BAJA) : 1 - smoothstep(t, BAJA + CERRADO, BAJA + CERRADO + SUBE);
-    for (const { formas, cual } of this.mallas) formas[cual] = cierra;
+    for (const { formas, cual } of this.mallas) formas[cual] = this.entorna + (1 - this.entorna) * cierra;
   }
 }

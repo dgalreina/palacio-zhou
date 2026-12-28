@@ -29,7 +29,26 @@ export interface Turno {
   quien?: Quien;
   /** Lo que hizo al decirlo: «ir balcon», «irse puente», «venir», «esperar» o «seguir». */
   hace?: string;
+  /** Con qué cara lo dijo. */
+  cara?: Semblante;
 }
+
+/** Las caras que saben poner (src/semblante.ts), y cuándo. */
+const CARAS = {
+  calma: 'sin nada especial',
+  alegre: 'contento, amable o agradecido',
+  risa: 'algo le hace gracia de verdad',
+  sorpresa: 'no se lo esperaba',
+  pena: 'algo le duele o lo siente por alguien',
+  preocupado: 'teme algo o no lo ve claro',
+  enfado: 'le ha molestado',
+  picaro: 'bromea, pincha o exagera',
+  verguenza: 'le da corte, lo han pillado o lo alaban',
+} as const;
+export type Semblante = keyof typeof CARAS;
+const esCara = (c: unknown): c is Semblante => typeof c === 'string' && Object.hasOwn(CARAS, c);
+/** La de la marca que lleva una frase, con tilde o sin ella. */
+const caraDe = (frase: string) => [...frase.matchAll(/\[\s*([\p{L}]+)\s*\]/gu)].map((m) => m[1].toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')).find(esCara);
 
 /** Alguien que está ahí, y dónde queda respecto a él. */
 export interface Presente {
@@ -162,6 +181,8 @@ export interface Frase {
   audio: string;
   /** Cuánto más aguda y deprisa hay que hacerla sonar. */
   tono?: number;
+  /** Con qué cara lo dice, si sabe cambiarla. */
+  cara?: Semblante;
 }
 
 export interface Claves {
@@ -210,7 +231,7 @@ function leer(datos: unknown): Peticion {
       throw new PeticionMala('Turno mal escrito');
     }
     const hace = t.de === 'personaje' && typeof t.hace === 'string' && HACE.test(t.hace) ? t.hace : undefined;
-    return { de: t.de, texto: t.texto.trim().slice(0, LETRAS), hace, quien: t.de === 'otro' ? t.quien : undefined };
+    return { de: t.de, texto: t.texto.trim().slice(0, LETRAS), hace, cara: t.de === 'personaje' && esCara(t.cara) ? t.cara : undefined, quien: t.de === 'otro' ? t.quien : undefined };
   });
   const s = (situacion ?? {}) as Record<string, unknown>;
   const limpia: Situacion = {
@@ -275,22 +296,34 @@ const OIDO = 8;
 /** Y desde aquí ya no cuenta como que esté en la charla de los del palanquín. */
 const CORRILLO = 4;
 
+const SEÑAS: Partial<Record<Quien, string>> = { douzi: 'Douzi (el delgado, bromista)', shitou: 'Shitou (el fuerte, callado)' };
 const HOY_NO_SALE = 'Hoy el palanquín no sale: si ella quiere que la lleven, hoy no puede ser, sin prometerle cuándo ni inventarte una avería.';
 
+/** Con ella y de charla, o tan cerca que lo oye todo. */
+const alLado = ({ charla, metros }: Presente) => charla || (metros ?? 1) <= OIDO;
+
 /** Quién más hay por allí. Lo dice el juego: si no, juraría que no hay nadie. */
-function contarOtros({ presentes, palanquin, juntos, momento }: Situacion, { espera }: Persona) {
+function contarOtros({ presentes, palanquin, juntos, momento, guardia }: Situacion, { espera }: Persona) {
   if (!presentes) return;
   if (espera) {
-    const vistos = presentes.map(({ quien, metros, lado, charla }) => {
+    const vistos = presentes.map((presente) => {
+      const { quien, metros, lado, charla } = presente;
       const sitio = `${metros ? ` a ${metros} ${metros === 1 ? 'metro' : 'metros'}` : ''}${lado ? `, ${lado}` : ''}`;
-      if (PERSONAS_DE_PIE.has(quien)) return `${CORTO[quien]} está contigo,${sitio || ' a tu lado'}, y oye lo que se dice.`;
+      if (PERSONAS_DE_PIE.has(quien)) {
+        if (alLado(presente)) return `${CORTO[quien]} está contigo,${sitio || ' a tu lado'}, y oye lo que se dice.`;
+        // Al volver corriendo, la frase se piensa por el camino, pero la dice ya a su lado.
+        if (momento === 'vuelves') return;
+        return `${CORTO[quien]} NO está aquí: ${guardia === 'fuera' ? 'se ha quedado con el palanquín' : 'anda por ahí'}, ${(metros ?? 50) >= 50 ? 'muy lejos' : `a ${metros} metros`}. Desde allí ni os ve ni os oye, aunque antes haya hablado con vosotros: no le hablas, no lo llamas por su nombre para que conteste, no cuentas con él y no dices que está. Estás tú solo con Yun. Si sale el tema, hablas de él como de quien no está delante.`;
+      }
       const alguien = quien === 'dan' ? 'al príncipe Dan' : 'al intendente Shen';
       return !charla && (metros ?? 1) > CORRILLO ? `Se ve ${alguien}${sitio}, a lo suyo: no está en la charla y no le hablas.` : `Tienes cerca${quien === 'dan' ? '' : ','} ${alguien},${sitio}, y ${charla ? 'habla con vosotros' : 'oye lo que se dice'}: con él delante te pones más formal, sin dejar de ser tú, y a él también lo tratas de usted${quien === 'dan' ? '' : ' y lo llamas «señor intendente»'}. Fíjate en quién te habla: si es Yun, le contestas a ella.`;
     });
-    return `${vistos.join(' ')} No se ve a nadie más por aquí.`;
+    return `${vistos.filter(Boolean).join(' ')} No se ve a nadie más por aquí.`;
   }
-  const mozos = presentes.some(({ quien }) => PERSONAS_DE_PIE.has(quien))
-    ? 'Douzi (el delgado, bromista) y Shitou (el fuerte, callado), los dos porteadores del palanquín, están aquí, en la charla, y oyen lo que se dice. Los tuteas; a ti te hablan de usted. Delante de ellos no hablas de Yun y el príncipe Dan ni de nada delicado. No contestes por ellos si la pregunta es para ellos. ' + HOY_NO_SALE
+  const deEllos = presentes.filter((p) => PERSONAS_DE_PIE.has(p.quien));
+  const [aqui, faltan] = [deEllos.filter(alLado), deEllos.filter((p) => !alLado(p))];
+  const mozos = aqui.length
+    ? `${aqui.map(({ quien }) => SEÑAS[quien]).join(' y ')}, ${aqui.length > 1 ? 'los dos porteadores del palanquín, están aquí, en la charla, y oyen' : 'porteador del palanquín, está aquí, en la charla, y oye'} lo que se dice. ${aqui.length > 1 ? 'Los tuteas; a ti te hablan de usted. Delante de ellos no hablas' : 'Lo tuteas; a ti te habla de usted. Delante de él no hablas'} de Yun y el príncipe Dan ni de nada delicado. No contestes por ellos si la pregunta es para ellos. ${faltan.map(({ quien }) => `${CORTO[quien]}, su compañero, no está aquí ni os oye: no le hablas. `).join('')}${HOY_NO_SALE}`
     : palanquin && `Junto al palanquín, a ${palanquin} metros, esperan de pie los dos porteadores, Douzi (el delgado, de chaqueta ocre) y Shitou (el fuerte, de azul oscuro). Están a lo suyo: no los saques tú ni los llames, pero si ella pregunta por ellos sabes quiénes son, y puede acercarse a hablarles cuando quiera. ${HOY_NO_SALE}`;
   const señores = presentes.filter(({ quien }) => !PERSONAS_DE_PIE.has(quien));
   if (!señores.length && mozos) return `${mozos} No hay nadie más por aquí cerca.`;
@@ -401,8 +434,8 @@ function contarVistos(vistos?: number, aviso?: boolean) {
 /** Uno de los dos se queda siempre con el palanquín. Quién, lo lleva el juego. */
 const GUARDIAS = {
   juntos: 'Tu compañero también está con el palanquín, así que uno de los dos puede irse con ella y el otro se queda. Si te lo pide a ti, vas; si se lo ha pedido a él o él ya le ha dicho que va, te quedas tú y no pones marca.',
-  fuera: 'Estás lejos del palanquín, y tu compañero lo guarda.',
-  solo: 'Tu compañero se ha alejado y estás tú solo con el palanquín: ahora no puedes irte con ella. Pero puedes llamarlo con un silbido y vendrá corriendo. Si ella te pide que lo llames, que lo traigas o que silbes, o quiere que vayas con ella, dile que ahora mismo le silbas y termina con [silbar].',
+  fuera: 'Estás fuera con Yun, lejos del palanquín, y tu compañero lo guarda.',
+  solo: 'Tu compañero se ha alejado y estás tú solo con el palanquín: ahora no puedes irte con ella. Pero puedes llamarlo con un silbido y vendrá corriendo. Si ella te pide que lo llames, que lo traigas o que silbes, o quiere que vayas con ella, dile que ahora mismo le silbas y termina con [silbar]. Si no te pide nada de eso, no lo ofrezcas ni silbes.',
 } as const;
 
 /** Cómo le llega al modelo lo que pasa alrededor. */
@@ -433,7 +466,8 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
 /** La charla en el formato de la API, con lo que pasa ahora en el último mensaje. */
 function mensajes(turnos: Turno[], ahora: string): Anthropic.MessageParam[] {
   const lista: { role: 'user' | 'assistant'; content: string }[] = [];
-  turnos.forEach(({ de, texto, hace, quien }, i) => {
+  turnos.forEach(({ de, texto: dicho, hace, cara, quien }, i) => {
+    const texto = cara ? `[${cara}] ${dicho}` : dicho;
     const role = de === 'personaje' ? 'assistant' : 'user';
     // Cuando hay otro por medio, hay que saber quién dice cada cosa.
     const conOtro = turnos[i - 1]?.de === 'otro' || turnos[i + 1]?.de === 'otro';
@@ -480,7 +514,7 @@ ${LUGARES.filter((l) => !RONDA.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < 6 
 /** Adónde pueden llevarla los del palanquín. */
 const SALIDAS = ESPERA.filter((l) => l.lejos);
 
-const DE_PIE = `- Es una tarde de otoño seca y de sol. Esperáis los dos junto al palanquín, al lado del camino del sur, a la entrada del palacio. A ratos das unos pasos, te pones en cuclillas, miras las varas o te acercas al foso. El palanquín no se deja nunca solo: uno de los dos se queda siempre con él, y el otro puede alejarse.
+const DE_PIE = `- Es una tarde de otoño seca y de sol. Vuestro sitio, el de los dos, es junto al palanquín, al lado del camino del sur, a la entrada del palacio. A ratos das unos pasos, te pones en cuclillas, miras las varas o te acercas al foso. El palanquín no se deja nunca solo: uno de los dos se queda siempre con él, y el otro puede alejarse.
 - No entráis en el palacio, ni subís a la terraza ni pasáis por debajo: si te lo pide, le dices que ahí no pasas, sin pena. No le traes, le das ni le enseñas nada que no esté ya en el sitio.
 - Por el campo sí puedes ir con ella, o llevarla tú, y te gusta. Estos son los sitios, con su nombre corto entre corchetes:
 ${SALIDAS.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
@@ -493,7 +527,25 @@ ${SALIDAS.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
 - Hoy el palanquín no sale. Si te pide que la llevéis, le dices a tu manera que hoy no puede ser, sin prometerle cuándo, sin echarle la culpa a nadie y sin inventarte una avería: el palanquín está perfecto. Esto vale también si otro le ha dicho que sí.
 - Lo tuyo es lo de fuera: el mercado, los caminos, la gente de la ciudad, lo que se rumorea. De lo que pasa dentro del palacio sabes poco y te puede la curiosidad, pero no la interrogas.
 - No le preguntas quién es, qué hace en un sitio ni adónde va, y no le dices que no puede entrar, pasar o estar en alguna parte. No le digas que le notas algo que no te conste, como la ropa, el pelo o la cara que trae; del tiempo, del sitio y de lo que ella te cuente sí puedes hablar.
-- Los dos os oís siempre. Os pincháis con cariño, y ninguno cuenta delante de ella lo que el otro le ha confiado.`;
+- Cuando estáis juntos, os oís; si uno se aleja, el otro ya no oye nada. En cada momento se te dice si tu compañero está ahí: solo le hablas si está. Os pincháis con cariño, y ninguno cuenta delante de ella lo que el otro le ha confiado.`;
+
+/** Las que sabe poner cada uno. A Shen se le nota poco lo que siente. */
+const TODAS = Object.keys(CARAS) as Semblante[];
+const SUS_CARAS: Partial<Record<Quien, { caras: readonly Semblante[]; ejemplo: string }>> = {
+  douzi: { caras: TODAS, ejemplo: '[sorpresa] ¡Anda, señora, qué pronto viene hoy! [picaro] ¿O es que le aburrían los de dentro?' },
+  shitou: { caras: TODAS, ejemplo: '[verguenza] Bu… buenas tardes, señora. [calma] Hoy no sopla viento.' },
+  shen: { caras: ['calma', 'alegre', 'sorpresa', 'pena', 'preocupado', 'enfado'], ejemplo: '[alegre] Buenas tardes, señora. [calma] Las esteras ya están al sol.' },
+};
+const contarCaras = (quien: Quien) => {
+  const suyas = SUS_CARAS[quien];
+  return suyas
+    ? `
+- Se te ve la cara al hablar. Delante de cada frase pones entre corchetes la que llevas, según lo que sientes al decirla, y la cambias si cambia el tono:
+${suyas.caras.map((cara) => `  [${cara}] ${CARAS[cara]}`).join('\n')}
+  Por ejemplo: ${suyas.ejemplo}
+  Son tuyas y van con tu carácter: que se note lo que callas, pero no la anuncies con palabras. Si estás tranquilo, [calma].`
+    : '';
+};
 
 /** Quién habla, con su ficha y lo que sabe toda la corte. */
 export interface Papel {
@@ -523,7 +575,7 @@ Cómo contestas:
 - Puedes inventar pequeños recuerdos y detalles que encajen con tu ficha, y luego los mantienes. ${persona.recuerdos}
 
 Dónde estás y qué haces:
-${persona.ronda ? DE_SERVICIO : persona.espera ? DE_PIE : PASEANTE}
+${persona.ronda ? DE_SERVICIO : persona.espera ? DE_PIE : PASEANTE}${contarCaras(quien)}
 - Entre etiquetas <situacion> te llega lo que pasa a tu alrededor. Eso no lo dice Yun: tenlo en cuenta sin repetirlo.
 - Si se despide, despídete.
 
@@ -542,9 +594,10 @@ function cortar(texto: string): [frases: string[], resto: string] {
   let desde = 0;
   for (const { index, 0: fin } of texto.matchAll(/[.!?…]+[»"]?\s+/g)) {
     const hasta = index + fin.length;
-    if (hasta - desde < FRASE_MINIMA) continue;
+    // Las marcas no se dicen: no cuentan.
+    if (texto.slice(desde, hasta).replace(/\[[^\]]*\]\s*/g, '').length < FRASE_MINIMA) continue;
     // «Se… señora» es un tartamudeo, no un final; y si aún no se sabe cómo sigue, se espera.
-    if (/^(?:…|\.\.)/.test(fin) && !/^[\p{Lu}¿¡«"]/u.test(texto.slice(hasta))) continue;
+    if (/^(?:…|\.\.)/.test(fin) && !/^[\p{Lu}¿¡«"[]/u.test(texto.slice(hasta))) continue;
     frases.push(texto.slice(desde, hasta).trim());
     desde = hasta;
   }
@@ -596,15 +649,15 @@ async function* escribir({ turnos, situacion }: Peticion, papel: Papel, clave: s
 }
 
 /** Las dice según llegan, con su voz: mientras suena una, se prepara la siguiente. */
-async function* recitar(frases: AsyncIterable<string>, locutor: Locutor, clave: string, corte?: AbortSignal): AsyncGenerator<Frase> {
+async function* recitar(frases: AsyncIterable<Pick<Frase, 'texto' | 'cara'>>, locutor: Locutor, clave: string, corte?: AbortSignal): AsyncGenerator<Frase> {
   const cola: Promise<Frase>[] = [];
   let avisar = () => {};
   let acabado = false;
   let fallo: unknown;
   const escritura = (async () => {
     try {
-      for await (const texto of frases) {
-        const frase = decir(texto, locutor, clave, corte).then((audio) => ({ texto, audio, tono: locutor.tono }));
+      for await (const { texto, cara } of frases) {
+        const frase = decir(texto, locutor, clave, corte).then((audio) => ({ texto, audio, tono: locutor.tono, cara }));
         frase.catch(() => {}); // Se atiende abajo, cuando le llega el turno.
         cola.push(frase);
         avisar();
@@ -631,16 +684,20 @@ async function* contestar(peticion: Peticion, papel: Papel, claves: Claves, cort
   /** Lo que puede hacer cada uno: Dan va adonde quiere, Shen tiene su ronda y los del palanquín salen de uno en uno. */
   const vale = (que: string, id: string) => espera ? (guardia === 'solo' ? que === 'silbar' : que === 'venir' || que === 'esperar' || que === 'seguir' || (que === 'ir' && SALIDAS.some((l) => l.id === id))) : que !== 'silbar' && (que === 'esperar' || (que === 'venir' || (ronda ? que === 'seguir' || (que === 'ir' && !!donde(id)) : que !== 'seguir' && !!sitio(id))));
   let hace: string | undefined;
+  /** La de antes, si no la cambia. */
+  let cara: Semblante | undefined;
   async function* habladas() {
     for await (const cruda of escribir(peticion, papel, claves.anthropic, corte)) {
       const marca = /\[\s*(irse|ir|venir|esperar|seguir|silbar)\b[\s:]*([\w-]*)/.exec(cruda);
       if (marca && vale(marca[1], marca[2])) hace = marca[1].startsWith('ir') ? `${marca[1]} ${marca[2]}` : marca[1];
+      const suya = caraDe(cruda);
+      if (suya && SUS_CARAS[papel.quien]?.caras.includes(suya)) cara = suya;
       const texto = limpiar(cruda);
-      if (/\p{L}/u.test(texto)) yield texto;
+      if (/\p{L}/u.test(texto)) yield { texto, cara };
     }
   }
   if (peticion.situacion.mudo) {
-    for await (const texto of habladas()) yield { texto, audio: '' };
+    for await (const frase of habladas()) yield { ...frase, audio: '' };
   } else yield* recitar(habladas(), locutor, claves.google, corte);
   if (hace) yield { hace };
 }

@@ -17,6 +17,8 @@ const VUELTAS = 350;
 /** Lo oscuro de la garganta y el color de los dientes, que casi no reciben luz. */
 const GARGANTA = [0.13, 0.035, 0.03] as const;
 const DIENTES = [0.5, 0.46, 0.39] as const;
+/** Metros que sube el labio de arriba, con la boca abierta, a quien habla abriéndola de verdad: así enseña los dientes. */
+const SUBE_LABIO = 0.0019;
 
 /**
  * Las demás caras se miden llevándolas a la suya: lo que hay que subir y adelantar la rendija de los labios, y cuánto
@@ -118,7 +120,7 @@ function medir(g: THREE.BufferGeometry, p: Puntos) {
 }
 
 /** Lo que se desplaza cada punto con cada forma. */
-function deformar(malla: THREE.Mesh, p: Puntos, sigue: ArrayLike<number>, ceja: number) {
+function deformar(malla: THREE.Mesh, p: Puntos, sigue: ArrayLike<number>, ceja: number, sube = 0) {
   const formas = [0, 1, 2].map(() => new Float32Array(p.count * 3));
   const [sen, cos] = [Math.sin(GIRO), Math.cos(GIRO) - 1];
   for (let i = 0; i < p.count; i++) {
@@ -126,7 +128,8 @@ function deformar(malla: THREE.Mesh, p: Puntos, sigue: ArrayLike<number>, ceja: 
     if (y < 1.5 || z < -0.03) continue;
     const [dy, dz] = [y - BISAGRA.y, z - BISAGRA.z];
     const w = sigue[i]!;
-    formas[FORMAS.abre]!.set([0, w * (dy * cos - dz * sen), w * (dz * cos + dy * sen)], i * 3);
+    const arriba = z < 0.1 ? 0 : sube * (1 - w) * campana(x, 0.0155) * campana(y - LABIOS.y - 0.003, y > LABIOS.y + 0.003 ? 0.0085 : 0.005);
+    formas[FORMAS.abre]!.set([0, w * (dy * cos - dz * sen) + arriba, w * (dz * cos + dy * sen) + arriba * 0.3], i * 3);
     if (z < 0.1) continue;
     const labio = campana(x, 0.03) * campana(y - LABIOS.y, 0.019);
     formas[FORMAS.redonda]!.set([-0.3 * x * labio, 0, 0.0045 * labio], i * 3);
@@ -137,10 +140,30 @@ function deformar(malla: THREE.Mesh, p: Puntos, sigue: ArrayLike<number>, ceja: 
   malla.updateMorphTargets();
 }
 
-/** Los dientes de arriba: una fila curva detrás del labio, que solo asoma al hablar. */
-function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, estrecha }: Cara) {
-  const ancho = 0.0175;
-  const [columnas, filas, piezas] = [64, 5, 8];
+/** La lengua, tumbada detrás de los dientes de abajo: sin ella, la boca muy abierta era un agujero negro. */
+function lengua(puntos: number[], colores: number[], caras: number[], { sube, adelanta, estrecha }: Cara) {
+  const [columnas, filas, desde] = [12, 8, puntos.length / 3];
+  for (let f = 0; f <= filas; f++) {
+    for (let c = 0; c <= columnas; c++) {
+      const [s, v] = [(c / columnas) * 2 - 1, f / filas];
+      // La punta es redonda y cae; el lomo sube hacia el fondo, con un surco en medio.
+      const ancho = 0.0125 * Math.sqrt(1 - (1 - Math.min(1, v * 2.2)) ** 2 * 0.75);
+      const alto = 1.6015 + 0.0045 * v - 0.0045 * s * s - 0.004 * (1 - Math.min(1, v * 4)) ** 2 - 0.0008 * campana(s, 0.16);
+      puntos.push((s * ancho) / estrecha, alto - sube, 0.1375 - 0.032 * v - 0.004 * s * s - adelanta);
+      const claro = 1 - 0.75 * v;
+      colores.push(1.5 * claro, 0.5 * claro, 0.38 * claro);
+      if (f && c) {
+        const a = desde + f * (columnas + 1) + c;
+        caras.push(a - columnas - 2, a - 1, a, a - columnas - 2, a, a - columnas - 1);
+      }
+    }
+  }
+}
+
+/** Los dientes: una fila curva detrás del labio, que solo asoma al hablar. Los de abajo, más menudos y algo por detrás, bajan con la mandíbula. */
+function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, estrecha }: Cara, deAbajo = false) {
+  const ancho = deAbajo ? 0.0155 : 0.0175;
+  const [columnas, filas, piezas] = [64, 5, deAbajo ? 10 : 8];
   const puntos: number[] = [];
   const colores: number[] = [];
   const caras: number[] = [];
@@ -151,8 +174,8 @@ function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, es
       const enDiente = Math.abs((((c / columnas) * piezas) % 1) * 2 - 1);
       const junta = enDiente ** 6;
       const v = f / (filas - 1);
-      const abajo = 1.6052 + 0.0012 * s * s + 0.0005 * junta;
-      puntos.push(x / estrecha, THREE.MathUtils.lerp(1.62, abajo, v) - sube, 0.1448 - 16 * x * x - 0.0007 * junta - 0.0008 * v ** 4 - adelanta);
+      const borde = deAbajo ? 1.6082 - 0.0005 * junta : 1.6052 + 0.0012 * s * s + 0.0005 * junta;
+      puntos.push(x / estrecha, THREE.MathUtils.lerp(deAbajo ? 1.594 : 1.62, borde, v) - sube, (deAbajo ? 0.1412 : 0.1448) - 16 * x * x - 0.0007 * junta - 0.0008 * v ** 4 - adelanta);
       const claro = (1 - 0.55 * junta) * (1 - 0.6 * s * s) * (0.55 + 0.45 * v);
       colores.push(claro, claro, claro);
       if (f && c) {
@@ -161,6 +184,7 @@ function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, es
       }
     }
   }
+  if (deAbajo) lengua(puntos, colores, caras, { sube, adelanta, estrecha });
   const g = new THREE.BufferGeometry();
   const total = puntos.length / 3;
   g.setAttribute('position', new THREE.Float32BufferAttribute(puntos, 3));
@@ -169,6 +193,16 @@ function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, es
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: total }, () => [1, 0, 0, 0]).flat(), 4));
   g.setIndex(caras);
   g.computeVertexNormals();
+  if (deAbajo) {
+    const [sen, cos] = [Math.sin(GIRO), Math.cos(GIRO) - 1];
+    const baja = puntos.flatMap((_, k) => {
+      if (k % 3) return [];
+      const [dy, dz] = [puntos[k + 1]! + sube - BISAGRA.y, puntos[k + 2]! + adelanta - BISAGRA.z];
+      return [0, dy * cos - dz * sen, dz * cos + dy * sen];
+    });
+    g.morphAttributes.position = [new THREE.Float32BufferAttribute(baja, 3)];
+    g.morphTargetsRelative = true;
+  }
   const material = new THREE.MeshStandardNodeMaterial({ color: new THREE.Color(...DIENTES), vertexColors: true, roughness: 0.32, side: THREE.DoubleSide });
   material.envNode = (cuerpo.material as THREE.MeshStandardNodeMaterial).envNode;
   const malla = new THREE.SkinnedMesh(g, material);
@@ -180,9 +214,10 @@ function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, es
   malla.receiveShadow = true;
   cuerpo.parent!.add(malla);
   malla.bind(cuerpo.skeleton, cuerpo.bindMatrix);
+  return malla;
 }
 
-function dejarCrecer(barba: THREE.Mesh, cara: Cara, p: Puntos, sigue: ArrayLike<number>, piel: readonly number[], ceja: number) {
+function dejarCrecer(barba: THREE.Mesh, cara: Cara, p: Puntos, sigue: ArrayLike<number>, piel: readonly number[], ceja: number, sube: number) {
   const q = llevar(barba.geometry, cara);
   const suya = Float32Array.from({ length: q.count }, (_, i) => {
     let cerca = Infinity;
@@ -193,11 +228,11 @@ function dejarCrecer(barba: THREE.Mesh, cara: Cara, p: Puntos, sigue: ArrayLike<
     }
     return w;
   });
-  deformar(barba, q, suya, ceja);
+  deformar(barba, q, suya, ceja, sube);
 }
 
-/** Prepara la cara para hablar. Devuelve las mallas cuyas formas hay que mover. */
-export function prepararBoca(modelo: THREE.Object3D): THREE.Mesh[] {
+/** La piel de alguien, cómo llevar su cara a la del príncipe y a qué altura tiene las cejas. */
+export function medidasCara(modelo: THREE.Object3D) {
   let cuerpo: THREE.SkinnedMesh | undefined;
   let barba: THREE.Mesh | undefined;
   let ojos: THREE.Mesh | undefined;
@@ -208,20 +243,30 @@ export function prepararBoca(modelo: THREE.Object3D): THREE.Mesh[] {
     if (name === 'barba') barba = o;
     if (name === 'ojo') ojos = o;
   });
-  if (!cuerpo || !ojos) return [];
+  if (!cuerpo || !ojos) return;
   const cara = CARAS[(cuerpo.material as THREE.Material).name.replace(/\.?body$/, '')] ?? DAN;
-  const p = llevar(cuerpo.geometry, cara);
-  const { sigue, garganta, piel } = medir(cuerpo.geometry, p);
   ojos.geometry.computeBoundingBox();
   const ceja = ojos.geometry.boundingBox!.getCenter(new THREE.Vector3()).y + 0.024 + cara.sube;
-  deformar(cuerpo, p, sigue, ceja);
+  return { cuerpo, barba, cara, ceja };
+}
+
+/** Prepara la cara para hablar. Devuelve las mallas cuyas formas hay que mover. `suelta`: enseña los dientes, los de arriba y los de abajo. */
+export function prepararBoca(modelo: THREE.Object3D, suelta = false): THREE.Mesh[] {
+  const medidas = medidasCara(modelo);
+  if (!medidas) return [];
+  const { cuerpo, barba, cara, ceja } = medidas;
+  const p = llevar(cuerpo.geometry, cara);
+  const { sigue, garganta, piel } = medir(cuerpo.geometry, p);
+  const sube = suelta ? SUBE_LABIO : 0;
+  deformar(cuerpo, p, sigue, ceja, sube);
 
   // Cada pelo de la barba, si la lleva, sigue al punto de piel que tiene más cerca.
-  if (barba) dejarCrecer(barba, cara, p, sigue, piel, ceja);
+  if (barba) dejarCrecer(barba, cara, p, sigue, piel, ceja, sube);
 
   cuerpo.geometry.setAttribute('garganta', new THREE.Float32BufferAttribute(garganta, 1));
   const material = cuerpo.material as THREE.MeshStandardNodeMaterial;
   material.colorNode = ((material.colorNode as THREE.Node<'vec4'> | null) ?? texture(material.map!)).mul(mix(vec3(1), vec3(...GARGANTA), attribute<'float'>('garganta', 'float')));
-  dientes(cuerpo, cuerpo.skeleton.bones.findIndex((b) => b.name === 'mixamorigHead'), cara);
-  return barba ? [cuerpo, barba] : [cuerpo];
+  const cabeza = cuerpo.skeleton.bones.findIndex((b) => b.name === 'mixamorigHead');
+  dientes(cuerpo, cabeza, cara);
+  return [cuerpo, ...(barba ? [barba] : []), ...(suelta ? [dientes(cuerpo, cabeza, cara, true)] : [])];
 }

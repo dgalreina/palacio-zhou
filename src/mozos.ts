@@ -1,10 +1,10 @@
 import type * as THREE from 'three/webgpu';
-import type { Lado, Linea, Momento, Presente, Situacion } from '../servidor/charla';
+import type { Lado, Linea, Momento, Presente, Semblante, Situacion } from '../servidor/charla';
 import type { Quien } from '../servidor/personas';
 import { aTexto, type Charla, type Charlas } from './charla';
 import type { Bloque } from './colisiones';
 import type { Jugadora } from './jugadora';
-import { Compania, Escolta } from './compania';
+import { Aguante, Compania, Escolta } from './compania';
 import { ESPERA, vedado, type Espera } from './lugares';
 import type { Gesto } from './gestos';
 import { PALANQUIN } from './plano';
@@ -49,6 +49,10 @@ const GUARDA = 8;
 /** Lo ligero que va con ella, cuánto se queda detrás. */
 const CON_ELLA = 1.6;
 const DETRAS = 1.5;
+/** Lo más ligero que anda, sin correr, y los metros que ella tiene que sacarle para que corra: detrás de ella, y si la lleva él. */
+const A_SU_PASO = 3.15;
+const SE_LE_VA = [2.6, 6] as const;
+const LO_ADELANTA = [0.5, 6] as const;
 /** Segundos que la espera donde se lo pide, y a cuánto tiene que irse ella para no esperarla más. */
 const ESPERA_AHI = 120;
 const SE_FUE = 30;
@@ -68,6 +72,13 @@ const GENIO: Record<string, { aguanta: readonly [number, number]; anda: number; 
   douzi: { aguanta: [7, 17], anda: 0.6, brio: 1.45, corre: 6.1, gusta: ['estira', 'descansa', 'rasca', 'visera'] },
   shitou: { aguanta: [16, 34], anda: 0.35, brio: 1.2, corre: 4.1, gusta: ['cuclillas', 'atras', 'revisa', 'seca'] },
 };
+
+/** La cara que se le pone a cada uno al ver la del otro, y lo que tarda, en segundos. */
+const CONTAGIO: Record<string, Partial<Record<Semblante, Semblante>>> = {
+  douzi: { alegre: 'alegre', risa: 'risa', sorpresa: 'sorpresa', pena: 'preocupado', preocupado: 'preocupado', enfado: 'picaro', picaro: 'alegre', verguenza: 'picaro' },
+  shitou: { alegre: 'alegre', risa: 'alegre', sorpresa: 'preocupado', pena: 'pena', preocupado: 'preocupado', enfado: 'preocupado', picaro: 'alegre', verguenza: 'alegre' },
+};
+const LO_PILLA = 0.55;
 
 const vuelta = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const entre = ([a, b]: readonly [number, number]) => a + Math.random() * (b - a);
@@ -90,7 +101,11 @@ class Mozo {
   private meta?: Espera;
   private readonly compania: Compania;
   private readonly escolta: Escolta;
-  private rapidezDeElla = 0;
+  /** Lo ligero que va llevándola él. */
+  private paso = CON_ELLA;
+  private readonly alPaso: Aguante;
+  /** Metros que ella va por delante, camino de la meta. */
+  private saca = 0;
   private parado = 0;
   private avisada = false;
   /** Lo han llamado: va corriendo al palanquín. */
@@ -100,6 +115,9 @@ class Mozo {
   private alLlegar?: () => void;
   /** Habla con su compañero. */
   charlando = false;
+  contagio?: Semblante;
+  private visto?: Semblante;
+  private hastaPillar = 0;
   /** Va a su sitio y aún no ha llegado. */
   private deCamino = false;
 
@@ -113,9 +131,10 @@ class Mozo {
     this.genio = GENIO[quien]!;
     this.sitio = ESPERA.find((s) => s.de === quien)!;
     this.resta = entre(this.genio.aguanta);
-    const conElla = () => (this.rapidezDeElla > 2.6 ? this.genio.corre : CON_ELLA);
-    this.compania = new Compania(persona, conElla);
-    this.escolta = new Escolta(persona, DETRAS, true, this.genio.corre * 1.12);
+    const carrera = this.genio.corre * 1.12;
+    this.alPaso = new Aguante([CON_ELLA, A_SU_PASO], carrera, ...LO_ADELANTA);
+    this.compania = new Compania(persona, () => this.paso, () => this.saca > 1);
+    this.escolta = new Escolta(persona, DETRAS, true, new Aguante([1, A_SU_PASO], carrera, ...SE_LE_VA));
     persona.caminante.minimo = -Infinity;
     persona.caminante.veda = vedado;
     persona.caminante.brio = this.genio.brio;
@@ -144,6 +163,14 @@ class Mozo {
     return { lugar: this.persona.caminante.andando ? undefined : this.sitio.id };
   }
 
+  /** La cara que se le pone al que calla. Con la señora delante, si Douzi hace de las suyas, a Shitou le da vergüenza. */
+  contagiar(dt: number, suya: Semblante | undefined, conElla: boolean) {
+    if (suya !== this.visto) [this.visto, this.hastaPillar] = [suya, LO_PILLA];
+    this.hastaPillar -= dt;
+    if (this.hastaPillar > 0) return;
+    this.contagio = suya && (this.quien === 'shitou' && suya === 'picaro' && conElla ? 'verguenza' : CONTAGIO[this.quien]?.[suya]);
+  }
+
   /** Qué hace, para el letrero de medir. */
   get resumen() {
     const { gestos, caminante } = this.persona;
@@ -159,8 +186,9 @@ class Mozo {
     const { x, z } = grupo.position;
     const lejos = ella.distanceTo(grupo.position);
     sentidos.actualizar(dt, ella, rapidez);
-    this.rapidezDeElla = rapidez;
-    persona.atiende = this.presente && lejos < 9 && !this.corriendo;
+    // Si ella se aleja mientras le habla, la sigue con la mirada hasta acabar.
+    const leHabla = this.charla.conversando && lejos < SE_FUE;
+    persona.atiende = this.presente && (lejos < 9 || leHabla) && !this.corriendo;
     persona.mira = habla?.grupo.position ?? (this.charlando ? compañero.persona.grupo.position : undefined);
     this.calla = hablan ? 0 : this.calla + dt;
     this.hastaVenia -= dt;
@@ -176,7 +204,7 @@ class Mozo {
     }
     if (this.corriendo) return this.correr();
     if (this.trato && this.acompanar(dt, ella, rapidez, lejos, haciaElla)) return;
-    if (this.calla < CALLA && lejos < CORRO_SUELTA) {
+    if (this.calla < CALLA && (lejos < CORRO_SUELTA || leHabla)) {
       gestos?.hacer();
       if (caminante.andando) caminante.parar();
       // Se vuelve hacia ella solo lo que no alcanza el cuello.
@@ -260,6 +288,9 @@ class Mozo {
       this.escolta.empezar();
     } else if (meta) {
       this.trato = 'juntos';
+      this.saca = 0;
+      this.paso = CON_ELLA;
+      this.alPaso.empezar();
       this.compania.empezar(meta);
     } else {
       this.trato = 'espera';
@@ -282,6 +313,10 @@ class Mozo {
       return true;
     }
     if (this.trato === 'juntos') {
+      const { x, z } = persona.grupo.position;
+      const meta = this.meta!;
+      this.saca = Math.hypot(meta.x - x, meta.z - z) - Math.hypot(meta.x - ella.x, meta.z - ella.z);
+      this.paso = this.alPaso.brio(dt, rapidez, this.saca);
       const pasa = this.compania.actualizar(dt, this.meta!, lejos, haciaElla);
       if (pasa === 'protesta') void charla.tomarLaPalabra('no-sigue');
       else if (pasa === 'imposible' || (pasa === 'cansado' && calla)) this.volver();
@@ -422,7 +457,10 @@ export class Mozos {
 
   /** En el orden en que vienen. */
   animo(i: number) {
-    return this.dos[i]?.charla.animo();
+    const m = this.dos[i];
+    const animo = m?.charla.animo();
+    if (animo && !animo.cara) animo.cara = m!.contagio;
+    return animo;
   }
 
   get resumen() {
@@ -495,6 +533,8 @@ export class Mozos {
     const habla = todos.find((m) => m.charla.conversando && m.charla.estado === 'habla')?.persona;
     const shen = this.shen.ausente || this.conShen ? undefined : this.shen;
     for (const m of this.dos) m.actualizar(dt, jugadora, hablan, habla === m.persona ? undefined : habla, m === douzi ? shitou : douzi, shen);
+    const enCorro = this.dos.every((m) => this.juntos.some((j) => j.charla === m.charla));
+    for (const [m, otro] of [[douzi, shitou], [shitou, douzi]] as const) m.contagiar(dt, enCorro || douzi.charlando ? otro.charla.cara : undefined, enCorro);
     // Shen también mira al que habla.
     const mira = this.conShen && habla && habla !== this.shen;
     if (mira) this.shen.mira = habla.grupo.position;

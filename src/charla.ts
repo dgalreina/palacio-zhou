@@ -1,5 +1,5 @@
 import type * as THREE from 'three/webgpu';
-import type { Dicho, Frase, Mensaje, Momento, Plan, Situacion, Turno } from '../servidor/charla';
+import type { Dicho, Frase, Mensaje, Momento, Plan, Semblante, Situacion, Turno } from '../servidor/charla';
 import type { Quien } from '../servidor/personas';
 import { Altavoz } from './altavoz';
 import { Dictado, llano } from './dictado';
@@ -7,9 +7,12 @@ import type { Animo } from './expresion';
 
 /** El servidor de las conversaciones. El de la web publicada está en .env.production. */
 const SERVIDOR: string = import.meta.env.VITE_CHARLA ?? (import.meta.env.DEV ? '/api/charla' : '');
-/** A qué distancia se puede empezar a hablar y a cuál se corta la charla. */
+/** A qué distancia se puede empezar a hablar y a cuál se acaba la charla. Lo que él esté diciendo no se corta: se va oyendo menos. */
 const CERCA = 2.6;
 const LEJOS = 7;
+/** Hasta dónde se oye la voz entera y desde dónde ya no se oye nada. */
+const [SE_OYE_BIEN, SE_PIERDE] = [2, 24];
+const volumen = (distancia: number) => clamp((SE_PIERDE - distancia) / (SE_PIERDE - SE_OYE_BIEN), 0, 1) ** 2;
 const RECUERDOS = 40;
 /** Apretar el botón más de esto, en milisegundos, es hablar con él apretado; menos, un toque. */
 const MANTIENE = 350;
@@ -32,6 +35,8 @@ const SEGUIDAS = 3;
 /** Siendo más, se enredan más: a ella no le importa, que puede cortarlos. */
 const SEGUIDAS_MUCHOS = 5;
 const REPARTO = 2.5;
+/** Segundos que le dura la cara después de hablar. */
+const LE_DURA = 1.8;
 const GANAS = 0.4;
 /** A quién llama ella al empezar. Si se equivoca, el servidor lo corrige. */
 const LLAMA: Record<Quien, RegExp> = {
@@ -228,7 +233,7 @@ export class Charlas {
   actualizar(ella: THREE.Vector3, dt: number, enMarcha: boolean) {
     if (!SERVIDOR) return;
     const lejos = (c: Charla) => ella.distanceTo(c.sitio);
-    const elegida = this.todas.find((c) => c.conversando) ?? this.enCara ?? this.todas.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+    const elegida = this.todas.find((c) => c.conversando && lejos(c) < LEJOS) ?? this.enCara ?? this.todas.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
     for (const c of this.todas) c.actualizar(lejos(c), dt, enMarcha, c === elegida);
     this.actual = elegida.cerca ? elegida : undefined;
     this.boton.hidden = !this.actual;
@@ -449,6 +454,9 @@ export class Charla {
   private preparado?: Preparado;
   private hastaPreparar = 0;
   private distancia = Infinity;
+  /** La que pone mientras lo dice, y lo que le queda desde que se calla. */
+  cara?: Semblante;
+  private leDura = 0;
   /** Metros por segundo a los que ella se le acerca. */
   private acercandose = 0;
 
@@ -479,6 +487,8 @@ export class Charla {
   actualizar(distancia: number, dt: number, enMarcha: boolean, elegida: boolean) {
     this.enMarcha = enMarcha;
     this.hastaPreparar -= dt;
+    this.leDura = this.estado === 'habla' ? LE_DURA : this.leDura - dt;
+    if (this.leDura <= 0) this.cara = undefined;
     if (dt > 0 && this.distancia < Infinity) this.acercandose += ((this.distancia - distancia) / dt - this.acercandose) * Math.min(1, dt * 4);
     this.distancia = distancia;
     this.callados = this.activa ? 0 : this.callados + dt;
@@ -488,13 +498,15 @@ export class Charla {
     // Si echa a andar, la cámara vuelve con ella, aunque sigan hablando.
     if (enMarcha) this.queda = 0;
     else if (this.queda > 0) this.queda = this.estado === 'libre' ? this.queda - dt : SOBREMESA;
-    if (this.activa) this.comun.altavoz.alejar(clamp(1.15 - distancia / 14, 0.12, 1) * (this.murmura ? 0.5 : 1));
+    if (this.activa) this.comun.altavoz.alejar(volumen(distancia) * (this.murmura ? 0.5 : 1));
+    // Ya no se le oye: calla, pero lo que haya decidido hacer lo hace igual.
+    if (this.conversando && this.estado === 'habla' && distancia > SE_PIERDE) this.comun.altavoz.callar();
     const cerca = elegida && !this.murmura && distancia < (this.estado === 'libre' && !this.pendiente ? CERCA : LEJOS);
     if (cerca === this.cerca) return;
     this.cerca = cerca;
     if (!cerca) {
-      // En un corro, el que se calla no corta al que habla.
-      if (this.activa && !this.aparte) this.cortar();
+      // Si ella se va mientras él le contesta, él acaba lo que decía; y en un corro, el que se calla no corta al que habla.
+      if (this.estado === 'escucha') this.cortar();
       this.queda = this.pendiente = 0;
     }
     // Lo despierta ya, para que la primera respuesta no tarde más que las otras.
@@ -558,7 +570,7 @@ export class Charla {
   /** Cómo está el personaje ahora mismo, para mover su boca y sus gestos. */
   animo(): Animo {
     // Si no habla él, lo que suena es de otro.
-    return { estado: this.estado, ...(this.activa ? this.comun.altavoz.voz() : { fuerza: 0, redonda: 0 }) };
+    return { estado: this.estado, cara: this.cara, ...(this.activa ? this.comun.altavoz.voz() : { fuerza: 0, redonda: 0 }) };
   }
 
   /** En qué está: si cambia, lo que tenía preparado puede no venir a cuento. */
@@ -752,15 +764,33 @@ export class Charla {
     this.estado = 'habla';
     if (mudo) {
       alEmpezar();
-      await pasan(1 + aTexto(frases).length / LETRAS_POR_SEGUNDO);
+      for (const { texto, cara } of frases) {
+        this.poner(cara);
+        await pasan(1 / frases.length + texto.length / LETRAS_POR_SEGUNDO);
+        if (corte.aborted) return false;
+      }
     } else {
-      await Promise.all(frases.map(({ audio, tono }, i) => altavoz.decir(audio, i ? () => {} : alEmpezar, corte, tono))).catch(() => {});
+      await Promise.all(
+        frases.map(({ audio, tono, cara }, i) => {
+          const empieza = () => {
+            if (corte.aborted) return;
+            this.poner(cara);
+            if (!i) alEmpezar();
+          };
+          return altavoz.decir(audio, empieza, corte, tono);
+        }),
+      ).catch(() => {});
     }
     if (corte.aborted) return false;
     this.aparte = false;
     this.estado = 'libre';
     if (sigueElla) this.comun.interrumpida?.volverAEscuchar();
     return true;
+  }
+
+  private poner(cara?: Semblante) {
+    this.cara = cara;
+    this.leDura = LE_DURA;
   }
 
   /** Piensa y dice de una vez algo que no es para ella. */
@@ -876,8 +906,9 @@ export class Charla {
     let contestado: Turno | undefined;
     const oyentes = this.comun.corro(this).filter((c) => c !== this);
     const oidos: Turno[] = [];
-    const oida = (texto: string) => {
+    const oida = (texto: string, cara?: Semblante) => {
       if (corte.aborted) return;
+      this.poner(cara);
       if (!contestado) this.comun.espera = (performance.now() - pedida) / 1000;
       this.estado = 'habla';
       this.hablada = performance.now();
@@ -887,7 +918,7 @@ export class Charla {
         for (const c of [this, ...oyentes]) c.guardar();
         return;
       }
-      this.apuntar(...nuevos, (contestado = { de: 'personaje', texto }));
+      this.apuntar(...nuevos, (contestado = { de: 'personaje', texto, cara }));
       for (const c of oyentes) {
         const oido: Turno = { de: 'otro', quien: this.quien, texto };
         oidos.push(oido);
@@ -911,7 +942,7 @@ export class Charla {
         else if ('hace' in mensaje) hace = mensaje.hace;
         else if ('texto' in mensaje) {
           todo += ` ${mensaje.texto}`;
-          sonando.push(this.comun.altavoz.decir(mensaje.audio, () => oida(mensaje.texto), corte, mensaje.tono));
+          sonando.push(this.comun.altavoz.decir(mensaje.audio, () => oida(mensaje.texto, mensaje.cara), corte, mensaje.tono));
         }
       }
     }

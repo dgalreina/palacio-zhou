@@ -18,6 +18,7 @@ import { Colgante, MANGAS, PELO_DAN } from './melena';
 import { cargarModelo } from './modelos';
 import { Parpadeo } from './parpadeo';
 import { AIRES, medirPierna, Paso } from './paso';
+import { Rostro } from './semblante';
 import type { Puesto } from './plano';
 import type { Rutas } from './rutas';
 
@@ -28,6 +29,8 @@ const GIRO_MAXIMO = 1.1;
 /** Lo vivos que son los gestos de cada porteador: 1 es lo normal. */
 const VIVEZA: Record<string, number> = { douzi: 1.5, shitou: 0.72 };
 
+/** Lo que se le nota a cada uno en la cara. */
+const EXPRESIVO: Record<string, number> = { douzi: 1.1, shitou: 1.2, funcionario: 0.8 };
 const SILBIDO: Animo = { estado: 'habla', fuerza: 0.3, redonda: 0.9 };
 /** Lo que dura una reverencia, en segundos. */
 const VENIA = 2.9;
@@ -106,7 +109,7 @@ export class Personaje {
     this.mezclador.update(0);
     this.grupo.add(scene);
     this.huesos = new Huesos(scene, this.grupo);
-    this.expresion = new Expresion(scene, this.huesos);
+    this.expresion = new Expresion(scene, this.huesos, modelo in EXPRESIVO);
     // Con las manos juntas y la túnica por la rodilla se anda de otra manera.
     const suelo = (x: number, z: number) => {
       const p = { x, y: this.grupo.position.y + 0.15, z };
@@ -123,6 +126,7 @@ export class Personaje {
     if (separadas) this.brazos = new Brazos(scene, this.huesos, separadas);
     else this.manos = new Manos(scene, this.huesos, this.grupo);
     this.parpadeo = new Parpadeo(scene);
+    if (EXPRESIVO[modelo]) this.expresion.rostro = new Rostro(scene, EXPRESIVO[modelo]);
     this.melena = [...PELO_DAN, ...MANGAS].map((caida) => new Colgante(scene, caida));
   }
 
@@ -187,6 +191,7 @@ export class Personaje {
     if (this.gestos?.haciendo === 'silba') animo ??= SILBIDO;
     this.expresion?.actualizar(dt, apoyado && animo?.estado === 'piensa' ? undefined : animo);
     this.inclinarse(dt);
+    if (this.parpadeo) this.parpadeo.entorna = this.expresion?.rostro?.entorna ?? 0;
     this.parpadeo?.actualizar(dt);
 
     const foco = this.mira ?? objetivo;

@@ -12,6 +12,38 @@ const BRIO = 1.35;
 const PROTESTA = 5;
 const SE_CANSA = 30;
 
+/**
+ * El paso de quien va con ella y sabe correr: anda a la par y solo echa a correr si ella se le ha ido lejos por delante, hasta alcanzarla.
+ * En partes de `PASEO`; los metros son los que ella le saca.
+ */
+export class Aguante {
+  private suya = 0;
+  private corre = false;
+
+  /** `anda`: lo menos y lo más que anda. `alcanza` y `alarga`: a cuánto deja de correr y a cuánto empieza. */
+  constructor(
+    private readonly anda: readonly [number, number],
+    private readonly carrera: number,
+    private readonly alcanza: number,
+    private readonly alarga: number,
+  ) {}
+
+  empezar() {
+    this.corre = false;
+  }
+
+  /** `saca`: metros que ella va por delante. */
+  brio(dt: number, rapidez: number, saca: number) {
+    this.suya += (rapidez / PASEO - this.suya) * (1 - Math.exp(-3 * dt));
+    this.corre = saca > (this.corre ? this.alcanza : this.alarga);
+    // Corriendo no baja de un trote: a medio camino, ni anda ni corre.
+    if (this.corre) return Math.min(this.carrera, Math.max(TROTE, this.suya + (saca - this.alcanza) * 0.5));
+    const [menos, mas] = this.anda;
+    return Math.min(mas, Math.max(menos, this.suya) + Math.max(0, saca - this.alcanza) * 0.4);
+  }
+}
+const TROTE = 4.4;
+
 /** Ir con ella a un sitio: si se queda atrás, la espera. */
 export class Compania {
   private atras = 0;
@@ -19,10 +51,11 @@ export class Compania {
   private sinCamino = false;
   private orden = 0;
 
-  /** `brio`: lo que aprieta el paso yendo con ella. */
+  /** `brio`: lo que aprieta el paso yendo con ella. `adelanta`: si, con ella más cerca de la meta que él, sigue en vez de esperarla. */
   constructor(
     private readonly persona: Personaje,
     private readonly brio = () => BRIO,
+    private readonly adelanta: (meta: Lugar) => boolean = () => false,
   ) {}
 
   empezar(meta: Lugar) {
@@ -36,7 +69,7 @@ export class Compania {
     const { caminante, grupo } = this.persona;
     const { x, y, z } = grupo.position;
     const llegado = Math.hypot(x - meta.x, z - meta.z) < 0.4 && Math.abs(y - meta.y) < 0.5;
-    if (lejos > REZAGADA || (this.atras > 0 && lejos > ALCANZADO)) {
+    if ((lejos > REZAGADA || (this.atras > 0 && lejos > ALCANZADO)) && !this.adelanta(meta)) {
       if (this.atras === 0) caminante.parar(haciaElla);
       caminante.mirar(haciaElla);
       this.atras += dt;
@@ -91,16 +124,17 @@ export class Escolta {
   private apartado = false;
   private apartandose = false;
 
-  /** `deja`: a cuánto se queda de ella. `cede`: si la siguen dos, es él quien se hace a un lado. `deprisa`: lo más ligero que va. */
+  /** `deja`: a cuánto se queda de ella. `cede`: si la siguen dos, es él quien se hace a un lado. `deprisa`: lo más ligero que va; o cómo lo decide, si sabe correr. */
   constructor(
     private readonly persona: Personaje,
     private readonly deja: number,
     private readonly cede = false,
-    private readonly deprisa = DEPRISA,
+    private readonly deprisa: number | Aguante = DEPRISA,
   ) {}
 
   empezar() {
     this.meta = undefined;
+    if (typeof this.deprisa !== 'number') this.deprisa.empezar();
     this.corrige = this.parados = this.aguarda = this.perdida = 0;
   }
 
@@ -130,7 +164,8 @@ export class Escolta {
     }
     this.apartado = false;
     // A su paso, y más ligero cuanto más atrás.
-    caminante.brio = Math.min(this.deprisa, Math.max(1, rapidez / PASEO) + Math.max(0, lejos - this.deja - 0.6) * 0.5);
+    caminante.brio =
+      typeof this.deprisa === 'number' ? Math.min(this.deprisa, Math.max(1, rapidez / PASEO) + Math.max(0, lejos - this.deja - 0.6) * 0.5) : this.deprisa.brio(dt, rapidez, lejos);
     this.perdida = lejos > PERDIDA || !caminante.andando ? this.perdida + dt : 0;
     if (this.perdida > LA_BUSCA) return 'perdida';
     this.corrige -= dt;

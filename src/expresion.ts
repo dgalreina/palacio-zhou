@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
+import type { Semblante } from '../servidor/charla';
 import { FORMAS, prepararBoca } from './boca';
 import { ALTO, FRENTE, LADO, type Huesos } from './huesos';
+import type { Rostro } from './semblante';
 
 /** Lo que está haciendo quien conversa, y cómo suena su voz en este instante. */
 export interface Animo {
@@ -9,6 +11,8 @@ export interface Animo {
   fuerza: number;
   /** De -1 (una «i») a 1 (una «u»). */
   redonda: number;
+  /** Con qué cara está. */
+  cara?: Semblante;
 }
 
 const QUIETO: Animo = { estado: 'libre', fuerza: 0, redonda: 0 };
@@ -46,6 +50,11 @@ const AL_ESCUCHAR: Gesto[] = [{ ladea: 4, inclina: 2 }, { asiente: 4, inclina: 2
 /** Baja la mirada y aparta un poco la cara antes de contestar. */
 const AL_PENSAR: Gesto = { asiente: 5, gira: -7, ladea: -2, abre: 0.2 };
 
+/** Quien habla con la boca suelta: lo que la abre como mucho (1 es un centímetro), el volumen que ya cuenta como hablar alto y los segundos que lo recuerda. */
+const AMPLIA = 1.25;
+const BAJITO = 0.4;
+const RECUERDA = 2.5;
+
 /** La boca y los gestos de alguien que conversa, sumados a su postura de reposo. */
 export class Expresion {
   private readonly caras: THREE.Mesh[];
@@ -56,14 +65,19 @@ export class Expresion {
   private estado: Animo['estado'] = 'libre';
   private abre = 0;
   private redonda = 0;
+  /** Lo más fuerte que ha hablado hace poco: la boca se mide con eso, y así habla igual una voz floja que una fuerte. */
+  private pico = BAJITO;
   /** De 0 a 1, lo libres que tiene las manos: juntas dentro de las mangas, no gesticula con ellas. */
   libres = 1;
+  /** La cara que pone, si sabe cambiarla. */
+  rostro?: Rostro;
 
   constructor(
     modelo: THREE.Object3D,
     private readonly huesos: Huesos,
+    private readonly suelta = false,
   ) {
-    this.caras = prepararBoca(modelo);
+    this.caras = prepararBoca(modelo, suelta);
     // Los dedos estirados: como venía el esqueleto antes de ponerle postura.
     const { bones, boneInverses } = huesos.esqueleto;
     for (const [i, hueso] of bones.entries()) {
@@ -75,7 +89,7 @@ export class Expresion {
   }
 
   /** Después de la animación. */
-  actualizar(dt: number, { estado, fuerza, redonda }: Animo = QUIETO) {
+  actualizar(dt: number, { estado, fuerza, redonda, cara = 'calma' }: Animo = QUIETO) {
     this.elegir(estado, dt);
     // Las manos llegan más despacio que la cabeza, y todo vuelve al reposo con calma.
     for (const c of CANALES) {
@@ -84,13 +98,24 @@ export class Expresion {
     this.mover(this.pose, fuerza);
 
     // Se abre deprisa y se cierra algo más despacio, como una boca de verdad.
-    this.abre = damp(this.abre, fuerza, fuerza > this.abre ? 32 : 20, dt);
+    const abre = this.suelta ? this.soltar(fuerza, redonda, dt) : fuerza;
+    this.abre = damp(this.abre, abre, abre > this.abre ? 32 : this.suelta ? 26 : 20, dt);
     this.redonda = damp(this.redonda, redonda * Math.min(1, fuerza * 3), 14, dt);
+    const { rostro } = this;
+    if (rostro) rostro.semblante = cara;
+    rostro?.actualizar(dt, this.abre, estado === 'habla');
     for (const { morphTargetInfluences: formas } of this.caras) {
-      formas![FORMAS.abre] = this.abre;
-      formas![FORMAS.redonda] = clamp(this.redonda, -0.5, 1);
+      formas![FORMAS.abre] = Math.max(this.abre, rostro?.boca ?? 0);
+      if (formas!.length < 2) continue; // Los dientes de abajo.
+      formas![FORMAS.redonda] = clamp(this.redonda + (rostro?.redonda ?? 0), -0.5, 1);
       formas![FORMAS.cejas] = this.pose.cejas;
     }
+  }
+
+  /** Lo que se abre con esta voz: del todo en las vocales fuertes, menos en la «o» y la «u», y cerrada entre sílabas. */
+  private soltar(fuerza: number, redonda: number, dt: number) {
+    this.pico = Math.max(fuerza, damp(this.pico, BAJITO, 1 / RECUERDA, dt));
+    return AMPLIA * (fuerza / this.pico) ** 0.85 * (1 - 0.3 * clamp(redonda, 0, 1));
   }
 
   private elegir(estado: Animo['estado'], dt: number) {
@@ -124,6 +149,14 @@ export class Expresion {
     girar('Head', LADO, p.asiente * 0.6 - p.inclina * 0.5 + fuerza * 1.6);
     girar('Head', FRENTE, p.ladea * 0.6);
     girar('Head', ALTO, p.gira * 0.65);
+    if (this.rostro) {
+      const { baja, ladea, aparta } = this.rostro.cabeza;
+      for (const hueso of ['Neck', 'Head']) {
+        girar(hueso, LADO, baja / 2);
+        girar(hueso, FRENTE, ladea / 2);
+        girar(hueso, ALTO, aparta / 2);
+      }
+    }
     const k = this.libres;
     girar('LeftShoulder', FRENTE, p.hombros * k);
     girar('RightShoulder', FRENTE, -p.hombros * k);

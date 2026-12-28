@@ -34,8 +34,10 @@ const LARGO: Pisar = { pisa: 0.58, punta: 23, talon: 46, desde: 0.65, recoge: 22
 const AGACHA = 0.58;
 const RECULA = 0.16;
 /** Metros por segundo entre los que pasa de andar a correr, zancadas por segundo corriendo y la parte en que cada pie pisa: con menos de media, vuela. */
-const TROTA = [2, 2.9] as const;
+const TROTA = [2.7, 3.4] as const;
 const PISA_CORRIENDO = 0.36;
+/** Lo que crece la zancada, andando, por cada `PASEO` de más. */
+const ALARGA = 0.1;
 const mezclar = (a: Pisar, b: Pisar, k: number) => Object.fromEntries(Object.entries(a).map(([n, x]) => [n, x + (b[n as keyof Pisar] - x) * k])) as unknown as Pisar;
 /** El aire que tiene cada uno al andar y al correr. */
 export interface Aire {
@@ -460,7 +462,9 @@ export class Paso {
     const { corre: trote } = this;
     this.pisar = mezclar(aire ? LARGO : CORTO, { ...CORTO, pisa: PISA_CORRIENDO }, trote);
     const { pisa, delantero } = this.pisar;
-    const andado = ZANCADA * (aire?.paso ?? 1) * this.talla * Math.max(0.45, Math.sqrt(c));
+    // Quien anda ligero alarga el paso: si no, iba a pasitos muy seguidos.
+    const ligero = aire ? ALARGA * clamp(rapidez / PASEO - 1.6, 0, 1.6) : 0;
+    const andado = ZANCADA * (aire?.paso ?? 1) * this.talla * (Math.max(0.45, Math.sqrt(c)) + ligero);
     const paso = THREE.MathUtils.lerp(THREE.MathUtils.lerp(andado, Math.max(andado, rapidez / (aire?.cadencia ?? 1)), trote), ZANCADA_ESCALERA, escalera);
     const anda = smoothstep(c, 0, 0.35);
     const largo = paso * anda;
