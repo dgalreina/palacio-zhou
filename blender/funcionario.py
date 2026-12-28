@@ -154,8 +154,10 @@ def main():
     centro = poner_cara(cuerpo, rig, suyo)
     medidas = rostro.Medidas(cuerpo)
     barba.crecer(cuerpo, rig, medidas, veterano.Barba)
-    base_mono, casco = tocado.peinar(cuerpo, rig, centro)
-    rostro.hornear(cuerpo, medidas, TONO, casco[0], (centro, tocado.EJE), np.array(NEGRO), retrato.pintar(suyo, TONO, frente=0.17), fuerza_relieve=1.0, hebras=0.007, sombra=0.94)
+    orejas = tocado.Orejas(cuerpo, medidas.ojo)
+    base_mono, casco = tocado.peinar(cuerpo, rig, centro, orejas)
+    rostro.hornear(cuerpo, medidas, TONO, casco[0], (centro, tocado.EJE), np.array(NEGRO), retrato.pintar(suyo, TONO, frente=0.17), fuerza_relieve=1.0, hebras=0.007, sombra=0.94, libre=orejas.es,
+                   fotos=lambda: (suyo.media, (retrato.de_perfil(suyo, cuerpo, medidas), retrato.de_manos(suyo, cuerpo, rig, palma=True), retrato.de_manos(suyo, cuerpo, rig))))
     tocado.cabellera(rig, centro, casco, base_mono)
     tocado.cordon(rig, medidas.piel, casco, centro, medidas, tocado.sombrero(rig, base_mono))
     encoger_cabeza()

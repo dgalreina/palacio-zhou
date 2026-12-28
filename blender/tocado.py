@@ -2,9 +2,11 @@
 el pasador que la sujeta y el cordón que baja por delante de las orejas y se ata bajo la barbilla."""
 import math
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 import vestuario as v
 from mechones import FONDO, LUZ, RAIZ, SUELTO, TIRAS, TOPE, material_melena, textura_mechones
@@ -18,11 +20,47 @@ LACA = (0.012, 0.010, 0.010)
 NACIMIENTO = [(0.0, 1.83), (0.14, 1.80), (0.32, 1.70), (0.52, 1.66), (0.78, 1.75), (1.00, 1.86), (1.18, 1.98), (1.32, 1.91),
               (1.46, 1.70), (1.62, 1.53), (1.85, 1.45), (2.2, 1.44), (2.8, 1.48), (math.pi, 1.49)]
 
+# Contorno de la oreja, de perfil: milímetros por detrás y por encima del ojo.
+OREJA = np.array([(70, -50), (74, -51), (81, -48), (87, -41), (94, -31), (99, -21), (100, -12), (98, -4), (94, 3), (89, 7), (85, 8.5), (79, 7.5),
+                  (74, 3), (71, -3), (70, -10), (72, -21), (69, -33), (67, -43)]) / 1000
 
-def peinar(cuerpo, rig, centro):
+
+class Orejas:
+    """Dónde están, y la cabeza sin ellas: el pelo va por detrás, no por encima."""
+
+    def __init__(self, cuerpo, ojo):
+        self.ojo = ojo
+        bm = bmesh.new()
+        bm.from_mesh(cuerpo.data)
+        fuera = [w for w in bm.verts if self.en(w.co, 0.0025)]
+        bmesh.ops.delete(bm, geom=fuera, context="VERTS")
+        bordes = [a for a in bm.edges if a.is_boundary and all(self.en(w.co, 0.012) for w in a.verts)]
+        bmesh.ops.triangulate(bm, faces=bmesh.ops.holes_fill(bm, edges=bordes)["faces"])
+        self.craneo = BVHTree.FromBMesh(bm)
+        bm.free()
+
+    def en(self, p, margen=0.0):
+        """Si cae dentro de su contorno, visto de perfil."""
+        if abs(p.x) < 0.045:
+            return False
+        y, z = p.y - self.ojo.y, p.z - self.ojo.z
+        dentro, cerca = False, 1.0
+        for (y0, z0), (y1, z1) in zip(OREJA, np.roll(OREJA, -1, 0)):
+            if (z0 > z) != (z1 > z) and y < (y1 - y0) * (z - z0) / (z1 - z0) + y0:
+                dentro = not dentro
+            t = min(max(((y - y0) * (y1 - y0) + (z - z0) * (z1 - z0)) / ((y1 - y0) ** 2 + (z1 - z0) ** 2), 0), 1)
+            cerca = min(cerca, math.hypot(y - y0 - t * (y1 - y0), z - z0 - t * (z1 - z0)))
+        return dentro or cerca < margen
+
+    def es(self, p):
+        """De 0 a 1, si ese punto de la piel es de la oreja y no del cráneo que tapa."""
+        return v.suave(0.0006, 0.0020, self.craneo.find_nearest(p)[3]) if self.en(p, 0.003) else 0.0
+
+
+def peinar(cuerpo, rig, centro, orejas):
     """El casco liso y el moño. Devuelve su base y las filas del casco, del nacimiento al moño."""
     base, casco = v.peinar(cuerpo, rig, centro, NACIMIENTO, EJE, repite=5, rugosidad=0.6, borde=0.16, volumen_maximo=0.0045,
-                           color=(0.015, 0.0115, 0.009), retira=0.13)
+                           color=(0.015, 0.0115, 0.009), retira=0.13, craneo=orejas.craneo, oreja=orejas.en)
     bpy.data.objects["pelo-casco"].active_material.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.1
     bpy.data.objects.remove(bpy.data.objects["horquilla"], do_unlink=True)
     for w in bpy.data.objects["pelo-mono"].data.vertices:  # Bajo y prieto: apenas asoma bajo el sombrero.

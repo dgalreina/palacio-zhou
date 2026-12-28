@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { FRENTE, LADO, type Huesos } from './huesos';
+import { caida, type Caida } from './mangas';
 
 /** Lo que se inclina el tronco al apoyarse, de abajo arriba, y lo que levanta la cara, en grados. */
 const TRONCO = { Spine: 12, Spine1: 9, Spine2: 7 };
@@ -28,27 +29,14 @@ export class Manos {
   private readonly meta = new THREE.Vector3();
 
   /** Las mangas cayeron dos veces, colgando y apoyadas (blender/ropaje.py): aquí se pasa de una caída a la otra. */
-  private readonly mangas: { formas: number[]; cual: number }[] = [];
+  private readonly mangas: Caida;
 
   constructor(
     modelo: THREE.Object3D,
     private readonly huesos: Huesos,
     private readonly grupo: THREE.Object3D,
   ) {
-    modelo.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      const { _apoyo: sitio, _apoyo_normal: normal } = o.geometry.attributes;
-      if (!sitio || !normal) return;
-      o.geometry.deleteAttribute('_apoyo');
-      o.geometry.deleteAttribute('_apoyo_normal');
-      if (!sitio.array.some((d: number) => d !== 0)) return;
-      const formas = o.geometry.morphAttributes;
-      (formas.position ??= []).push(sitio);
-      (formas.normal ??= []).push(normal);
-      o.geometry.morphTargetsRelative = true;
-      o.updateMorphTargets();
-      this.mangas.push({ formas: o.morphTargetInfluences!, cual: formas.position.length - 1 });
-    });
+    this.mangas = caida(modelo, '_apoyo');
     const { bones, boneInverses } = huesos.esqueleto;
     for (const [i, hueso] of bones.entries()) {
       const [, lado] = /(Left|Right)Hand(?!Thumb)[A-Z]\w*[123]$/.exec(hueso.name) ?? [];
@@ -92,7 +80,7 @@ export class Manos {
 
   /** Con el cuerpo ya en su sitio: los brazos. */
   colocar() {
-    for (const { formas, cual } of this.mangas) formas[cual] = this.apoyo;
+    this.mangas.poner(this.apoyo);
     if (this.cuanto < 0.002 || !this.ultima) return;
     this.grupo.updateWorldMatrix(true, false);
     for (const lado of ['Left', 'Right'] as const) this.alcanzar(lado, this.apoyo);

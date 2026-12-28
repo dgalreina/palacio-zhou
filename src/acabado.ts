@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, mrt, normalView, output, pass, screenUV, smoothstep, vec3, vec4 } from 'three/tsl';
+import { float, mix, mrt, normalView, output, pass, screenSize, screenUV, smoothstep, vec2, vec3, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -43,7 +43,10 @@ export function crearAcabado(renderer: THREE.WebGPURenderer, escena: THREE.Scene
     const limpio = !con('limpieza') ? contacto.getTextureNode() : denoise(contacto.getTextureNode(), { depth: profundidad, normal, camera: camara });
     // La sombra de contacto conserva algo del color, como los rebotes de verdad.
     // Entre las hojas todo son huecos y la copa saldría negra: ellas la piden suave acortando su normal.
-    const cuanta = smoothstep(HOJAS_NORMAL, 0.9, normal.rgb.length()).mul(0.72).add(0.28);
+    // En el borde entre dos cosas la normal, mezclada, también sale corta: vale la más larga de alrededor.
+    const largo = (x: number, y: number) => normal.sample(screenUV.add(vec2(x, y).div(screenSize))).rgb.length();
+    const larga = con('orilla') ? largo(1, 1).max(largo(-1, 1)).max(largo(1, -1).max(largo(-1, -1))).max(normal.rgb.length()) : normal.rgb.length();
+    const cuanta = smoothstep(HOJAS_NORMAL, 0.9, larga).mul(0.72).add(0.28);
     const sombra = mix(float(1), limpio.r, cuanta);
     color = color.mul(mix(vec3(sombra), vec3(sombra.pow(0.75), sombra, sombra.pow(1.1)), 0.6));
   }

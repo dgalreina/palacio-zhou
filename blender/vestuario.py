@@ -228,9 +228,10 @@ def textura_pelo(azar, borde=0.035, color=(0.020, 0.0145, 0.012), retira=0.0):
 
 
 def peinar(cuerpo, rig, CRANEO=CRANEO, hitos=NACIMIENTO, eje_mono=MONO, repite=3, rugosidad=0.42, borde=0.035, nuca=1.0, volumen_maximo=0.015,
-           color=(0.020, 0.0145, 0.012), retira=0.0):
+           color=(0.020, 0.0145, 0.012), retira=0.0, craneo=None, oreja=None):
     """Pelo tirante hasta el moño. `eje_mono` apunta al moño; `hitos` siempre es relativo a MONO.
     Con `retira` el casco empieza más atrás, para que la orilla la hagan mechones sueltos.
+    `craneo`: la cabeza sin orejas, para que el pelo pase por detrás de ellas; `oreja(p)`: dónde están, y ahí acaba.
     Con `nuca` < 1 el borde de atrás se difumina, para fundirse con pelo suelto."""
     azar = np.random.default_rng(8)
     rgb, alfa = textura_pelo(azar, borde, color, retira)
@@ -238,7 +239,7 @@ def peinar(cuerpo, rig, CRANEO=CRANEO, hitos=NACIMIENTO, eje_mono=MONO, repite=3
     raiz = material("pelo-raiz", imagen("pelo-raiz", rgb, alfa), rugosidad, alfa=True)
     bronce = material("bronce", None, 0.35, (0.50, 0.30, 0.12), 0.9)
     jade = bpy.data.materials.get("jade")
-    cabeza = arbol(cuerpo)
+    cabeza = craneo or arbol(cuerpo)
     lado_x = Vector((1, 0, 0))
     frente = lado_x.cross(eje_mono).normalized()
     if frente.y > 0:
@@ -275,6 +276,16 @@ def peinar(cuerpo, rig, CRANEO=CRANEO, hitos=NACIMIENTO, eje_mono=MONO, repite=3
     lim = [hasta(2 * math.pi * j / columnas) for j in range(columnas)]
     for _ in range(2):
         lim = [(lim[j - 1] + 2 * lim[j] + lim[(j + 1) % columnas]) / 4 for j in range(columnas)]
+    if oreja:
+        for j in range(columnas):
+            phi, a = 2 * math.pi * j / columnas, 0.8
+            while a < lim[j]:
+                d = eje_mono * math.cos(a) + (frente * math.cos(phi) + lado_x * math.sin(phi)) * math.sin(a)
+                toca = cabeza.ray_cast(CRANEO + d * 0.3, -d, 0.3)[0]
+                if toca and oreja(toca):
+                    lim[j] = a + 0.03  # Se mete unos milímetros por detrás.
+                    break
+                a += 0.01
     radios = []
     for i in range(filas):
         v = (i / (filas - 1)) ** 1.25

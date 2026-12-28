@@ -5,8 +5,10 @@ import { Caminante } from './caminante';
 import { alturaSuelo } from './colisiones';
 import { Expresion, type Animo } from './expresion';
 import { Figura } from './figura';
+import { Gestos } from './gestos';
 import { Huesos, LADO } from './huesos';
 import { AL_SOL } from './lugares';
+import { Mangas } from './mangas';
 import { Manos } from './manos';
 import { crearManiqui } from './maniqui';
 import { claridadEn } from './escena';
@@ -15,7 +17,7 @@ import type { Archivo } from './carga';
 import { Colgante, MANGAS, PELO_DAN } from './melena';
 import { cargarModelo } from './modelos';
 import { Parpadeo } from './parpadeo';
-import { Paso } from './paso';
+import { AIRES, medirPierna, Paso } from './paso';
 import type { Puesto } from './plano';
 import type { Rutas } from './rutas';
 
@@ -23,6 +25,10 @@ const ALTURA = 1.8;
 /** Hasta dónde gira la cabeza, sumando cuello y cabeza. */
 const GIRO_MAXIMO = 1.1;
 
+/** Lo vivos que son los gestos de cada porteador: 1 es lo normal. */
+const VIVEZA: Record<string, number> = { douzi: 1.5, shitou: 0.72 };
+
+const SILBIDO: Animo = { estado: 'habla', fuerza: 0.3, redonda: 0.9 };
 /** Lo que dura una reverencia, en segundos. */
 const VENIA = 2.9;
 const VERTICAL = new THREE.Vector3(0, 1, 0);
@@ -42,6 +48,9 @@ export class Personaje {
   brazos?: Brazos;
   /** La baranda en que se apoya, si está en una. */
   baranda?: Manos['baranda'];
+  /** Solo quien lleva los brazos sueltos. */
+  gestos?: Gestos;
+  private mangas?: Mangas;
   private expresion?: Expresion;
   private parpadeo?: Parpadeo;
   private melena: Colgante[] = [];
@@ -99,10 +108,18 @@ export class Personaje {
     this.huesos = new Huesos(scene, this.grupo);
     this.expresion = new Expresion(scene, this.huesos);
     // Con las manos juntas y la túnica por la rodilla se anda de otra manera.
-    this.andar = separadas ? new Paso(scene, this.huesos, this.grupo, (x, z) => {
-          const p = { x, y: this.grupo.position.y + 0.15, z };
-          return alturaSuelo(this.rutas.cerca(p), p);
-        }) : new Andar(scene, this.huesos);
+    const suelo = (x: number, z: number) => {
+      const p = { x, y: this.grupo.position.y + 0.15, z };
+      return alturaSuelo(this.rutas.cerca(p), p);
+    };
+    const aire = AIRES[modelo];
+    if (separadas) this.andar = new Paso(scene, this.huesos, this.grupo, suelo);
+    else if (aire) {
+      this.andar = new Paso(scene, this.huesos, this.grupo, suelo, medirPierna(this.huesos, this.grupo, aire));
+      this.gestos = new Gestos(this.huesos, this.grupo, VIVEZA[modelo]);
+      this.mangas = new Mangas(scene, this.huesos);
+    }
+    else this.andar = new Andar(scene, this.huesos);
     if (separadas) this.brazos = new Brazos(scene, this.huesos, separadas);
     else this.manos = new Manos(scene, this.huesos, this.grupo);
     this.parpadeo = new Parpadeo(scene);
@@ -158,12 +175,16 @@ export class Personaje {
     this.mezclador.update(dt);
     this.huesos?.guardar();
     const { rapidez, giro, cuesta, escalera } = this.caminante;
-    if (this.andar instanceof Paso) this.andar.actualizar(dt, rapidez, giro, escalera);
+    this.gestos?.avanzar(dt);
+    if (this.andar instanceof Paso) this.andar.actualizar(dt, rapidez, giro, escalera, this.gestos?.agachado);
     else this.andar?.actualizar(dt, rapidez, giro, cuesta);
+    this.gestos?.aplicar();
     this.manos?.inclinar(dt);
     this.brazos?.actualizar(dt);
     if (this.brazos && this.expresion) this.expresion.libres = this.brazos.abiertos;
     const apoyado = (this.manos?.apoyo ?? 0) > 0.5;
+    // Con los dedos en la boca, los labios se abren un poco alrededor.
+    if (this.gestos?.haciendo === 'silba') animo ??= SILBIDO;
     this.expresion?.actualizar(dt, apoyado && animo?.estado === 'piensa' ? undefined : animo);
     this.inclinarse(dt);
     this.parpadeo?.actualizar(dt);
@@ -194,6 +215,8 @@ export class Personaje {
       hueso.quaternion.premultiply(this.q.setFromAxisAngle(this.eje, this.giro / this.mirada.length));
     }
     this.manos?.colocar();
+    this.gestos?.alcanzar();
+    this.mangas?.actualizar();
     for (const cae of this.melena) {
       // Las mangas de quien junta las manos ya traen su forma en las dos posturas.
       cae.posada = this.brazos ? 1 : (this.manos?.apoyo ?? 0);

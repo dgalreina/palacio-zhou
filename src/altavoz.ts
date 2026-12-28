@@ -96,6 +96,49 @@ export class Altavoz {
     this.sonando.delete(fuente);
   }
 
+  /** Dos dedos en la boca: una nota corta y otra larga que sube y cae. `volumen`, de 0 a 1, según lo lejos que suene. */
+  silbar(volumen: number) {
+    const { contexto } = this;
+    if (!contexto || contexto.state !== 'running') return;
+    const t = contexto.currentTime + 0.02;
+    const nota = contexto.createOscillator();
+    const aire = contexto.createBufferSource();
+    const soplo = contexto.createBuffer(1, contexto.sampleRate, contexto.sampleRate);
+    const datos = soplo.getChannelData(0);
+    for (let i = 0; i < datos.length; i++) datos[i] = Math.random() * 2 - 1;
+    aire.buffer = soplo;
+    const banda = contexto.createBiquadFilter();
+    banda.type = 'bandpass';
+    banda.Q.value = 5;
+    const fuerza = contexto.createGain();
+    const deAire = contexto.createGain();
+    deAire.gain.value = 0.35;
+    for (const f of [nota.frequency, banda.frequency]) {
+      f.setValueAtTime(1500, t);
+      f.exponentialRampToValueAtTime(2350, t + 0.16);
+      f.setValueAtTime(1750, t + 0.27);
+      f.exponentialRampToValueAtTime(2900, t + 0.5);
+      f.exponentialRampToValueAtTime(1650, t + 0.86);
+    }
+    const g = fuerza.gain;
+    const pico = 0.2 * volumen;
+    g.setValueAtTime(0, t);
+    for (const [cuando, cuanto] of [[0.03, pico], [0.14, pico], [0.19, 0], [0.26, 0], [0.31, pico], [0.7, pico], [0.88, 0]] as const) g.linearRampToValueAtTime(cuanto, t + cuando);
+    nota.connect(fuerza);
+    aire.connect(banda).connect(deAire).connect(fuerza);
+    fuerza.connect(contexto.destination);
+    // Al aire libre, rebota en el muro del palacio.
+    const rebote = contexto.createDelay();
+    rebote.delayTime.value = 0.21;
+    const flojo = contexto.createGain();
+    flojo.gain.value = 0.16;
+    fuerza.connect(rebote).connect(flojo).connect(contexto.destination);
+    for (const f of [nota, aire]) {
+      f.start(t);
+      f.stop(t + 0.95);
+    }
+  }
+
   /** Cómo suena ahora mismo: `fuerza` de 0 a 1 y `redonda` de -1 (una «i») a 1 (una «u»). */
   voz() {
     if (!this.oido || !this.sonando.size) return { fuerza: 0, redonda: 0 };

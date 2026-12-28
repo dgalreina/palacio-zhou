@@ -3,7 +3,11 @@
 Los retratos, de frente y con luz plana, los hizo OpenAI a partir del dibujo aprobado. En el .json de cada uno van los
 puntos de la cara (los 468 de MediaPipe): `malla`, dónde los tiene el modelo sin amoldar, en metros desde el punto
 medio de los ojos; `meta`, dónde le tocan; y `foto`, en qué píxel del retrato están. Si se cambia la cara de serie en
-porteador.py o funcionario.py, hay que volver a medir `malla` con MediaPipe, sobre un render de frente sin amoldar."""
+porteador.py o funcionario.py, hay que volver a medir `malla` con MediaPipe, sobre un render de frente sin amoldar.
+
+De frente solo se ve la cara: la mejilla, la sien, la oreja y el cuello salen de otra foto, de perfil (`-lado.webp`), y en
+`lado` van sus puntos, puestos a mano sobre un render de perfil: `malla` (hacia atrás y hacia arriba desde el ojo), `foto` y
+`vale`, el contorno de lo que sirve. El dorso de las manos sale de mano.webp, la misma para todos, hueso a hueso."""
 import json
 import math
 from pathlib import Path
@@ -24,28 +28,16 @@ class Retrato:
         self.malla, self.meta, self.foto = (np.array(datos[k], np.float64) for k in ("malla", "meta", "foto"))
         self.contorno = np.array(datos["contorno"])
         self.archivo = CARPETA / f"{quien}.webp"
+        self.lado = {k: np.array(d, np.float64) for k, d in datos["lado"].items()}
+        self.media = None  # El tono de su piel, ya pintada la cara.
 
-    def imagen(self):
-        img = bpy.data.images.load(str(self.archivo), check_existing=True)
+    def imagen(self, archivo=None):
+        img = bpy.data.images.load(str(archivo or self.archivo), check_existing=True)
         img.colorspace_settings.name = "Non-Color"
         ancho, alto = img.size
         p = np.empty(ancho * alto * 4, np.float32)
         img.pixels.foreach_get(p)
         return _a_lineal(p.reshape(alto, ancho, 4)[::-1, :, :3])
-
-
-def patillas(medidas, oreja, alto=0.012, bajo=-0.040):
-    """El pelo corto ante la oreja, que va pintado. `oreja`, lo que queda por detrás del ojo; `alto` y `bajo`, desde su altura."""
-
-    def hay(p):
-        z = p.z - medidas.ojo.z
-        if abs(p.x) < 0.045:
-            return 0
-        detras = medidas.ojo.y + oreja + 0.12 * z
-        ancho = 0.007 + 0.014 * v.suave(bajo, alto + 0.012, z)
-        return 0.95 * v.suave(detras - ancho - 0.004, detras - ancho + 0.003, p.y) * v.suave(detras + 0.007, detras + 0.002, p.y) * v.suave(bajo - 0.004, bajo + 0.014, z) * v.suave(0.080, 0.070, z)
-
-    return hay
 
 
 def _a_lineal(c):
@@ -125,6 +117,7 @@ def pintar(retrato, tono, aclara=0.75, frente=0.0):
         # Lo que no es piel (pañuelo, pelo, orejas, fondo) se deja fuera.
         dentro = _dentro(retrato, cara, medidas, frente)
         media = np.array([np.median(color[..., k][(dentro > 0.9)]) for k in range(3)], np.float32)
+        retrato.media = media
         luz = color.mean(-1)
         # Las sombras grandes, casi fuera: las pone el juego. Las pequeñas son las que dibujan los rasgos.
         for metros, cuanto in ((0.026, aclara), (0.010, 0.15)):
@@ -145,6 +138,136 @@ def pintar(retrato, tono, aclara=0.75, frente=0.0):
         return cara.centro_z, cara.color, cara.brillo, cara.relieve, hueco, cara.borde()
 
     return lienzo_de
+
+
+ANCHO_LADO, LADO_LADO = 0.30, 1536  # Metros y píxeles del lienzo de perfil.
+
+
+def _igualar(color, piel, media, metros, cuanto):
+    """Quita las sombras grandes y lleva el tono de la piel a `media`. `piel`: dónde la hay."""
+    luz = color.mean(-1)
+    borroso = _borrar(luz * piel, metros) / np.maximum(_borrar(piel, metros), 0.05)
+    propia = np.median(luz[piel > 0.9])
+    color = color * ((propia / np.clip(borroso, 0.35 * propia, 3 * propia)) ** cuanto)[..., None]
+    return color * (media / np.array([np.median(color[..., k][piel > 0.9]) for k in range(3)])).astype(np.float32)
+
+
+def _dentro_de(contorno, x, y):
+    """1 en los puntos que caen dentro del polígono."""
+    dentro = np.zeros(x.shape, bool)
+    for (x0, y0), (x1, y1) in zip(contorno, np.roll(contorno, -1, 0)):
+        dentro ^= ((y0 > y) != (y1 > y)) & (x < (x1 - x0) * (y - y0) / (y1 - y0 + 1e-9) + x0)
+    return dentro.astype(np.float32)
+
+
+def de_perfil(retrato, cuerpo, medidas):
+    """La piel de lado, para `rostro.hornear`: su dibujo, su relieve y, en cada vértice, dónde le toca y cuánto."""
+    foto, d, n = retrato.imagen(retrato.archivo.with_name(retrato.archivo.stem + "-lado.webp")), retrato.lado, LADO_LADO
+    # Una semejanza, que no deforma, y encima lo que se aparta cada punto.
+    y, z = d["malla"].T
+    uno, nada = np.ones(len(y)), np.zeros(len(y))
+    A = np.vstack([np.column_stack([y, -z, uno, nada]), np.column_stack([-z, -y, nada, uno])])
+    a, b, tx, ty = np.linalg.lstsq(A, d["foto"].T.ravel(), rcond=None)[0]
+    semeja = lambda p: np.column_stack([a * p[:, 0] - b * p[:, 1] + tx, -a * p[:, 1] - b * p[:, 0] + ty])
+    en = campo(d["malla"], d["foto"] - semeja(d["malla"]), (0.045, 0.020, 0.010))
+    centro = (0.075, -0.02)
+    m = 160
+    q = (np.linspace(0, n - 1, m) + 0.5) / n - 0.5
+    gy, gz = np.meshgrid(q * ANCHO_LADO + centro[0], q * ANCHO_LADO + centro[1])
+    p = np.column_stack([gy.ravel(), gz.ravel()])
+    px = (semeja(p) + en(p)).reshape(m, m, 2)
+    px = [_ampliar(px[..., k], n) for k in (0, 1)]
+    color = _leer(foto, *px)
+    vale = suave(0.55, 0.95, _borrar(_dentro_de(d["vale"], *px), 0.0040 * rostro.ANCHO / ANCHO_LADO))
+    luz = color.mean(-1)
+    piel = vale * suave(0.45, 0.62, luz / np.median(luz[vale > 0.9]))
+    color = _igualar(color, piel, retrato.media, 0.024 * rostro.ANCHO / ANCHO_LADO, 0.70)
+    luz = color.mean(-1)
+    fino = luz - _borrar(luz, 0.0012 * rostro.ANCHO / ANCHO_LADO)
+    brillo = 0.55 + 0.25 * np.clip(0.55 - luz / retrato.media.mean(), 0, 0.5)
+    datos = np.dstack([brillo, 0.5 + np.clip(fino * 2.2, -0.35, 0.35), np.full_like(luz, 0.55)])
+    sitios = []
+    for w in cuerpo.data.vertices:
+        x, y, z = w.co
+        cabeza = v.suave(0.125, 0.115, abs(x)) * v.suave(medidas.barbilla - 0.150, medidas.barbilla - 0.075, z)
+        # Por detrás, la nuca coge lo último que se ve de perfil: su pelo.
+        nuca = v.suave(0.0, 0.35, w.normal.y) * v.suave(medidas.ojo.y + 0.09, medidas.ojo.y + 0.12, y)
+        # Y la garganta, lo primero: si no, la piel nueva se cortaba en diagonal a los lados del cuello.
+        garganta = v.suave(0.05, 0.45, -w.normal.y) * v.suave(medidas.barbilla - 0.012, medidas.barbilla - 0.040, z)
+        y += (0.022 * v.suave(0.35, 0.95, -w.normal.y)) * garganta - 0.016 * v.suave(0.55, 0.95, w.normal.y) * nuca
+        sitios.append(((y - medidas.ojo.y - centro[0]) / ANCHO_LADO + 0.5, (z - medidas.ojo.z - centro[1]) / ANCHO_LADO + 0.5, cabeza * max(nuca, garganta, v.suave(0.10, 0.42, abs(w.normal.x)))))
+    return np.clip(color, 0, 1), datos, vale, sitios
+
+
+def de_manos(retrato, cuerpo, rig, palma=False):
+    """Lo mismo con el dorso de las manos, o con la palma, que es otra foto con la misma postura: cada punto va con sus huesos, como cuando se mueven, pero sobre la foto."""
+    foto = retrato.imagen(CARPETA / ("palma.webp" if palma else "mano.webp"))
+    alto, ancho = foto.shape[:2]
+    puntos = {k: np.array(p, float) for k, p in json.loads((CARPETA / "mano.json").read_text()).items()}
+    luz = foto.mean(-1)
+    piel = suave(0.10, 0.20, (foto[..., 0] - foto[..., 2]) / np.maximum(luz, 0.02))
+    n = 1024
+    yy, xx = np.meshgrid(np.linspace(alto - 1, 0, n), np.linspace(0, ancho - 1, n), indexing="ij")
+    color, piel = _leer(foto, xx, yy), _leer(piel[..., None], xx, yy)[..., 0]
+    vale = suave(0.5, 0.9, _borrar(piel, 0.0008))
+    color = _igualar(color, vale, retrato.media, 0.018, 0.55)
+    # Fuera de la mano, el fondo gris se cambia por la piel que tiene al lado: así no asoma por los bordes.
+    dentro = suave(0.6, 1.0, _borrar(vale, 0.002))
+    relleno = np.broadcast_to(retrato.media, color.shape)
+    for radio in (0.060, 0.025, 0.010, 0.004):
+        hay = _borrar(dentro, radio)
+        cerca = np.dstack([_borrar(color[..., k] * dentro, radio) for k in range(3)]) / np.maximum(hay, 1e-4)[..., None]
+        relleno = relleno + (cerca - relleno) * suave(0.02, 0.25, hay)[..., None]
+    color = color * dentro[..., None] + relleno * (1 - dentro[..., None])
+    luz = color.mean(-1)
+    datos = np.dstack([np.full_like(luz, 0.60), 0.5 + np.clip((luz - _borrar(luz, 0.0015)) * 2.2, -0.35, 0.35), np.full_like(luz, 0.6)])
+    grupos = {g.index: g.name.replace(v.H, "") for g in cuerpo.vertex_groups}
+    sitios = [(0.0, 0.0, 0.0)] * len(cuerpo.data.vertices)
+    for lado in ("Left", "Right"):
+        en = lambda hueso: np.array(v.hueso(rig, lado + hueso))
+        muneca, medio, indice, menique = en("Hand"), en("HandMiddle1"), en("HandIndex1"), en("HandPinky1")
+        largo = (medio - muneca) / np.linalg.norm(medio - muneca)
+        # Hacia el pulgar; el dorso, a un lado o a otro según la mano.
+        pulgar = indice - menique
+        pulgar -= largo * pulgar.dot(largo)
+        pulgar /= np.linalg.norm(pulgar)
+        dorso = np.cross(largo, pulgar) * (1 if lado == "Right" else -1)
+        suyos = [(w, [(grupos[g.group][len(lado):], g.weight) for g in w.groups if grupos.get(g.group, "").startswith((lado + "Hand", lado + "ForeArm")) and g.weight > 0.01]) for w in cuerpo.data.vertices]
+        suyos = [(w, gs) for w, gs in suyos if gs]
+        escala = np.linalg.norm(puntos["Hand"][1] - puntos["Hand"][0]) / np.linalg.norm(medio - muneca)
+        tramos = {"Hand": (muneca, medio, *puntos["Hand"]), "ForeArm": (en("ForeArm"), muneca, *puntos["ForeArm"])}
+        for dedo in ("Index", "Middle", "Ring", "Pinky", "Thumb"):
+            js = [en(f"Hand{dedo}{k}") for k in (1, 2, 3)]
+            eje = (js[2] - js[1]) / np.linalg.norm(js[2] - js[1])
+            punta = max((np.array(w.co) - js[2]).dot(eje) for w, gs in suyos if max(gs, key=lambda g: g[1])[0] == f"Hand{dedo}3")
+            js.append(js[2] + eje * punta)
+            for k in range(3):
+                tramos[f"Hand{dedo}{k + 1}"] = (js[k], js[k + 1], puntos["Hand" + dedo][k], puntos["Hand" + dedo][k + 1])
+        mira = {}
+        for h, (a, b, pa, pb) in tramos.items():
+            eje = (b - a) / np.linalg.norm(b - a)
+            # El pulgar enseña la uña de lado: su dorso mira hacia fuera.
+            arriba = dorso + 0.9 * pulgar if "Thumb" in h else dorso
+            arriba = arriba - eje * arriba.dot(eje)
+            arriba /= np.linalg.norm(arriba)
+            traves = np.cross(arriba, eje) * (1 if lado == "Right" else -1)
+            if traves.dot(pulgar) < 0 and "Thumb" not in h:
+                traves = -traves
+            ejef = (pb - pa) / np.linalg.norm(pb - pa)
+            mira[h] = (a, eje, traves, arriba, pa, pb - pa, np.linalg.norm(b - a), np.array((ejef[1], -ejef[0])))  # En la foto el pulgar queda a la izquierda.
+        for w, gs in suyos:
+            gs = [(h, k) for h, k in gs if h in mira]
+            total = sum(k for _, k in gs)
+            if total < 0.02:
+                continue
+            p, cuanto = np.zeros(2), 0.0
+            for h, k in gs:
+                a, eje, traves, arriba, pa, tramo, mide, trav = mira[h]
+                q = np.array(w.co) - a
+                p += k / total * (pa + tramo * (q.dot(eje) / mide) + trav * q.dot(traves) * escala)
+                cuanto += k / total * float(np.dot(np.array(w.normal), arriba))
+            sitios[w.index] = (p[0] / ancho, 1 - p[1] / alto, (v.suave(0.45, 0.25, cuanto) if palma else v.suave(-0.25, 0.25, cuanto)) * v.suave(1520, 1380, p[1]))
+    return np.clip(color, 0, 1), datos, np.ones_like(luz), sitios
 
 
 def _ampliar(a, n):

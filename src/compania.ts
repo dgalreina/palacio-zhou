@@ -19,7 +19,11 @@ export class Compania {
   private sinCamino = false;
   private orden = 0;
 
-  constructor(private readonly persona: Personaje) {}
+  /** `brio`: lo que aprieta el paso yendo con ella. */
+  constructor(
+    private readonly persona: Personaje,
+    private readonly brio = () => BRIO,
+  ) {}
 
   empezar(meta: Lugar) {
     this.atras = 0;
@@ -45,12 +49,13 @@ export class Compania {
     if (this.sinCamino) return 'imposible';
     if (this.atras > 0 || !caminante.andando) this.andar(meta);
     this.atras = 0;
+    caminante.brio = this.brio();
     return 'sigue';
   }
 
   private andar(meta: Lugar) {
     this.sinCamino = false;
-    this.persona.caminante.brio = BRIO;
+    this.persona.caminante.brio = this.brio();
     const orden = ++this.orden;
     void this.persona.caminante.ir(meta, meta.giro).then((hay) => {
       if (!hay && orden === this.orden && this.atras === 0 && !this.persona.caminante.andando) this.sinCamino = true;
@@ -86,11 +91,12 @@ export class Escolta {
   private apartado = false;
   private apartandose = false;
 
-  /** `deja`: a cuánto se queda de ella. `cede`: si la siguen dos, es él quien se hace a un lado. */
+  /** `deja`: a cuánto se queda de ella. `cede`: si la siguen dos, es él quien se hace a un lado. `deprisa`: lo más ligero que va. */
   constructor(
     private readonly persona: Personaje,
     private readonly deja: number,
     private readonly cede = false,
+    private readonly deprisa = DEPRISA,
   ) {}
 
   empezar() {
@@ -105,7 +111,7 @@ export class Escolta {
     const lejos = Math.hypot(ella.x - x, ella.y - y, ella.z - z);
     const haciaElla = Math.atan2(ella.x - x, ella.z - z);
     this.parados = calla && rapidez < 0.3 ? this.parados + dt : 0;
-    if (ella.y < (caminante.minimo ?? SUELO_MINIMO)) {
+    if (ella.y < (caminante.minimo ?? SUELO_MINIMO) || caminante.veda(ella)) {
       if (caminante.andando) caminante.parar(haciaElla);
       caminante.mirar(haciaElla);
       this.aguarda += dt;
@@ -124,7 +130,7 @@ export class Escolta {
     }
     this.apartado = false;
     // A su paso, y más ligero cuanto más atrás.
-    caminante.brio = Math.min(DEPRISA, Math.max(1, rapidez / PASEO) + Math.max(0, lejos - this.deja - 0.6) * 0.5);
+    caminante.brio = Math.min(this.deprisa, Math.max(1, rapidez / PASEO) + Math.max(0, lejos - this.deja - 0.6) * 0.5);
     this.perdida = lejos > PERDIDA || !caminante.andando ? this.perdida + dt : 0;
     if (this.perdida > LA_BUSCA) return 'perdida';
     this.corrige -= dt;

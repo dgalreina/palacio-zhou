@@ -1,5 +1,6 @@
-import { arboles, CENTRO_SALON, personajes, piezas, SALON, SALON_ALTO } from './plano.ts';
-import { terreno } from './terreno.ts';
+import type { Gesto } from './gestos.ts';
+import { arboles, CENTRO_SALON, PALANQUIN, personajes, piezas, porteadores, SALON, SALON_ALTO } from './plano.ts';
+import { RIO, terreno } from './terreno.ts';
 
 /** Un sitio del palacio donde pararse. `giro`, hacia dónde se mira: 0 es el sur. */
 export interface Lugar {
@@ -99,3 +100,41 @@ export const RONDA: Parada[] = [
   enSuPuesto('puesto-tarde', 90),
   parada(0, lugar('cipres', 'el camino del sur, junto al río', 'volver a casa: has terminado la jornada', CIPRES.x - 0.1, terreno(CIPRES.x - 0.1, CIPRES.z + 2.6), CIPRES.z + 2.6, SUR)),
 ];
+
+/** Un sitio de los que esperan con el palanquín, y lo que puede hacer allí cada uno. */
+export interface Espera extends Lugar {
+  gestos: readonly Gesto[];
+  /** El suyo, al que vuelve. */
+  de?: string;
+  /** Desde allí ya no se vigila el palanquín: solo se va uno si el otro se queda. */
+  lejos?: boolean;
+  /** Tan lejos, que solo va con ella. */
+  paseo?: boolean;
+}
+const espera = (id: string, nombre: string, que: string, x: number, z: number, giro: number, gestos: readonly Gesto[], mas: Pick<Espera, 'de' | 'lejos' | 'paseo'> = {}): Espera => ({
+  ...lugar(id, nombre, que, x, terreno(x, z), z, giro),
+  gestos,
+  ...mas,
+});
+const { x: PX, z: PZ, medio } = PALANQUIN;
+/** Justo antes del agua. */
+const orilla = { x: 7, z: 125 };
+while (terreno(orilla.x, orilla.z) > RIO.agua + 0.5) orilla.z += 0.25;
+const DE_PIE: readonly Gesto[] = ['jarras', 'descansa', 'atras', 'estira', 'rasca', 'seca', 'cuclillas'];
+export const ESPERA: Espera[] = [
+  ...porteadores.map((p) => espera(`puesto-${p.quien}`, 'tu sitio de siempre, al lado del palanquín', 'esperar', p.x, p.z, p.giro, DE_PIE, { de: p.quien })),
+  espera('delante', 'la parte de delante del palanquín', 'mirar si las varas están derechas', PX, PZ + medio.z + 1.95, NORTE, ['revisa', 'jarras', 'seca']),
+  espera('detras', 'la parte de atrás del palanquín', 'mirar los nudos de las varas', PX, PZ - medio.z - 1.95, SUR, ['revisa', 'descansa', 'rasca']),
+  espera('otro-lado', 'el otro lado del palanquín', 'quitarle el polvo a las cortinas', PX + medio.x + 0.95, PZ + 0.2, OESTE, ['revisa', 'atras', 'cuclillas']),
+  espera('camino', 'la orilla del camino', 'mirar si viene alguien por el sur', 3.4, 16.4, -0.12, ['visera', 'descansa', 'jarras']),
+  espera('foso', 'el borde del foso', 'mirar el agua y los sauces', 7.5, 23.6, 0.1, ['cuclillas', 'visera', 'estira'], { lejos: true }),
+  espera('patio', 'el patio, unos pasos más allá', 'estirar las piernas al sol', 11, 8.5, AL_SOL, ['estira', 'jarras', 'atras'], { lejos: true }),
+  espera('sofora', 'la sófora vieja del patio', 'sombra y hojas secas en el suelo', -15.2, 10.6, 0.6, ['cuclillas', 'atras', 'estira'], { lejos: true }),
+  espera('sauce', 'el sauce del otro lado del foso', 'sombra junto al agua', 15, 32.4, 2.6, ['cuclillas', 'descansa', 'atras'], { lejos: true }),
+  espera('mijo', 'los campos de mijo', 'el mijo está maduro y huele a recién segado', 3.4, 56, 0.9, ['jarras', 'visera'], { lejos: true, paseo: true }),
+  espera('cipreses', 'los cipreses del camino', 'cuatro árboles muy altos, a mitad de camino del río', 2.6, 113, 0, ['descansa'], { lejos: true, paseo: true }),
+  espera('rio', 'la orilla del río Wei', 'agua ancha y despacio, y los montes al fondo', orilla.x, orilla.z - 0.8, 0, ['cuclillas', 'visera'], { lejos: true, paseo: true }),
+];
+
+/** Los porteadores no suben al palacio ni pasan bajo él. */
+export const vedado = ({ z }: { z: number }) => z < -11;

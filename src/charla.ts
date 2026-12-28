@@ -399,6 +399,11 @@ export class Charlas {
     for (const c of this.todas) if (c.activa) c.cortar();
   }
 
+  /** Silba alguien, a tantos metros de ella: un silbido se oye desde muy lejos. */
+  silbar(lejos: number) {
+    this.altavoz.silbar(clamp(1.1 - lejos / 90, 0.15, 1));
+  }
+
   avisar(texto: string) {
     this.aviso.textContent = texto;
     this.aviso.hidden = false;

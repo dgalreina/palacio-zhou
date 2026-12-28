@@ -3,6 +3,7 @@ import { alta, elegirCalidad } from './calidad';
 import { compatible } from './carga';
 import type { Charlas } from './charla';
 import type { Nitidez } from './nitidez';
+import type { Mozos } from './mozos';
 import type { Ronda } from './ronda';
 import type { Vida } from './vida';
 
@@ -39,6 +40,7 @@ export class Ajustes {
     private readonly charlas: Charlas,
     private readonly vida: Vida,
     private readonly ronda: Ronda,
+    private readonly mozos: Mozos,
   ) {
     this.boton.className = 'engranaje';
     this.boton.type = 'button';
@@ -136,6 +138,7 @@ export class Ajustes {
       `Última respuesta: ${espera === undefined ? 'aún no han hablado' : `tardó ${espera.toFixed(1).replace('.', ',')} s`}`,
       `Dan: ${this.vida.resumen}`,
       `Shen: ${this.ronda.resumen}`,
+      `Douzi y Shitou: ${this.mozos.resumen}`,
     ].join('\n');
     this.tiempo = this.imagenes = this.peor = 0;
   }

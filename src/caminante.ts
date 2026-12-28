@@ -27,6 +27,8 @@ export class Caminante {
   brio = 1;
   /** Lo más bajo que puede pisar; sin decirlo, no sale de la terraza. */
   minimo?: number;
+  /** Adónde no va, aunque pueda. */
+  veda: (p: Punto) => boolean = () => false;
   /** Los demás personajes, con quienes se puede cruzar. */
   otros: readonly Punto[] = [];
   private camino: Punto[] = [];
@@ -142,7 +144,9 @@ export class Caminante {
 
     if (rumbo !== undefined) {
       const falta = vuelta(rumbo - this.cuerpo.rotation.y);
-      const pide = clamp(falta * 3, -1.9, 1.9);
+      // Corriendo toma las curvas más deprisa.
+      const tope = Math.max(1.9, this.rapidez);
+      const pide = clamp(falta * 3, -tope, tope);
       this.giro = damp(this.giro, pide, 8, dt);
       this.cuerpo.rotation.y += this.giro * dt;
     } else this.giro = damp(this.giro, 0, 8, dt);

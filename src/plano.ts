@@ -259,8 +259,8 @@ export const PALANQUIN = { x: 4.6, z: 11.2, medio: { x: 0.45, z: 0.67 }, alto: 1
 
 /** Los porteadores, que lo esperan de pie. */
 export const porteadores: Puesto[] = [
-  { quien: 'douzi', modelo: 'douzi', x: 3.3, y: terreno(3.3, 12.5), z: 12.5, giro: -0.35 },
-  { quien: 'shitou', modelo: 'shitou', x: 3.25, y: terreno(3.25, 10.4), z: 10.4, giro: -0.6 },
+  { quien: 'douzi', modelo: 'douzi', x: 2.95, y: terreno(2.95, 12.5), z: 12.5, giro: -0.35 },
+  { quien: 'shitou', modelo: 'shitou', x: 2.9, y: terreno(2.9, 10.4), z: 10.4, giro: -0.6 },
 ];
 
 // --- Piezas sueltas --------------------------------------------------------------
@@ -986,6 +986,13 @@ const palanquin = (): Pieza[] => {
   const bloque = (cx: number, mx: number, mz: number, y1: number): Pieza => ({ forma: 'oculta', x0: cx - mx, x1: cx + mx, z0: z - mz, z1: z + mz, y0: y - 0.2, y1: y + y1, dejaVer: true });
   return [bloque(x, medio.x + 0.05, medio.z + 0.05, alto), ...[-1, 1].map((s) => bloque(x + s * vara.x, vara.r, vara.largo, 2 * vara.r))];
 };
+
+/** Quien anda solo rodea el palanquín entero, varas incluidas: pasarles por encima queda mal. */
+export const rodeo: Pieza[] = [PALANQUIN].map(({ x, z, vara }) => {
+  const y = terreno(x, z);
+  const mx = vara.x + vara.r;
+  return { forma: 'oculta', x0: x - mx, x1: x + mx, z0: z - vara.largo, z1: z + vara.largo, y0: y - 0.2, y1: y + 1.3, dejaVer: true };
+});
 
 export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...arboles.map(tronco), ...palanquin()];
 export const cubiertas = [...techado, ...techado.map(espejo)];

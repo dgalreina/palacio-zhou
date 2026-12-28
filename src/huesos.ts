@@ -1,5 +1,8 @@
 import * as THREE from 'three/webgpu';
 
+/** Grados que dobla cada falange en un puño, de la primera a la última. */
+const PUNO = [58, 72, 38] as const;
+
 export const LADO = new THREE.Vector3(1, 0, 0);
 export const ALTO = new THREE.Vector3(0, 1, 0);
 export const FRENTE = new THREE.Vector3(0, 0, 1);
@@ -48,6 +51,27 @@ export class Huesos {
       giro.copy(hueso.quaternion);
       sitio.copy(hueso.position);
     }
+  }
+
+  /** Cierra la mano en un puño, de 0 a 1. Se dobla por los nudillos y no por el eje de cada hueso, que viene torcido. */
+  cerrarMano(lado: 'Left' | 'Right', cuanto: number) {
+    const hueso = (n: string) => this.todos.get(`${lado}Hand${n}`)!;
+    const en = (n: string) => hueso(n).getWorldPosition(new THREE.Vector3());
+    const largo = en('Middle1').sub(hueso('').getWorldPosition(this.eje));
+    const bisagra = en('Index1').sub(en('Pinky1')).normalize();
+    // Que al girar los dedos vayan hacia la palma.
+    if (lado === 'Left') bisagra.negate();
+    const doblar = (n: string, eje: THREE.Vector3, grados: number) => {
+      hueso(n).parent!.getWorldQuaternion(this.q).invert();
+      this.eje.copy(eje).applyQuaternion(this.q);
+      hueso(n).quaternion.premultiply(this.q.setFromAxisAngle(this.eje, THREE.MathUtils.degToRad(grados * cuanto)));
+    };
+    for (const dedo of ['Index', 'Middle', 'Ring', 'Pinky']) PUNO.forEach((grados, i) => doblar(`${dedo}${i + 1}`, bisagra, grados));
+    // El pulgar cruza por delante de los dedos.
+    const cruza = largo.normalize().multiplyScalar(lado === 'Left' ? 1 : -1);
+    doblar('Thumb1', cruza, 28);
+    doblar('Thumb2', cruza, 38);
+    doblar('Thumb3', cruza, 30);
   }
 
   /** Gira un hueso alrededor de un eje de la persona: su lado, su vertical o su frente. */

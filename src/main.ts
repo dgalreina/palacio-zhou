@@ -18,7 +18,7 @@ import { Mozos } from './mozos';
 import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
-import { INICIO, personajes, piezas, porteadores } from './plano';
+import { INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
 import { Vida } from './vida';
@@ -60,7 +60,7 @@ cargarCon(renderer);
 const { escena, lista: palacio } = crearEscena();
 const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
 const luces = new Luces(escena);
-const rutas = new Rutas(piezas);
+const rutas = new Rutas([...piezas, ...rodeo]);
 const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
 /** Los del palanquín. */
 const mozos = porteadores.map((puesto) => new Personaje(puesto, luces, rutas));
@@ -82,7 +82,7 @@ escena.add(jugadora.grupo);
 const encuentro = new Encuentro(charlas, gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas, mozos);
 const palanquin = new Mozos(charlas, mozos, tratos.slice(gente.length), gente.map((persona, i) => ({ quien: personajes[i].quien, persona })), jugadora.grupo.position, piezas, ronda, tratos[1], gente[1]);
 const camara = new CamaraOrbital(bloques);
-const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda);
+const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda, palanquin);
 const rayos = new Rayos(escena);
 const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 

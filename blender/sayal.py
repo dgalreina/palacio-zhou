@@ -4,11 +4,12 @@ con una faja de tela; pantalón abombado, vendas en las piernas, sandalias de cu
 La chaqueta es un solo paño, cortado y dejado caer como la túnica de Shen (toga.py). Todo lo de tela comparte un mismo
 tejido claro, y el color de cada prenda, sus manchas y su polvo van en los vértices: así pesa poco y sirve para los dos."""
 import math
+import os
 
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector, noise
+from mathutils import Matrix, Vector, kdtree, noise
 
 import bordado
 import ropa
@@ -24,6 +25,8 @@ LARGO, FILAS = CINTURA - BAJO, 24
 VUELO = (0.222, 0.182)
 SOLAPA = 0.062
 VUELTA = 0.052  # Lo que mide la manga remangada.
+ALZADOS = {"Arm": (0.45, 0.62, 0.64), "ForeArm": (0.05, 0.90, 0.35)}  # Hacia dónde van los brazos en alto: fuera, arriba y delante.
+ALZADO = (("_alzado", 0), ("_alzado_normal", 1))
 RODILLA = 0.345  # Hasta aquí baja el pantalón.
 FILO = ((-0.016, 0.049, 1.450), (0.050, 0.036, 1.452), (0.084, -0.011, 1.436), (0.074, -0.058, 1.394), (0.052, -0.094, 1.338),
         (0.018, -0.118, 1.268), (-0.030, -0.128, 1.190), (-0.076, -0.122, 1.115), (-0.108, -0.105, 1.030))
@@ -39,22 +42,18 @@ def ruido(p, escala, semilla=0.0):
 
 def materiales():
     azar = np.random.default_rng(23)
-    lado, hilos = 1024, 118
-    sube, tono = toga.trama(azar, hilos, lado)
-    nube = lambda n: toga.bpy_ruido(azar, n, lado)
-    # Cáñamo hilado a mano: hilos gordos sueltos, pelusa y zonas más gastadas.
-    gordos = np.zeros((lado, lado), np.float32)
-    for eje in (0, 1):
-        for _ in range(26):
-            linea, desde, largo = azar.integers(hilos), azar.integers(lado), int(azar.uniform(0.06, 0.30) * lado)
-            a = int((linea + 0.5) / hilos * lado)
-            for d in range(-4, 5):
-                q = (np.arange(desde, desde + largo) % lado, (a + d) % lado)
-                gordos[q if eje else q[::-1]] = np.maximum(gordos[q if eje else q[::-1]], max(0, 1 - abs(d) / 4.5))
-    gasto = 1 + 0.10 * nube(5) + 0.07 * nube(17) + 0.05 * nube(60)
-    gris = np.clip((0.34 + 0.52 * tono) * gasto * (1 + 0.22 * gordos), 0, 1.35) * 0.66
-    color = np.dstack([gris * (1 + 0.03 * nube(9)), gris, gris * (0.97 - 0.05 * gordos)])
-    canamo = toga.tejido("canamo", color, sube + 0.8 * gordos, 0.95, 1.9)
+    # Cáñamo hilado a mano, de una foto (OpenAI) cosida para que se repita sin junta; el color lo ponen los vértices.
+    foto = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "texturas", "canamo.webp"))
+    lado = foto.size[0]
+    pixeles = np.empty(lado * lado * 4, np.float32)
+    foto.pixels.foreach_get(pixeles)
+    bpy.data.images.remove(foto)
+    foto = pixeles.reshape(lado, lado, 4)[..., :3]
+    luz = foto.mean(2)
+    contraste = 1 + 1.25 * (luz / luz.mean() - 1)
+    tinte = 1 + 0.5 * (foto / luz[..., None] / (foto / luz[..., None]).mean((0, 1)) - 1)
+    color = np.clip(0.50 * contraste[..., None] * tinte, 0, 1)
+    canamo = toga.tejido("canamo", color, np.clip(0.5 + 2.2 * (luz - luz.mean()), 0, 1), 0.95, 2.2)
 
     # Cuerda de paja: cabos torcidos en diagonal. u, a lo largo; v, alrededor.
     n = 256
@@ -98,6 +97,57 @@ def pesos_chaqueta(codo):
                 f"{lado}Arm": brazo * (1 - ante), f"{lado}ForeArm": brazo * ante}
 
     return pesos
+
+
+def alzados(rig, postura):
+    """La otra postura: los dos brazos en alto, a medio camino entre hacer visera, secarse la frente y estirarse. Como en
+    src/gestos.ts, cada hueso gira lo justo desde el reposo."""
+    volver, nueva = ropaje.posar(rig, postura), dict(postura)
+    for lado, s in (("Left", 1), ("Right", -1)):
+        for hueso, (fuera, arriba, delante) in ALZADOS.items():
+            pb = rig.pose.bones[f"{v.H}{lado}{hueso}"]
+            giro = pb.matrix.to_quaternion()
+            hacia = Vector((fuera * s, -delante, arriba)).normalized()
+            pb.matrix = Matrix.Translation(pb.matrix.translation) @ ((giro @ Vector((0, 1, 0))).rotation_difference(hacia) @ giro).to_matrix().to_4x4()
+            bpy.context.view_layer.update()
+            nueva[lado + hueso] = pb.rotation_quaternion.copy()
+    volver()
+    return nueva
+
+
+def caida_alzada(paño, alto, rig, sitio, postura):
+    """Lo que cambia cada punto de la manga de una caída a la otra, ya sin postura; el juego lo suma según sube cada
+    brazo (src/mangas.ts). El rollo va fijo al antebrazo: ahí las dos caídas coinciden."""
+    def sin_postura(o):
+        o.data.update()
+        return [(m.inverted_safe() @ w.co, (m.to_3x3().inverted_safe() @ w.normal).normalized()) for w, m in zip(o.data.vertices, telas.matrices(o, rig))]
+
+    antes = sin_postura(paño)
+    volver = ropaje.posar(rig, postura)
+    luego = sin_postura(alto)
+    volver()
+    boca = ropa.PUNO - VUELTA
+    cuanto = [v.suave(0.095, 0.165, abs(x)) * v.suave(boca - 0.004, boca - 0.060, abs(x)) * v.suave(1.0, 0.86, abs(t) if abs(x) < ropa.COSTADO + 0.02 else 0) if u == 0 else 0.0 for x, t, u in sitio]
+    for nombre, i in ALZADO:
+        capa = paño.data.attributes.new(nombre, "FLOAT_VECTOR", "POINT")
+        for d, a, b, k in zip(capa.data, antes, luego, cuanto):
+            q = (b[i] - a[i]) * k
+            d.vector = (q.x, q.z, -q.y)  # Con los ejes del juego.
+
+
+def seguir_caida(paño, piezas):
+    """Lo cosido encima de la manga cambia de caída con ella."""
+    arbol = kdtree.KDTree(len(paño.data.vertices))
+    for w in paño.data.vertices:
+        arbol.insert(w.co, w.index)
+    arbol.balance()
+    for o in piezas:
+        cerca = [arbol.find_n(w.co, 4) for w in o.data.vertices]
+        for nombre, _ in ALZADO:
+            de, capa = paño.data.attributes[nombre].data, o.data.attributes.new(nombre, "FLOAT_VECTOR", "POINT")
+            for d, vecinos in zip(capa.data, cerca):
+                pesos = [1 / (lejos + 1e-4) for _, _, lejos in vecinos]
+                d.vector = sum((de[i].vector * p for (_, i, _), p in zip(vecinos, pesos)), Vector()) / sum(pesos)
 
 
 def relleno():
@@ -786,15 +836,33 @@ def vestir(cuerpo, rig, postura, quien):
     puesto = telas.copia_en_postura(cuerpo, "puesto")
     perneras = pantalon(rig, puesto, canamo)
     hueco = relleno()
-    paño, final, sitio = ropa.tunica(cuerpo, rig, postura, (60, 60), alarga=toga.alargar(cuerpo), agarra=toga.sujeta, obstaculos=[hueco], saca=quien.get("saca", 0.0))
+    en_alto = alzados(rig, postura)
+    paño, final, sitio, alto = ropa.tunica(cuerpo, rig, postura, (60, 60), alarga=toga.alargar(cuerpo), agarra=toga.sujeta, obstaculos=[hueco],
+                                           saca=quien.get("saca", 0.0), luego=(en_alto, (50, 45)))
     bpy.data.objects.remove(hueco, do_unlink=True)
-    sitio, final = ropaje.afinar(paño.data, sitio, final)
-    final = ropaje.redondear(paño.data, ropa.alisar(paño.data, final, 26, 0.6), sitio)
-    final = ropa.alisar(paño.data, ceñir_hombros(final, sitio, puesto), 14)
-    final = planchar(paño.data, final, sitio, 260 if "manga" in quien else 120, "manga" in quien)
+    sitio, final, alto = ropaje.afinar(paño.data, sitio, final, alto)
+
+    def repasar(puntos, piel):
+        puntos = ropaje.redondear(paño.data, ropa.alisar(paño.data, puntos, 26, 0.6), sitio)
+        puntos = ropa.alisar(paño.data, ceñir_hombros(puntos, sitio, piel), 14)
+        return planchar(paño.data, puntos, sitio, 260 if "manga" in quien else 120, "manga" in quien)
+
+    final = repasar(final, puesto)
+    volver = ropaje.posar(rig, en_alto)
+    subido = telas.copia_en_postura(cuerpo, "subido")
+    alto = repasar(alto, subido)
+    volver()
+    bpy.data.objects.remove(subido, do_unlink=True)
     dibujar(paño, sitio, canamo)
     pesos = pesos_chaqueta(codo)
-    ropa.colocar(paño, final, ropaje.suavizar(paño.data, [pesos(*s) for s in sitio], 6))
+    reparto = ropaje.suavizar(paño.data, [pesos(*s) for s in sitio], 6)
+    otro = paño.copy()
+    otro.data = paño.data.copy()
+    bpy.context.scene.collection.objects.link(otro)
+    ropa.colocar(otro, alto, reparto)
+    ropa.colocar(paño, final, reparto)
+    caida_alzada(paño, otro, rig, sitio, en_alto)
+    bpy.data.objects.remove(otro, do_unlink=True)
 
     tronco = ropaje.sin_brazos(cuerpo, "tronco")
     torso = ropaje.solo(paño, lambda f: all(sitio[w.index][2] == 0 and abs(sitio[w.index][0]) < 0.180 for w in f.verts), "torso")
@@ -850,6 +918,7 @@ def vestir(cuerpo, rig, postura, quien):
     for nombre, grupo in prendas.items():
         for o in grupo:
             teñir(o, *quien["colores"][nombre])
+    seguir_caida(paño, prendas["retal"] + prendas["hilo"] + prendas["hombrera"])
     aligerar(paño, 0.55)
     for o in (tronco, puesto, torso, talle):
         bpy.data.objects.remove(o, do_unlink=True)
@@ -876,12 +945,11 @@ def panuelo(cuerpo, rig, centro, medidas_, quien, mat):
     grados = np.radians([0, 25, 50, 68, 80, 92, 108, 130, 155, 180])
     alturas = np.array(quien["orilla"])
     filas = np.zeros((m, n, 3))
+    rumbo = lambda j: delante * math.cos(2 * math.pi * j / n) + lado * math.sin(2 * math.pi * j / n)
+    altura = lambda j: ojo + float(np.interp(2 * math.pi * min(j, n - j) / n, grados, alturas))
     orilla_, bordes = [], []
     for j in range(n):
-        a = 2 * math.pi * j / n
-        d = delante * math.cos(a) + lado * math.sin(a)
-        abs_a = min(a, 2 * math.pi - a)
-        alto = ojo + float(np.interp(abs_a, grados, alturas))
+        d, alto = rumbo(j), altura(j)
         # El ángulo, desde el eje, en que la piel está a esa altura.
         mejor = None
         for k in range(20, 150):
@@ -890,8 +958,14 @@ def panuelo(cuerpo, rig, centro, medidas_, quien, mat):
             toca = piel.ray_cast(centro + q * 0.25, -q, 0.24)[0]
             if toca and (mejor is None or abs(toca.z - alto) < mejor[0]):
                 mejor = (abs(toca.z - alto), th)
-        borde = mejor[1]
-        bordes.append(borde)
+        bordes.append(mejor[1])
+    # Tras la oreja, algún rayo se cuela hasta el cuello y la tela bajaba en pico: manda lo que hacen los de al lado.
+    cerca = np.stack([np.roll(bordes, k) for k in range(-3, 4)])
+    bordes = np.where(np.abs(bordes - np.median(cerca, 0)) > 0.10, np.median(cerca, 0), bordes)
+    bordes = (np.roll(bordes, 1) + 2 * bordes + np.roll(bordes, -1)) / 4
+    for j, borde in enumerate(bordes):
+        a, d, alto = 2 * math.pi * j / n, rumbo(j), altura(j)
+        abs_a = min(a, 2 * math.pi - a)
         # El pelo que asoma, corto y pintado: patillas y nuca.
         baja = 0.004 + 0.016 * v.suave(math.radians(118), math.radians(150), abs_a)
         for th in np.linspace(borde, borde + 0.5, 40):

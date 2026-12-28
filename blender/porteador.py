@@ -97,15 +97,22 @@ def argumentos():
 
 
 def recortar_cuerpo(cuerpo, rig):
-    """La cabeza, el cuello, los antebrazos con las manos y los pies: lo que deja ver la ropa."""
+    """La cabeza, el cuello, los antebrazos con las manos y los pies: lo que deja ver la ropa. El codo sigue por dentro de la manga cada vez más fino: entero se salía al doblarlo, y sin él se veía el brazo cortado."""
     bm = bmesh.new()
     bm.from_mesh(cuerpo.data)
 
     def ve(p):
         cuello = (p.z > 1.375 and abs(p.x) < 0.115) or (p.z > 1.285 and p.y < 0 and abs(p.x) < 0.080)
-        return cuello or p.z < 0.135 or (abs(p.x) > 0.25 and cortesano.en_antebrazo(rig, p) > -0.10)
+        return cuello or p.z < 0.135 or (abs(p.x) > 0.25 and cortesano.en_antebrazo(rig, p) > -0.22)
 
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if not ve(f.calc_center_median())], context="FACES")
+    codo, muneca = v.hueso(rig, "LeftForeArm"), v.hueso(rig, "LeftHand")
+    for w in bm.verts:
+        t = cortesano.en_antebrazo(rig, w.co)
+        if abs(w.co.x) > 0.25 and w.co.z > 0.5 and t < 0.06:
+            eje = codo.lerp(muneca, t)
+            eje.x = math.copysign(eje.x, w.co.x)
+            w.co = w.co.lerp(eje, 0.55 * v.suave(0.06, -0.12, t))
     for f in bm.faces:
         f.material_index = 0
     bm.to_mesh(cuerpo.data)
@@ -170,7 +177,8 @@ def cabeza(nombre, quien, cuerpo, rig, canamo):
     medidas = rostro.Medidas(cuerpo)
     orilla, eje = sayal.panuelo(cuerpo, rig, centro, medidas, quien["panuelo"] | {"colores": quien["ropa"]["colores"]}, canamo)
     pintar = retrato.pintar(suyo, quien["tono"])
-    rostro.hornear(cuerpo, medidas, quien["tono"], orilla, (centro, eje), np.array((0.024, 0.019, 0.017)), pintar, fuerza_relieve=0.8, orilla=0.0028, sombra=0.80, patillas=retrato.patillas(medidas, quien["cara"]["oreja"]))
+    rostro.hornear(cuerpo, medidas, quien["tono"], orilla, (centro, eje), np.array((0.024, 0.019, 0.017)), pintar, fuerza_relieve=0.8, sombra=0.80,
+                   fotos=lambda: (suyo.media, (retrato.de_perfil(suyo, cuerpo, medidas), retrato.de_manos(suyo, cuerpo, rig, palma=True), retrato.de_manos(suyo, cuerpo, rig))))
     return medidas
 
 

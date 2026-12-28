@@ -15,7 +15,7 @@ export const CAMINO = {
 
 /** El patio por su cara de dentro; al sur no hay muro sino un foso, que se cruza por el camino. */
 export const PATIO = { x: 86, z0: -71, z1: 25 } as const;
-const FOSO = { z: 28.1, medio: 2.7, hondo: 1.7, paso: 2.7 };
+export const FOSO = { z: 28.1, medio: 2.7, hondo: 1.7, paso: 2.7 };
 
 const suave = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
