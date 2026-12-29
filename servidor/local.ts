@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Plugin } from 'vite';
+import { registro } from './registros.ts';
 import { atender, conQuien, PeticionMala, type Claves } from './charla.ts';
 
 const LETRAS_MAXIMAS = 100_000;
@@ -22,6 +23,11 @@ export function charlaLocal(claves: Claves): Plugin {
             if (cuerpo.length > LETRAS_MAXIMAS) throw new PeticionMala('Demasiado largo');
           }
           const datos: unknown = JSON.parse(cuerpo);
+          const apunte = registro(datos);
+          if (apunte) {
+            vite.config.logger.info(apunte);
+            return void respuesta.end();
+          }
           // Se leen cada vez: así se retoca la ficha y se nota en la siguiente frase.
           const quien = conQuien(datos);
           const [ficha, mundo] = await Promise.all([leer(`${quien}.json`), leer('mundo.md')]);

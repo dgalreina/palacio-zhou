@@ -11,6 +11,7 @@ import {
   positionViewDirection,
   roughness,
   smoothstep,
+  uniform,
   vec3,
 } from 'three/tsl';
 
@@ -61,7 +62,7 @@ class LuzPiel extends THREE.PhysicalLightingModel {
     difusa.addAssign(dispersa.mul(luz).mul(lambert(diffuseColor.rgb)));
     const grasa: Vec3 = BRDF_GGX({ lightDirection: direccion, f0: vec3(0.028), f90: float(1), roughness: float(PIEL_GRASA_RUGOSIDAD) }) as unknown as Vec3;
     const cuanta = this.empolvada ? smoothstep(0.62, 0.36, roughness as unknown as THREE.Node<'float'>).mul(1.7).add(0.2) : float(1);
-    reflejo.addAssign(normalView.dot(direccion).clamp().mul(luz).mul(grasa).mul(cuanta).mul(PIEL_GRASA * this.grasa));
+    reflejo.addAssign(normalView.dot(direccion).clamp().mul(luz).mul(grasa).mul(cuanta).mul(uniform(PIEL_GRASA * this.grasa)));
   }
 }
 
@@ -92,14 +93,14 @@ class LuzPelo extends THREE.PhysicalLightingModel {
       return alinea.mul(alinea).oneMinus().max(0).sqrt().pow(cierra).mul(smoothstep(-1, 0, alinea));
     };
     // Cada hebra desvía un poco la banda: así se rompe en hilos.
-    const suelta = color.g.mul(this.hebras).fract().sub(0.5).mul(0.16);
+    const suelta = color.g.mul(uniform(this.hebras)).fract().sub(0.5).mul(0.16);
     const cara = normalView.dot(direccion);
-    const envuelve = cara.mul(1 - this.vuelta).add(this.vuelta).clamp();
+    const envuelve = mix(cara, 1, uniform(this.vuelta)).clamp();
     difusa.addAssign(envuelve.mul(luz).mul(lambert(color)).mul(0.85));
     const brillo = vec3(banda(suelta.add(0.08), 110))
       .mul(PELO_FUERA)
       .add(color.mul(banda(suelta.sub(0.12), 22)).mul(PELO_DENTRO));
-    reflejo.addAssign(brillo.mul(smoothstep(-0.1, 0.5, cara)).mul(luz).mul(this.lustre));
+    reflejo.addAssign(brillo.mul(smoothstep(-0.1, 0.5, cara)).mul(luz).mul(uniform(this.lustre)));
   }
 }
 
@@ -113,6 +114,11 @@ export class MaterialPiel extends THREE.MeshStandardNodeMaterial {
   empolvada = false;
   /** Cuánto brilla: menos la piel curtida, de poro seco. */
   grasa = 1;
+
+  // Three.js no distingue un número de otro al repartir programas, y estos van con él.
+  override customProgramCacheKey() {
+    return `${super.customProgramCacheKey()}/${this.empolvada}/${this.grasa}`;
+  }
 
   override setupLightingModel() {
     return new LuzPiel(this.empolvada, this.grasa);
@@ -133,6 +139,10 @@ export class MaterialPelo extends THREE.MeshStandardNodeMaterial {
   vuelta = 0.3;
   /** Lo que cambia su color a la luz directa: si se aclara para la sombra, al sol hay que deshacerlo. */
   alSol: Vec3 = vec3(1);
+
+  override customProgramCacheKey() {
+    return `${super.customProgramCacheKey()}/${this.hebras}/${this.lustre}/${this.vuelta}`;
+  }
 
   override setupLightingModel() {
     return new LuzPelo(this.hebras, this.lustre, this.vuelta, this.alSol);

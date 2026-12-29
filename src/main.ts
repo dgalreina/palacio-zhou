@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
 import { Ajustes } from './ajustes';
 import { podarArboles } from './arboles';
-import { alta, aPosta, elegirCalidad, noPudo, renunciar, vigilarCalidad } from './calidad';
+import { alta, aPosta, elegirCalidad, movil, noPudo, renunciar, vigilarCalidad } from './calidad';
 import { CamaraOrbital } from './camara';
 import { paso } from './campo';
 import { Charlas } from './charla';
@@ -57,7 +57,7 @@ await renderer.init().catch((error) => {
   throw error;
 });
 cargarCon(renderer);
-contarProgramas((renderer.backend as unknown as { device?: GPUDevice }).device);
+contarProgramas((renderer.backend as unknown as { device?: GPUDevice }).device, movil ? 1 : 4);
 
 const { escena, lista: palacio } = crearEscena();
 const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
@@ -113,8 +113,25 @@ async function graficaLibre() {
   gl.deleteSync(aviso);
 }
 
-/** Cuántas cosas nuevas se dibujan de golpe durante la carga. Con WebGPU ya vienen preparadas: todas. */
-const TANDA = (renderer.backend as unknown as { device?: GPUDevice }).device ? Infinity : 4;
+/** Cuántas cosas nuevas se dibujan de golpe durante la carga. Con WebGPU solo falta la sombra de cada una. */
+const TANDA = 4;
+
+/** Lo que se dibuja cada vez: primero nada, que ya prepara los efectos de imagen; luego lo quieto, por sitios, y al final las personas, pieza a pieza. */
+function tandas() {
+  const conWebGPU = !!(renderer.backend as unknown as { device?: GPUDevice }).device;
+  const sitios = new Map<THREE.Object3D, THREE.Object3D[]>();
+  const sueltas: THREE.Object3D[] = [];
+  for (const raiz of escena.children) {
+    raiz.traverseVisible((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (!conWebGPU || o instanceof THREE.SkinnedMesh) sueltas.push(o);
+      else if (!sitios.get(raiz)?.push(o)) sitios.set(raiz, [o]);
+    });
+  }
+  const lista = [[], ...sitios.values()];
+  for (let i = 0; i < sueltas.length; i += TANDA) lista.push(sueltas.slice(i, i + TANDA));
+  return lista;
+}
 
 /** Dibuja una vez todo el palacio, también lo que no se ve, para que nada aparezca tarde ni dé tirones. */
 async function prepararTodo() {
@@ -145,14 +162,13 @@ async function prepararTodo() {
   ronda.recibirla(jugadora.grupo.position);
   await respiro();
   // La primera vez que se dibuja cada cosa cuesta: de pocas en pocas, la página no se queda parada.
-  const mallas: THREE.Object3D[] = [];
-  escena.traverseVisible((o) => o instanceof THREE.Mesh && mallas.push(o));
-  for (const m of mallas) m.visible = false;
-  for (let i = 0; i < mallas.length; i += TANDA) {
-    for (const m of mallas.slice(i, i + TANDA)) m.visible = true;
+  const lista = tandas();
+  for (const m of lista.flat()) m.visible = false;
+  for (const [i, tanda] of lista.entries()) {
+    for (const m of tanda) m.visible = true;
     await medir('Primer dibujo, con sombras', () => acabado.render());
     await medir('Esperar a la gráfica', graficaLibre);
-    avanzar(0.88 + 0.06 * Math.min(1, (i + TANDA) / mallas.length));
+    avanzar(0.88 + (0.06 * (i + 1)) / lista.length);
     await respiro();
   }
   acabaPaso('sombras', 'primeros fotogramas');

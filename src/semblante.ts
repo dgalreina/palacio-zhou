@@ -102,9 +102,8 @@ function arrastre(x: number, b: number, c: number, franca = false): Record<Rasgo
 export class Rostro {
   /** La que toca ahora. */
   semblante: Semblante = 'calma';
-  /** Lo que se mueve: la piel y, si la lleva, la barba. */
-  private readonly formas: number[][];
-  private readonly desde: number;
+  /** Lo que se mueve: la piel y, si la lleva, la barba. Los gestos van detrás de los que ya tuviera cada una, y la barba no parpadea. */
+  private readonly formas: { lista: number[]; desde: number }[];
   /** De 0 a 1, lo que se le alisa el entrecejo. */
   private readonly liso = uniform(0);
   /** De 0 a 1, lo que se le marcan el pliegue de la nariz a la boca y las dos rayas del entrecejo. */
@@ -120,8 +119,8 @@ export class Rostro {
   ) {
     const { cuerpo, barba, cara, ceja } = medidasCara(modelo)!;
     const entrecejo = new Float32Array(cuerpo.geometry.attributes.position!.count);
-    this.desde = cuerpo.geometry.morphAttributes.position!.length;
     const mallas = barba ? [cuerpo, barba] : [cuerpo];
+    const desde = mallas.map((malla) => malla.geometry.morphAttributes.position!.length);
     for (const malla of mallas) {
       const p = malla.geometry.attributes.position!;
       const formas = RASGOS.map(() => new Float32Array(p.count * 3));
@@ -145,7 +144,7 @@ export class Rostro {
     material.colorNode = (material.colorNode as THREE.Node<'vec4'>).add(suave.sub(nitido).mul(cuanto));
     if (suyas) material.colorNode = (material.colorNode as THREE.Node<'vec4'>).mul(surcar(cara, ceja, this.surcos));
     for (const malla of mallas) malla.updateMorphTargets();
-    this.formas = mallas.map((malla) => malla.morphTargetInfluences!);
+    this.formas = mallas.map((malla, i) => ({ lista: malla.morphTargetInfluences!, desde: desde[i]! }));
   }
 
   /** De 0 a 1, lo que cierra los ojos, lo que abre la boca y lo que saca los labios. */
@@ -168,7 +167,7 @@ export class Rostro {
     for (const c of CANALES) this.pose[c] = damp(this.pose[c], (cara[c] ?? 0) * this.viveza * (hablando && /boca|redonda/.test(c) ? 0.2 : 1), /baja|ladea|aparta/.test(c) ? 3.2 : 6.5, dt);
     this.liso.value = THREE.MathUtils.clamp(-1.8 * this.pose.frunce, 0, 1);
     this.surcos.value.set(THREE.MathUtils.clamp(this.pose.sonrie, 0, 1.5), THREE.MathUtils.clamp(this.pose.frunce * 0.6, 0, 1.2));
-    for (const formas of this.formas) RASGOS.forEach((r, f) => (formas[this.desde + f] = this.pose[r] * (r === 'aprieta' ? 1 - Math.min(1, habla * 3) : 1)));
+    for (const { lista, desde } of this.formas) RASGOS.forEach((r, f) => (lista[desde + f] = this.pose[r] * (r === 'aprieta' ? 1 - Math.min(1, habla * 3) : 1)));
   }
 }
 

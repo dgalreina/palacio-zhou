@@ -55,7 +55,7 @@ async function levantarPalacio(escena: THREE.Scene) {
     cargarTextura('palacio-luz.webp'),
     cargarModelo('palacio.glb'),
     cielos.then((cielo) => plantarArboles(cielo, CIELO_FUERZA)),
-    cargarTextura('mies.webp'),
+    cargarTextura('mies.webp', 'color-transparente'),
     cielos.then((cielo) => traerPalanquin(cielo, CIELO_FUERZA)),
   ]);
 
@@ -68,8 +68,7 @@ async function levantarPalacio(escena: THREE.Scene) {
   const templado = templar(cielo);
   vestirPalacio(palacio.scene, luz, cielo, templado);
   // La mitad del este es la del oeste en un espejo.
-  const reflejo = palacio.scene.clone();
-  reflejo.scale.x = -1;
+  const reflejo = espejo(palacio.scene);
   enderezarSuelos(reflejo);
   // El camino pasa justo por el eje y va entero.
   reflejo.getObjectByName('camino')?.removeFromParent();
@@ -191,6 +190,46 @@ function crearSol() {
 }
 
 /** En el reflejo el dibujo del suelo saldría al revés, y en el eje se vería la simetría: se le da la vuelta. */
+/** Cómo se llama la mitad del este. */
+const ESPEJO = 'espejo';
+
+/**
+ * La otra mitad, con los puntos ya cambiados de lado. Con una escala de -1 saldría igual, pero sus caras quedan del revés y
+ * la gráfica tendría que preparar otra vez cada material: 24 programas de más.
+ */
+function espejo(mitad: THREE.Object3D) {
+  const otra = mitad.clone();
+  otra.name = ESPEJO;
+  const hechas = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  otra.traverse((o) => {
+    o.position.x *= -1;
+    o.quaternion.set(o.quaternion.x, -o.quaternion.y, -o.quaternion.z, o.quaternion.w);
+    if (!(o instanceof THREE.Mesh)) return;
+    if (!hechas.has(o.geometry)) hechas.set(o.geometry, voltear(o.geometry));
+    o.geometry = hechas.get(o.geometry)!;
+  });
+  return otra;
+}
+
+/** Cambia de lado una pieza. El dibujo y la luz son los mismos, y no se copian. */
+function voltear(pieza: THREE.BufferGeometry) {
+  const nueva = new THREE.BufferGeometry();
+  for (const [nombre, a] of Object.entries(pieza.attributes)) nueva.setAttribute(nombre, a);
+  for (const nombre of ['position', 'normal']) {
+    const a = (pieza.attributes[nombre] as THREE.BufferAttribute).clone();
+    for (let i = 0; i < a.count; i++) a.setX(i, -a.getX(i));
+    nueva.setAttribute(nombre, a);
+  }
+  const caras = pieza.index!.clone();
+  for (let i = 0; i < caras.count; i += 3) {
+    const b = caras.getX(i + 1);
+    caras.setX(i + 1, caras.getX(i + 2));
+    caras.setX(i + 2, b);
+  }
+  nueva.setIndex(caras);
+  return nueva;
+}
+
 function enderezarSuelos(reflejo: THREE.Object3D) {
   reflejo.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || (o.name !== 'patio' && o.parent?.name !== 'terraza' && o.name !== 'terraza')) return;
@@ -206,7 +245,7 @@ function variar(original: THREE.MeshStandardMaterial, fuerza: number) {
   const material = new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(material, original);
   material.name = original.name;
-  let tono: THREE.Node<'float'> = mx_noise_float(positionWorld.mul(0.55)).mul(fuerza).add(1);
+  let tono: THREE.Node<'float'> = mx_noise_float(positionWorld.mul(0.55)).mul(uniform(fuerza)).add(1);
   if (original.name === 'revoque') {
     let pie: THREE.Node<'float'> = float(0);
     for (const y of PIES) pie = pie.add(smoothstep(0.6, 0.2, positionWorld.y.sub(y)).mul(smoothstep(-0.02, 0, positionWorld.y.sub(y))));
@@ -287,7 +326,7 @@ export function guardarMuebles(escena: THREE.Scene, camara: THREE.Vector3) {
     const muebles = mitad.getObjectByName('muebles');
     if (!muebles) continue;
     enSuMitad.copy(camara);
-    enSuMitad.x *= mitad.scale.x;
+    if (mitad.name === ESPEJO) enSuMitad.x *= -1;
     // Desde el patio, abajo, el suelo de la terraza los tapa.
     muebles.visible = camara.y > SALON.y0 - 1 && cajaSalon.distanceToPoint(enSuMitad) < MUEBLES_LEJOS;
   }

@@ -124,7 +124,7 @@ function darPoros(piel: MaterialPiel, seca: number) {
   const suma = vec3(relieve.xy.add(poro.xy.sub(0.5).mul(2 * POROS_FUERZA).mul(enPiel)), relieve.z).normalize();
   piel.normalNode = normalMap(suma.mul(0.5).add(0.5), vec2(piel.normalScale.x, piel.normalScale.y));
   piel.colorNode = color.mul(poro.b.mul(enPiel).mul(0.07).oneMinus());
-  piel.roughnessNode = texture(piel.roughnessMap!).g.mul(piel.roughness).add(poro.b.mul(enPiel).mul(0.12)).add(enPiel.mul(seca));
+  piel.roughnessNode = texture(piel.roughnessMap!).g.mul(piel.roughness).add(poro.b.mul(enPiel).mul(0.12)).add(enPiel.mul(uniform(seca)));
 }
 
 /** Suma la trama del tejido, que solo se ve de cerca, al relieve de los pliegues. */
@@ -134,7 +134,7 @@ function tejer(material: THREE.MeshStandardMaterial) {
   THREE.MeshStandardMaterial.prototype.copy.call(tejido, material);
   tejido.name = material.name;
   const pliegues = texture(material.normalMap!).xyz.mul(2).sub(1);
-  const hilos = texture(trama, uv().mul(vec2(...TRAMA_TELAS[material.name]!))).xyz.mul(2).sub(1);
+  const hilos = texture(trama, uv().mul(uniform(new THREE.Vector2(...TRAMA_TELAS[material.name]!)))).xyz.mul(2).sub(1);
   const suma = vec3(pliegues.xy.add(hilos.xy.mul(TRAMA_FUERZA)), pliegues.z).normalize();
   tejido.normalNode = normalMap(suma.mul(0.5).add(0.5), vec2(material.normalScale.x, material.normalScale.y));
   return tejido;
@@ -295,6 +295,9 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
   return nuevo;
 }
 
+/** Lo que no da sombra porque no se vería: va pegado a la piel o al pelo, que ya la dan. */
+const SIN_SOMBRA = /(eyelashes02|^ojo|^pelo-raiz|^raya)$/;
+
 const sitio = new THREE.Vector3();
 
 /** Materiales de una persona, iluminados por el sitio donde está. */
@@ -333,7 +336,7 @@ export class Figura {
         }
         o.material = material;
         // Es casi transparente: con sombra entera apagaría la falda que lleva debajo.
-        if (/^(gasa|hilo)$/.test(material.name) || (maquillada && material.name === 'lazo')) o.castShadow = false; // La de los cabos, al andar, salía a motas.
+        if (/^(gasa|hilo)$/.test(material.name) || SIN_SOMBRA.test(material.name) || (maquillada && material.name === 'lazo')) o.castShadow = false; // La de los cabos, al andar, salía a motas.
         // El tupé se hacía a sí mismo una sombra de borde duro; la cabeza ya la da el cráneo que hay debajo.
         if (material.name === 'pelo-capa') {
           o.castShadow = false;

@@ -10,7 +10,7 @@ const ELEGIDA = 'calidad';
 const EN_MARCHA = 'calidad-en-marcha';
 
 /** Un móvil o una tableta. Algunos dicen que tienen ratón (por el lápiz) y el iPad se hace pasar por un Mac: por eso no basta con mirar los dedos. */
-const movil = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export const movil = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 /** Lo elegido se recuerda siempre en un ordenador y solo durante la visita en un móvil. */
 const almacen = (que: string) => (movil && que === ELEGIDA ? sessionStorage : localStorage);

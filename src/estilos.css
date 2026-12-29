@@ -526,3 +526,7 @@ body:has(> #modo) > #medidas {
 #aviso[hidden] {
   display: none;
 }
+
+.ajustes a {
+  color: inherit;
+}

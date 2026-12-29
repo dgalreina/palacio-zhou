@@ -225,14 +225,28 @@ function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, es
 
 function dejarCrecer(barba: THREE.Mesh, cara: Cara, p: Puntos, sigue: ArrayLike<number>, piel: readonly number[], ceja: number, sube: number) {
   const q = llevar(barba.geometry, cara);
+  // Ordenada por alturas, basta mirar hacia arriba y hacia abajo hasta que la altura sola ya quede más lejos: con las barbas largas, mirar toda la piel tardaba más de un segundo.
+  const orden = [...piel].sort((a, b) => p.getY(a) - p.getY(b));
+  const [px, py, pz] = [p.getX, p.getY, p.getZ].map((lee) => Float64Array.from(orden, (j) => lee.call(p, j))) as [Float64Array, Float64Array, Float64Array];
   const suya = Float32Array.from({ length: q.count }, (_, i) => {
-    let cerca = Infinity;
-    let w = 0;
-    for (const j of piel) {
-      const d = (p.getX(j) - q.getX(i)) ** 2 + (p.getY(j) - q.getY(i)) ** 2 + (p.getZ(j) - q.getZ(i)) ** 2;
-      if (d < cerca) [cerca, w] = [d, sigue[j]!];
+    const [x, y, z] = [q.getX(i), q.getY(i), q.getZ(i)];
+    let desde = 0;
+    for (let hasta = py.length; desde < hasta; ) {
+      const medio = (desde + hasta) >> 1;
+      if (py[medio]! < y) desde = medio + 1;
+      else hasta = medio;
     }
-    return w;
+    let cerca = Infinity;
+    let cual = -1;
+    const mira = (k: number) => {
+      const alto = (py[k]! - y) ** 2;
+      const d = (px[k]! - x) ** 2 + alto + (pz[k]! - z) ** 2;
+      if (d < cerca) [cerca, cual] = [d, k];
+      return alto < cerca;
+    };
+    for (let k = desde; k < py.length && mira(k); k++);
+    for (let k = desde - 1; k >= 0 && mira(k); k--);
+    return cual < 0 ? 0 : sigue[orden[cual]!]!;
   });
   deformar(barba, q, suya, ceja, sube);
 }

@@ -2,7 +2,8 @@
  * La pantalla de carga: descarga todo a la vez, dice qué está haciendo y por qué tanto por
  * ciento va, y si algo falla lo enseña en vez de quedarse parada.
  */
-import { acabar, anotar, bajado, empezarA, paso as acabaPaso, porDonde } from './registro';
+import { encenderCaja, mandar, mandarFallo } from './caja';
+import { acabar, anotar, avisarPasos, bajado, empezarA, paso as acabaPaso, porDonde } from './registro';
 
 const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'mies.webp', 'palacio-luz.webp', 'cielo.webp'] as const;
 export type Archivo = (typeof MODELOS)[number];
@@ -91,6 +92,7 @@ export function fallar(error: unknown, mensaje = 'Algo ha fallado al abrir el ju
   if (visto.has(error) || rota) return;
   visto.add(error);
   console.error(mensaje, error);
+  mandarFallo(error);
   clearTimeout(vigia);
   const causa = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   avisar(mensaje, `Paso: ${paso}\n${causa}`);
@@ -101,6 +103,7 @@ export function romper(error: Error, mensaje: string) {
   if (rota) return;
   visto.add(error);
   rota = true;
+  mandar('se cae la gráfica');
   clearTimeout(vigia);
   if (abierta) $('marcha').hidden = $('panel').hidden = true;
   pantalla.hidden = false;
@@ -216,6 +219,8 @@ export const archivo = (nombre: Archivo) => descargas.get(nombre)!;
 
 /** Empieza a cargar. Si la última vez se cortó, antes pregunta cómo seguir, y devuelve false. */
 export function empezar(): boolean {
+  avisarPasos(() => mandar('paso'));
+  encenderCaja();
   window.addEventListener('error', (e) => e.message && fallar(e.error ?? e.message));
   window.addEventListener('unhandledrejection', (e) => fallar(e.reason));
   $('reintentar').onclick = () => {

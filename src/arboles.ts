@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, BRDF_Lambert, cameraPosition, diffuseColor, materialColor, mix, mrt, mx_noise_float, normalView, normalViewGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, time, uv, vec3, vec4 } from 'three/tsl';
+import { attribute, BRDF_Lambert, cameraPosition, diffuseColor, materialColor, mix, mrt, mx_noise_float, normalView, normalViewGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, time, uniform, uv, vec3, vec4 } from 'three/tsl';
 import { dado } from './azar';
 import { HOJAS_NORMAL } from './acabado';
 import { SOL_DIRECCION } from './escena';
@@ -11,15 +11,16 @@ import { CAMPO, terreno } from './terreno.ts';
 
 type Vec3 = THREE.Node<'vec3'>;
 type Num = THREE.Node<'float'>;
+type Terna = readonly [number, number, number];
 
 /** Lo que guarda cada vértice: la luz del cielo que le llega, su tono y cuánto lo mueve el viento. */
 const datos = () => attribute('color', 'vec4') as unknown as THREE.Node<'vec4'>;
 
-/** Cuánto se mueven las hojas (metros), cuánto se rellena la copa de lejos y de qué tono a qué tono van, por especie. */
-const FOLLAJE: Record<Especie, { mece: number; tiembla: number; llena: number; tonos: [Vec3, Vec3] }> = {
-  sofora: { mece: 0.1, tiembla: 0.022, llena: 0.22, tonos: [vec3(0.86, 0.94, 0.9), vec3(1.3, 1.12, 0.85)] },
-  sauce: { mece: 0.42, tiembla: 0.02, llena: 0.22, tonos: [vec3(0.9, 0.98, 0.9), vec3(1.22, 1.1, 0.88)] },
-  cipres: { mece: 0.05, tiembla: 0.006, llena: 0.14, tonos: [vec3(0.88, 0.92, 0.9), vec3(1.15, 1.06, 0.85)] },
+/** Cuánto se mueven las hojas (metros), cuánto se rellena la copa de lejos y de qué tono a qué tono van, por especie. Van como datos (`uniform`), para que las tres compartan programa. */
+const FOLLAJE: Record<Especie, { mece: number; tiembla: number; llena: number; tonos: [Terna, Terna] }> = {
+  sofora: { mece: 0.1, tiembla: 0.022, llena: 0.22, tonos: [[0.86, 0.94, 0.9], [1.3, 1.12, 0.85]] },
+  sauce: { mece: 0.42, tiembla: 0.02, llena: 0.22, tonos: [[0.9, 0.98, 0.9], [1.22, 1.1, 0.88]] },
+  cipres: { mece: 0.05, tiembla: 0.006, llena: 0.14, tonos: [[0.88, 0.92, 0.9], [1.15, 1.06, 0.85]] },
 };
 
 /** Una hoja es fina: la que tiene el sol detrás se enciende, más viva y amarilla. */
@@ -67,9 +68,11 @@ function viento(mece: number, tiembla: number) {
   const fuerza = racha.abs().add(0.45);
   return p
     .add(vec3(entero, 0, entero.mul(-0.5)))
-    .add(rama.mul(suelta).mul(fuerza).mul(mece))
-    .add(temblor.mul(suelta).mul(fuerza).mul(tiembla));
+    .add(rama.mul(suelta).mul(fuerza).mul(uniform(mece)))
+    .add(temblor.mul(suelta).mul(fuerza).mul(uniform(tiembla)));
 }
+
+const tinte = (t: Terna) => uniform(new THREE.Vector3(...t));
 
 function hojasDe(especie: Especie, dibujo: THREE.Texture, cielo: THREE.Texture, fuerza: number) {
   const { mece, tiembla, llena, tonos } = FOLLAJE[especie];
@@ -81,9 +84,9 @@ function hojasDe(especie: Especie, dibujo: THREE.Texture, cielo: THREE.Texture, 
   const nivel = medida.dFdx().dot(medida.dFdx()).max(medida.dFdy().dot(medida.dFdy())).log2().mul(0.5).clamp(0, 7) as unknown as Num;
   // Las láminas que se ven de canto serían rayas: se desvanecen.
   const cara = positionView.dFdx().cross(positionView.dFdy()).normalize().dot(positionViewDirection).abs() as unknown as Num;
-  const alfa = lee.a.mul(nivel.mul(llena).add(1)).clamp().mul(smoothstep(0.06, 0.32, cara));
+  const alfa = lee.a.mul(nivel.mul(uniform(llena)).add(1)).clamp().mul(smoothstep(0.06, 0.32, cara));
   const { x: luz, y: tono } = datos();
-  const matiz = mix(tonos[0], tonos[1], tono.mul(tono)).mul(mx_noise_float(positionWorld.mul(0.35)).mul(0.16).add(1));
+  const matiz = mix(tinte(tonos[0]), tinte(tonos[1]), tono.mul(tono)).mul(mx_noise_float(positionWorld.mul(0.35)).mul(0.16).add(1));
   material.colorNode = vec4(lee.rgb.mul(matiz).mul(luz.mul(0.45).add(0.55)), alfa);
   material.aoNode = luz;
   // Bajo la copa todo es luz que ha atravesado otras hojas: sin ella, la sombra saldría negra.
@@ -119,7 +122,7 @@ const VARIANTES = [0, 1];
 
 /** Los árboles, cada uno en su sitio de src/plano.ts, y los del campo. */
 export async function plantarArboles(cielo: THREE.Texture, fuerza: number) {
-  const [vivero, dibujo] = await Promise.all([cargarModelo('arboles.glb'), cargarTextura('hojas.webp')]);
+  const [vivero, dibujo] = await Promise.all([cargarModelo('arboles.glb'), cargarTextura('hojas.webp', 'color-transparente')]);
   dibujo.flipY = false;
   dibujo.colorSpace = THREE.SRGBColorSpace;
   dibujo.anisotropy = 4;

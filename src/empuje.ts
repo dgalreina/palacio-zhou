@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { cos, mix, positionGeometry, sin, smoothstep, uniform, vec3 } from 'three/tsl';
 
+// Las medidas de cada uno van como datos (`uniform`) y no escritas en el programa: así Douzi y Shitou comparten el mismo, y el móvil prepara la mitad.
+
 /** Desde qué altura cuelga la tela, si no se dice otra, en metros del modelo. */
 const CADERA = 0.93;
 
@@ -28,14 +30,15 @@ export class Empuje {
     const p = positionGeometry;
     // Las mangas también bajan de la cadera, pero cuelgan más afuera y siguen al brazo.
     const suya = smoothstep(0.47, 0.4, p.x.abs());
-    const baja = smoothstep(this.cadera, 0.05, p.y).mul(suya);
+    const [cadera, media, reparte, fuerza] = [this.cadera, 0.55 * this.cadera, this.reparte, this.fuerza].map((n) => uniform(n));
+    const baja = smoothstep(cadera, 0.05, p.y).mul(suya);
     const pierna = (d: THREE.UniformNode<'vec2', THREE.Vector2>) =>
-      mix(d.x.mul(smoothstep(this.cadera, 0.55 * this.cadera, p.y)), d.y, smoothstep(0.55 * this.cadera, 0.08, p.y));
-    const adelanta = mix(pierna(this.derecha), pierna(this.izquierda), smoothstep(-this.reparte, this.reparte, p.x));
+      mix(d.x.mul(smoothstep(cadera, media, p.y)), d.y, smoothstep(media, 0.08, p.y));
+    const adelanta = mix(pierna(this.derecha), pierna(this.izquierda), smoothstep(reparte.negate(), reparte, p.x));
     // La pierna solo empuja la tela que tiene delante: por delante si avanza, por detrás si se atrasa.
     const delante = smoothstep(0.035 - 0.065 * this.amplia, 0.035 + 0.065 * this.amplia, p.z);
     const detras = smoothstep(-0.015 + 0.065 * this.amplia, -0.015 - 0.065 * this.amplia, p.z);
-    const empuje = adelanta.max(0).mul(delante).add(adelanta.min(0).mul(detras)).mul(this.fuerza).mul(suya);
+    const empuje = adelanta.max(0).mul(delante).add(adelanta.min(0).mul(detras)).mul(fuerza).mul(suya);
     const onda = sin(this.onda.x.add(p.y.mul(-7)).add(p.x.mul(9))).mul(this.onda.y).mul(baja);
     return vec3(
       this.rezago.x.mul(baja.pow(1.6)).add(onda.mul(0.6)),
@@ -65,14 +68,15 @@ export class Faldon extends Empuje {
 
   override nodo() {
     const p = positionGeometry;
-    const [dz, dy] = [p.z.sub(this.articulacion[0]), p.y.sub(this.articulacion[1])];
+    const radio = uniform(MUSLO * this.articulacion[1]);
+    const [dz, dy] = [p.z.sub(uniform(this.articulacion[0])), p.y.sub(uniform(this.articulacion[1]))];
     // La tela de en medio va con la pierna que más la empuja.
     const suya = this.muslos.mul(vec3(smoothstep(-0.13, -0.01, p.x), smoothstep(0.13, 0.01, p.x), 0).xy);
     const delante = suya.x.max(suya.y).max(0);
     const detras = suya.x.min(suya.y).min(0);
     const angulo = mix(detras, delante, smoothstep(-0.07, 0.05, dz));
     // Se dobla en la faja, no en la cadera: desde ahí corre a lo largo del muslo, cada vez más pegada a él.
-    const cuelga = dy.max(this.faja - this.articulacion[1]);
+    const cuelga = dy.max(uniform(this.faja - this.articulacion[1]));
     const baja = cuelga.sub(dy);
     const holgura = angulo.abs().min(1).mul(0.03).mul(smoothstep(-0.07, 0.05, dz).mul(2).sub(1));
     const [s, c] = [sin(angulo), cos(angulo)];
@@ -80,11 +84,10 @@ export class Faldon extends Empuje {
     // En cuclillas no vuela: el bajo se posa en el muslo, que abulta más hacia fuera.
     const sentado = smoothstep(0.85, 1.5, angulo);
     const suelta = dz.add(holgura);
-    const subido = mix(dz.mul(c).add(cuelga.mul(s)), mix(suelta, smoothstep(0, 0.075, dz).mul(MUSLO * this.articulacion[1]), sentado), smoothstep(0, 1, baja.div(mix(0.16, 0.06, sentado))));
+    const subido = mix(dz.mul(c).add(cuelga.mul(s)), mix(suelta, smoothstep(0, 0.075, dz).mul(radio), sentado), smoothstep(0, 1, baja.div(mix(0.16, 0.06, sentado))));
     const abulta = p.x.sign().mul(smoothstep(0.05, 0.13, p.x.abs())).mul(smoothstep(0, 0.07, baja)).mul(smoothstep(0.4, 1.4, delante)).mul(0.052);
     // Lo que pasa de la rodilla se dobla sobre ella y cae: recto, parecía una tabla.
-    const radio = MUSLO * this.articulacion[1];
-    const dobla = corrido.sub(this.rodilla * 0.9).max(0).div(radio).mul(sentado);
+    const dobla = corrido.sub(uniform(this.rodilla * 0.9)).max(0).div(radio).mul(sentado);
     const largo = corrido.add(sin(dobla).sub(dobla).mul(radio));
     const alto = subido.sub(cos(dobla).oneMinus().mul(radio));
     return super.nodo().add(vec3(abulta, alto.mul(s).sub(largo.mul(c)).sub(dy), largo.mul(s).add(alto.mul(c)).sub(dz)));

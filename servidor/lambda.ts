@@ -7,6 +7,7 @@ import shen from '../personajes/shen.json';
 import shitou from '../personajes/shitou.json';
 import { atender, conQuien, PeticionMala, type Claves } from './charla.ts';
 import type { Quien } from './personas.ts';
+import { registro } from './registros.ts';
 
 // Las conversaciones en internet: una Lambda con dirección propia que va soltando las frases según salen.
 
@@ -57,6 +58,11 @@ export const handler = awslambda.streamifyResponse(async (peticion, salida) => {
     if (peticion.requestContext.http.method === 'GET') await leerClaves();
     else {
       const datos: unknown = JSON.parse(Buffer.from(peticion.body ?? '', peticion.isBase64Encoded ? 'base64' : 'utf8').toString());
+      const apunte = registro(datos);
+      if (apunte) {
+        console.log(apunte);
+        return void responder(200).end();
+      }
       const quien = conQuien(datos);
       for await (const frase of atender(datos, { quien, ficha: JSON.stringify(FICHAS[quien], null, 2), mundo }, await leerClaves())) {
         respuesta ??= responder(200);

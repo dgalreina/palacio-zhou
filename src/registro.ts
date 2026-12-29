@@ -33,6 +33,13 @@ const ahora = () => performance.now() / 1000;
 const coma = (n: number) => n.toFixed(1).replace('.', ',');
 const $ = (id: string) => document.getElementById(id)!;
 
+/** Lo que aún no ha salido para el servidor (src/caja.ts). */
+let sinMandar: string[] = [];
+export const sacarRenglones = () => sinMandar.splice(0);
+/** Se avisa al acabar cada paso. */
+let alPasar = () => {};
+export const avisarPasos = (aviso: () => void) => void (alPasar = aviso);
+
 let ultimoPaso = 0;
 let pasoActual = 'bajar';
 let actual = 'Abriendo';
@@ -41,7 +48,9 @@ let desdeActual = 0;
 /** Un renglón en la lista, con lo que ha tardado si se sabe. */
 export function anotar(texto: string, s?: number) {
   if (total) return;
-  renglones.push(`${coma(ahora()).padStart(6)}  ${texto}${s === undefined ? '' : ` · ${coma(s)} s`}`);
+  const renglon = `${coma(ahora()).padStart(6)}  ${texto}${s === undefined ? '' : ` · ${coma(s)} s`}`;
+  renglones.push(renglon);
+  sinMandar.push(renglon);
   $('registro').textContent = renglones.slice(-RENGLONES).join('\n');
 }
 
@@ -53,6 +62,7 @@ export function paso(acaba: string, empieza = '') {
   pasos.push([acaba, s]);
   anotar(`— ${acaba}`, s);
   pasoActual = empieza;
+  alPasar();
 }
 
 /** Lo que se está haciendo ahora mismo, con su propio reloj. */
@@ -93,26 +103,72 @@ export function bajado(nombre: string, url: string, bytes: number, desde: number
 /** «renderPipeline_piel_344» es «piel». */
 const corto = (nombre = '') => nombre.replace(/^(render|compute)Pipeline_/, '').replace(/_\d+$/, '') || 'sin nombre';
 
-/** Cuenta y cronometra los programas que se le piden a la gráfica. No cambia el orden ni la manera de pedirlos. */
-export function contarProgramas(grafica: GPUDevice | undefined) {
+/** Lo que ocupa un punto de cada clase, en bytes. */
+const PUNTO: Record<string, number> = { r8unorm: 1, rg8unorm: 2, rgba16float: 8, rg32float: 8, rgba32float: 16, 'astc-4x4-unorm': 1, 'astc-4x4-unorm-srgb': 1, 'bc7-rgba-unorm': 1, 'bc7-rgba-unorm-srgb': 1, 'etc2-rgba8unorm': 1, 'etc2-rgba8unorm-srgb': 1 };
+const memoria = { texturas: 0, mallas: 0, pico: 0 };
+
+/** Suma la memoria que se le pide a la gráfica, y resta la que se suelta. */
+function contarMemoria(grafica: GPUDevice) {
+  const suyo = new WeakMap<object, [clase: 'texturas' | 'mallas', bytes: number]>();
+  const meter = <T extends { destroy(): void }>(cosa: T, clase: 'texturas' | 'mallas', bytes: number) => {
+    suyo.set(cosa, [clase, bytes]);
+    memoria[clase] += bytes;
+    memoria.pico = Math.max(memoria.pico, memoria.texturas + memoria.mallas);
+    const soltar = cosa.destroy;
+    cosa.destroy = () => {
+      const [de, cuanto] = suyo.get(cosa) ?? [clase, 0];
+      suyo.delete(cosa);
+      memoria[de] -= cuanto;
+      soltar.call(cosa);
+    };
+    return cosa;
+  };
+  const textura = grafica.createTexture;
+  grafica.createTexture = (receta) => {
+    const cosa = textura.call(grafica, receta);
+    let bytes = 0;
+    for (let i = 0; i < cosa.mipLevelCount; i++) bytes += Math.max(1, cosa.width >> i) * Math.max(1, cosa.height >> i);
+    return meter(cosa, 'texturas', bytes * cosa.depthOrArrayLayers * cosa.sampleCount * (PUNTO[cosa.format] ?? 4));
+  };
+  const deposito = grafica.createBuffer;
+  grafica.createBuffer = (receta) => meter(deposito.call(grafica, receta), 'mallas', receta.size);
+}
+
+/** Copia la receta entera, por dentro también, salvo lo que ya es de la gráfica. */
+function copiar<T>(cosa: T): T {
+  if (Array.isArray(cosa)) return cosa.map(copiar) as T;
+  if (typeof cosa !== 'object' || cosa === null || cosa instanceof GPUShaderModule || cosa instanceof GPUPipelineLayout) return cosa;
+  return Object.fromEntries(Object.entries(cosa).map(([k, v]) => [k, copiar(v)])) as T;
+}
+
+/**
+ * Cuenta y cronometra los programas que se le piden a la gráfica, y los pone en fila: Three.js los encarga todos a la vez y, con
+ * cien a medias, el iPhone se quedaba sin memoria y cerraba la página. `vias` son los que se montan a la vez.
+ */
+export function contarProgramas(grafica: GPUDevice | undefined, vias: number) {
   if (!grafica) return;
+  contarMemoria(grafica);
   let pedidos = 0;
   let hechos = 0;
-  let ultimo = 0;
-  const seguido = <R extends { label?: string }, P>(crear: (receta: R) => Promise<P>) => async (receta: R) => {
-    const nombre = corto(receta.label); // Three.js reutiliza la receta: después ya no estará.
+  const filas: Promise<unknown>[] = Array.from({ length: vias }, () => Promise.resolve());
+  const seguido = <R extends { label?: string }, P>(crear: (receta: R) => Promise<P>) => (receta: R) => {
+    const mia = copiar(receta); // Three.js vacía la receta y la reutiliza, y esta tiene que esperar su turno.
+    const fila = pedidos++ % vias;
+    const turno = filas[fila].then(() => montar(crear, mia));
+    filas[fila] = turno.catch(() => {});
+    return turno;
+  };
+  const montar = async <R extends { label?: string }, P>(crear: (receta: R) => Promise<P>, receta: R) => {
+    const nombre = corto(receta.label);
     const desde = ahora();
     const enPaso = pasoActual;
-    pedidos++;
+    empezarA(`Material ${hechos + 1} de ${pedidos}: ${nombre}`);
     try {
       return await crear.call(grafica, receta);
     } finally {
-      // Se piden todos a la vez: lo suyo es lo que ha pasado desde que acabó el anterior.
-      const s = ahora() - Math.max(desde, ultimo);
-      ultimo = ahora();
+      const s = ahora() - desde;
       hechos++;
       if (!total) programas.push({ nombre, paso: enPaso, s, parando: false });
-      empezarA(`Montando materiales: ${hechos} de ${pedidos}`);
       anotar(`Material ${hechos} de ${pedidos}: ${nombre}`, s);
     }
   };
@@ -175,6 +231,19 @@ export function acabar() {
   }
 }
 
+const enMegas = (bytes: number) => Math.round(bytes / 1e6);
+/** Cómo va, para la caja negra. */
+export const estado = () => ({
+  momento: total ? 'jugando' : 'cargando',
+  s: Math.round(ahora() * 10) / 10,
+  donde: total ? '' : `${pasoActual}: ${porDonde()}`,
+  programas: programas.length,
+  texturas: enMegas(memoria.texturas),
+  mallas: enMegas(memoria.mallas),
+  pico: enMegas(memoria.pico),
+  parada: Math.round(parado() * 10) / 10,
+});
+
 // --- Lo que se enseña ----------------------------------------------------------------
 
 const lista = (que: Cuanto[]) => que.map(([nombre, s]) => `${nombre} ${coma(s)}`).join(' · ');
@@ -195,6 +264,7 @@ export function resumen() {
     `  Pasos: ${lista(pasos)}`,
     `  Programas: ${programas.length || 'no se cuentan en WebGL'}${programas.length ? ` (${porPaso()})` : ''}`,
     `  Lo más lento: ${lista(lentos([...cosas, ...deFondo().map((p): Cuanto => [`material ${p.nombre}`, p.s])], 5))}`,
+    `  Memoria pedida a la gráfica: ${enMegas(memoria.texturas + memoria.mallas)} MB (texturas ${enMegas(memoria.texturas)})`,
     `  Página parada: ${coma(parado())} s${fallos.length ? ` · ${fallos.length} fallos: ${fallos[0]}` : ''}`,
   ].join('\n');
 }

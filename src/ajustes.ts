@@ -1,4 +1,5 @@
 import type * as THREE from 'three/webgpu';
+import { contarCaja } from './caja';
 import { alta, elegirCalidad } from './calidad';
 import { compatible } from './carga';
 import type { Charlas } from './charla';
@@ -57,7 +58,8 @@ export class Ajustes {
       <label>La carga<button id="copiar-carga" type="button">Copiar</button></label>
       <p>Copia lo que ha tardado cada archivo, cada modelo y cada programa de la gráfica.</p>
       <label>Lo hablado<button id="copiar" type="button">Copiar</button></label>
-      <p>Copia las últimas conversaciones y lo que recuerda cada uno. Solo están en este aparato.</p></div>`;
+      <p>Copia las últimas conversaciones y lo que recuerda cada uno. Solo están en este aparato.</p>
+      <p><a href="https://ludicon.com/sparkjs/" target="_blank" rel="noopener">Powered by spark.js⚡️</a></p></div>`;
     this.interruptor = this.fondo.querySelector('#medir')!;
     const calidad = this.fondo.querySelector<HTMLInputElement>('#calidad')!;
     calidad.checked = alta;
@@ -100,6 +102,7 @@ export class Ajustes {
       // Sin almacén, empieza apagado.
     }
     this.poner(medir);
+    contarCaja({ calidad: compatible ? 'compatible' : alta ? 'alta' : 'normal', grafica: grafica(renderer) });
   }
 
   get abierto() {
@@ -128,11 +131,12 @@ export class Ajustes {
 
   /** En cada fotograma, con lo que ha tardado de verdad. */
   actualizar(dt: number) {
-    if (this.letrero.hidden) return;
     this.tiempo += dt;
     this.imagenes++;
     this.peor = Math.max(this.peor, dt);
     if (this.tiempo < CADA) return;
+    contarCaja({ fps: Math.round(this.imagenes / this.tiempo) });
+    if (this.letrero.hidden) return void (this.tiempo = this.imagenes = this.peor = 0);
     const { triangles, drawCalls } = this.renderer.info.render;
     const { width, height } = this.renderer.domElement;
     const { espera } = this.charlas;
