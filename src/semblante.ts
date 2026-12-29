@@ -46,6 +46,7 @@ const CARAS_DAN: Partial<Record<Semblante, Cara>> = {
   sorpresa: { cejas: 1.55, frunce: -0.75, entorna: -0.06, boca: 0.45, redonda: 0.5, baja: -3 },
   pena: { arquea: 1.75, frunce: -0.3, apena: 1.25, entorna: 0.24, baja: 7, ladea: 4 },
   preocupado: { arquea: 1.45, frunce: 0.4, apena: 0.6, aprieta: 0.4, baja: 3 },
+  picaro: { sonrie: 0.5, media: 0.35, cejas: 0.25, ceja: 0.4, frunce: -0.45, entorna: 0.24, ladea: -3, aparta: 3 },
   enfado: { frunce: 1.45, aprieta: 0.9, apena: 0.7, entorna: 0.14, baja: 4 },
 };
 export const PROPIAS: Record<string, Partial<Record<Semblante, Cara>>> = { principe: CARAS_DAN };
