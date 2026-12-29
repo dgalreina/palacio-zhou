@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, mrt, positionLocal, time, vec3, vec4 } from 'three/tsl';
 import { dado } from './azar';
+import { trocear } from './trocear';
 import { alta } from './calidad';
 import { SOL_DIRECCION } from './escena';
 import { LLANO, MURALLA, RIO, terreno } from './terreno.ts';
@@ -298,7 +299,7 @@ export function crearCiudad(cielo: THREE.Texture, fuerza: number) {
   almacenes(m);
   barcas(m);
   plantar(azar, arbol);
-  const ciudad = new THREE.Mesh(m.forma(), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 1, envMap: cielo, envMapIntensity: fuerza * 0.7 }));
+  const casas = new THREE.Mesh(m.forma(), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 1, envMap: cielo, envMapIntensity: fuerza * 0.7 }));
 
   const forma = new THREE.BufferGeometry();
   forma.setAttribute('position', new THREE.Float32BufferAttribute(velos.puntos, 3));
@@ -316,6 +317,7 @@ export function crearCiudad(cielo: THREE.Texture, fuerza: number) {
   const velo = new THREE.Mesh(forma, material);
   const grupo = new THREE.Group();
   grupo.name = 'ciudad';
-  grupo.add(ciudad, velo);
+  // Por barrios: los que no se ven no se dibujan.
+  grupo.add(trocear(casas, (x, _, z) => (z < 80 ? (x < 0 ? 'oeste' : 'este') : Math.floor(x / 90))), velo);
   return grupo;
 }

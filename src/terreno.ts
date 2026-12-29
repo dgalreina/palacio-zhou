@@ -62,9 +62,31 @@ const alRio = (x: number, z: number) => Math.abs(z - curso(x) - 1.2 * Math.sin(x
 /** Lo que se aparta del patio. */
 export const lejosDelPatio = (x: number, z: number) => Math.hypot(Math.max(0, Math.abs(x) - PATIO.x), Math.max(0, z - PATIO.z1, PATIO.z0 - z));
 
-/** Donde se levanta el palacio 3: ahí la tierra está allanada y barrida. */
-export const SOLAR = { x0: -206, x1: -88, z0: -29, z1: 29 } as const;
-const alSolar = (x: number, z: number) => Math.hypot(Math.max(0, SOLAR.x0 - x, x - SOLAR.x1), Math.max(0, SOLAR.z0 - z, z - SOLAR.z1));
+/** Donde se levantan los palacios 3, 2 y 5: ahí la tierra está allanada y barrida. */
+export const SOLARES = [
+  { x0: -206, x1: -88, z0: -29, z1: 29 },
+  { x0: -306, x1: -173, z0: -111, z1: -60 },
+  { x0: -133, x1: -50, z0: -159, z1: -96 },
+] as const;
+const alSolar = (x: number, z: number) => Math.min(...SOLARES.map((s) => Math.hypot(Math.max(0, s.x0 - x, x - s.x1), Math.max(0, s.z0 - z, z - s.z1))));
+
+/** Sendas de tierra pisada de unos palacios a otros: de dónde a dónde va cada tramo, en [x, z]. */
+export const SENDAS = [
+  [[-157, 30], [-157, 35]],
+  [[-139, 30], [-139, 35]],
+  [[-157, 35], [-84, 33]],
+  [[-91, -99], [-91, -82]],
+  [[-91, -82], [-3, -79]],
+  [[-239.5, -56], [-239.5, -47]],
+  [[-239.5, -47], [-91, -82]],
+] as const;
+export const SENDA = { dentro: 0.9, fuera: 2.6 } as const;
+const aSenda = (x: number, z: number) =>
+  Math.min(...SENDAS.map(([[a, b], [c, d]]) => {
+    const [dx, dz] = [c - a, d - b];
+    const t = Math.min(1, Math.max(0, ((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(x - a - t * dx, z - b - t * dz);
+  }));
 
 /** Alrededor del patio: los otros patios, la cuesta y, pasada la muralla, la ladera y el llano. */
 function campo(x: number, z: number) {
@@ -90,7 +112,7 @@ export function hierba(x: number, z: number) {
   const { x0, x1, z0, z1 } = MURALLA;
   const muro = Math.min(x - x0, x1 - x, z - z0, z1 - z);
   const patios = 0.45 * suave(0, 16, lejosDelPatio(x, z)) + 0.35 * suave(30, 52, z);
-  return Math.max(suave(15, 2, muro), patios) * suave(2, 4.5, Math.abs(x)) * suave(0, 5, alSolar(x, z));
+  return Math.max(suave(15, 2, muro), patios) * suave(2, 4.5, Math.abs(x)) * suave(0, 5, alSolar(x, z)) * suave(SENDA.dentro, SENDA.fuera, aSenda(x, z));
 }
 
 /** De la muralla no se sale: la detiene el muro, y esto es por si acaso. */

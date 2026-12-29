@@ -49,18 +49,20 @@ export function crearEscena(): { escena: THREE.Scene; lista: Promise<void> } {
   return { escena, lista: levantarPalacio(escena) };
 }
 
+/** Los otros palacios de dentro de la muralla: van aparte, para no dibujar los que no se ven. */
+const OTROS = ['palacio2', 'palacio3', 'palacio5'] as const;
+
 async function levantarPalacio(escena: THREE.Scene) {
   const cielos = cargarTextura('cielo.webp').then((cielo) => {
     cielo.mapping = THREE.EquirectangularReflectionMapping;
     cielo.colorSpace = THREE.SRGBColorSpace;
     return cielo;
   });
-  const [cielo, luz, luzTres, palacio, tres, arboles, palanquin] = await Promise.all([
+  const [cielo, luz, palacio, otros, arboles, palanquin] = await Promise.all([
     cielos,
     cargarTextura('palacio-luz.webp'),
-    cargarTextura('palacio3-luz.webp'),
     cargarModelo('palacio.glb'),
-    cargarModelo('palacio3.glb'),
+    Promise.all(OTROS.map(async (cual) => { const [modelo, suLuz] = await Promise.all([cargarModelo(`${cual}.glb`), cargarTextura(`${cual}-luz.webp`)]); return { cual, modelo: modelo.scene, suLuz }; })),
     cielos.then((cielo) => plantarArboles(cielo, CIELO_FUERZA)),
     cielos.then((cielo) => traerPalanquin(cielo, CIELO_FUERZA)),
   ]);
@@ -68,28 +70,30 @@ async function levantarPalacio(escena: THREE.Scene) {
   escena.background = cielo;
   escena.backgroundIntensity = CIELO_FUERZA;
 
-  for (const mapa of [luz, luzTres]) {
+  for (const mapa of [luz, ...otros.map((o) => o.suLuz)]) {
     mapa.flipY = false;
     mapa.colorSpace = THREE.SRGBColorSpace;
     mapa.channel = 1;
   }
   const templado = templar(cielo);
-  // El palacio 3 viene sin dibujos: usa los del nuestro, y así comparten materiales y programas.
+  // Los otros palacios vienen sin dibujos: usan los del nuestro, y así comparten materiales y programas.
   const crudos = new Map<string, THREE.Material>();
   palacio.scene.traverse((o) => o instanceof THREE.Mesh && crudos.set(o.material.name, o.material));
-  tres.scene.traverse((o) => {
-    if (o instanceof THREE.Mesh) o.material = crudos.get(o.material.name)!;
-  });
-  tres.scene.name = 'palacio3';
   const copias: Copias = new Map();
   vestirPalacio(palacio.scene, luz, cielo, templado, copias);
-  vestirPalacio(tres.scene, luzTres, cielo, templado, copias);
+  for (const { cual, modelo, suLuz } of otros) {
+    modelo.name = cual;
+    modelo.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.material = crudos.get(o.material.name)!;
+    });
+    vestirPalacio(modelo, suLuz, cielo, templado, copias);
+  }
   // La mitad del este es la del oeste en un espejo.
   const reflejo = espejo(palacio.scene);
   enderezarSuelos(reflejo);
   // El camino pasa justo por el eje y va entero.
   reflejo.getObjectByName('camino')?.removeFromParent();
-  escena.add(palacio.scene, reflejo, tres.scene, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(templado, CIELO_FUERZA), crearCiudad(cielo, CIELO_FUERZA), crearRio(cielo, CIELO_FUERZA), crearMontes(), palanquin, arboles);
+  escena.add(palacio.scene, reflejo, ...otros.map((o) => o.modelo), crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(templado, CIELO_FUERZA), crearCiudad(cielo, CIELO_FUERZA), crearRio(cielo, CIELO_FUERZA), crearMontes(), palanquin, arboles);
 }
 
 /**
@@ -353,8 +357,9 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE
       copias.set(clave, material);
     }
     objeto.material = material;
-    // Las tejas no dan sombra: ya la da el techo que tienen debajo.
-    objeto.castShadow = grupo !== 'patio' && !TEJAS.has(original.name);
+    // De las tejas, solo da sombra la pendiente del tejado: las cobijas y los discos son miles y no la cambian.
+    // Y las piedras de la cumbrera, tampoco: el caballete que las sostiene no la da y saldrían dos manchas sueltas.
+    objeto.castShadow = grupo !== 'patio' && !(grupo === 'exterior' && original.name === 'piedra') && (original.name === 'canal' || !TEJAS.has(original.name));
   });
 }
 

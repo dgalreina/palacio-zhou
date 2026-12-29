@@ -5,7 +5,7 @@
 import { encenderCaja, mandar, mandarFallo } from './caja';
 import { acabar, anotar, avisarPasos, bajado, empezarA, paso as acabaPaso, porDonde } from './registro';
 
-const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'palacio3.glb', 'palacio3-luz.webp', 'palacio-luz.webp', 'cielo.webp'] as const;
+const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'palacio2.glb', 'palacio2-luz.webp', 'palacio3.glb', 'palacio3-luz.webp', 'palacio5.glb', 'palacio5-luz.webp', 'palacio-luz.webp', 'cielo.webp'] as const;
 export type Archivo = (typeof MODELOS)[number];
 
 /** Parte de la barra que se lleva la descarga. */

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, float, Fn, mix, mx_noise_float, output, positionWorld, smoothstep, time, transformNormalToView, vec3, vec4 } from 'three/tsl';
 import { dado } from './azar';
+import { trocear } from './trocear';
 import { SOL_DIRECCION } from './escena';
 import { RIO } from './terreno.ts';
 
@@ -142,9 +143,7 @@ export function crearMontes() {
     forma.setAttribute('luz', new THREE.Float32BufferAttribute(luces, 1));
     forma.setAttribute('velo', new THREE.Float32BufferAttribute(velos, 1));
     forma.setAttribute('falda', new THREE.Float32BufferAttribute(faldas, 1));
-    const cadena = new THREE.Mesh(forma, material);
-    cadena.frustumCulled = false;
-    montes.add(cadena);
+    montes.add(trocear(new THREE.Mesh(forma, material), (x, _, z) => Math.floor(Math.atan2(x, z) / 0.35)));
   });
   return montes;
 }

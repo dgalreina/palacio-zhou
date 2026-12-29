@@ -28,11 +28,16 @@ export type Forma =
   | 'campanas'
   | 'citara'
   | 'zocalo'
+  | 'tinaja'
+  | 'pozo'
+  | 'lena'
   /** Solo estorba: lo que se ve de ella lo ponen las fachadas, los suelos y los tejados. */
   | 'oculta';
 
 export interface Pieza extends Bloque {
   forma: Forma;
+  /** Un peldaño: hacia dónde mira, en el juego. */
+  mira?: 'x+' | 'x-' | 'z+' | 'z-';
 }
 
 export interface Planta {
@@ -83,6 +88,8 @@ export interface Faldon {
   cortes?: number[];
   /** De una galería que no va pegada a la terraza. */
   suelto?: boolean;
+  /** Altura de la terraza que tiene encima, si lleva filo de losas y no es la de 4,9 m. */
+  filo?: number;
 }
 
 /** Dos paños de seda recogidos a los lados de una puerta; `cara` es la de la pared y `fuera`, hacia dónde mira. */
@@ -197,7 +204,7 @@ export const nueva = () => ({
 export type Obra = ReturnType<typeof nueva>;
 
 /** El palacio que se está trazando, y dónde caen en el juego el borde oeste de su terraza y su frente. */
-let obra: Obra;
+export let obra: Obra;
 let [oeste, frente] = [0, 0];
 export function trazar(cual: Obra, borde: number, sur: number) {
   obra = cual;
@@ -288,10 +295,12 @@ export interface Alero {
   visto?: boolean;
   /** Tramo, a lo largo de `u`, sin techo plano: se ve el tejado por dentro. */
   abierto?: Rango;
+  filo?: number;
+  suelto?: boolean;
 }
 
 /** Galería contra una pared: columnas, viga, techo y faldón de teja. */
-export function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, columnas, vuelo, arriba, sitios, visto, abierto }: Alero) {
+export function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, columnas, vuelo, arriba, sitios, visto, abierto, filo, suelto }: Alero) {
   const n = normal(a, b);
   const d: Punto = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
   const alarga = (r: Remate, m: number) => (r === 'esquina' ? m : r === 'valle' ? -m : 0);
@@ -331,6 +340,8 @@ export function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo,
     y: y + techo + 0.15,
     alto: arriba - (y + techo + 0.15),
     ...(visto && { visto }),
+    ...(filo && { filo }),
+    ...(suelto && { suelto }),
     ...(abierto && { cortes: abierto.map(X) }),
   });
 }
@@ -357,6 +368,7 @@ export function escalinata(eje: 'u' | 'v', sentido: 1 | -1, centro: number, medi
     const lejos = borde + sentido * (cuantos - i) * huella;
     const fondo: Rango = [Math.min(lejos, lejos - sentido * huella), Math.max(lejos, lejos - sentido * huella)];
     bloque(forma, eje === 'v' ? ancho : fondo, alto, eje === 'v' ? fondo : ancho, true);
+    if (forma === 'peldano') obra.piezas.at(-1)!.mira = eje === 'v' ? (sentido < 0 ? 'z+' : 'z-') : sentido > 0 ? 'x+' : 'x-';
   };
   for (let i = 0; i < cuantos; i++) {
     const y = y0 + (i + 1) * alza;
@@ -394,6 +406,12 @@ export function escalinata(eje: 'u' | 'v', sentido: 1 | -1, centro: number, medi
 export function bronce(forma: 'ding' | 'lampara' | 'hu', u: number, v: number, y: number) {
   const [r, alto] = forma === 'ding' ? [0.45, 1] : forma === 'hu' ? [0.26, 0.8] : [0.16, 1.4];
   bloque(forma, [u - r, u + r], [y, y + alto], [v - r, v + r], true);
+}
+
+/** Cosas de patio: tinaja de barro, pozo o montón de leña. */
+export function trasto(forma: 'tinaja' | 'pozo' | 'lena', u: number, v: number, y = 0) {
+  const [mu, mv, alto] = { tinaja: [0.36, 0.36, 0.92], pozo: [0.85, 0.62, 0.7], lena: [1.1, 0.42, 0.95] }[forma];
+  bloque(forma, [u - mu, u + mu], [y, y + alto], [v - mv, v + mv], true);
 }
 
 /** Muro a lo largo de `eje`, abierto en los huecos y con dintel sobre ellos. `cara` es su obra. */

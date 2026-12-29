@@ -1,11 +1,16 @@
 // Vuelca a JSON la mitad oeste de src/plano.ts para que la lea blender/palacio.py.
 import { writeFileSync } from 'node:fs';
 import { mitad, RECINTO, SALON } from '../src/plano.ts';
+import { palacio2 } from '../src/palacio2.ts';
 import { palacio3 } from '../src/palacio3.ts';
+import { palacio5 } from '../src/palacio5.ts';
 import { CAMINO, hierba, hondura, terreno } from '../src/terreno.ts';
 
-/** De `a` a `b` en pasos de más o menos `paso`. */
-const linea = (a, b, paso) => Array.from({ length: Math.round((b - a) / paso) + 1 }, (_, i) => a + ((b - a) * i) / Math.round((b - a) / paso));
+/** De `a` a `b` en pasos de más o menos `paso`. El último es `b` justo: con -1,5999… el borde del patio caía al fondo del camino. */
+const linea = (a, b, paso) => {
+  const n = Math.round((b - a) / paso);
+  return Array.from({ length: n + 1 }, (_, i) => (i === n ? b : a + ((b - a) * i) / n));
+};
 // El patio va en cuadrícula hasta el borde del camino; justo en el borde ya está arriba.
 const xs = linea(RECINTO.x0, -CAMINO.medio, 1);
 const zs = linea(RECINTO.z0, RECINTO.z1, 1);
@@ -14,5 +19,5 @@ const tramos = linea(RECINTO.z0, RECINTO.z1, 0.5);
 const camino = { ...CAMINO, zs: tramos, y: tramos.map((z) => -hondura(z)) };
 
 writeFileSync(new URL('./plano.json', import.meta.url), JSON.stringify({ ...mitad, salon: SALON, recinto: { ...RECINTO, x1: 0 }, patio, camino }, null, 1));
-writeFileSync(new URL('./plano3.json', import.meta.url), JSON.stringify(palacio3, null, 1));
+for (const [cual, palacio] of [[2, palacio2], [3, palacio3], [5, palacio5]]) writeFileSync(new URL(`./plano${cual}.json`, import.meta.url), JSON.stringify(palacio, null, 1));
 console.log(`${mitad.piezas.length} piezas, ${mitad.tejados.length} tejados, ${mitad.faldones.length} faldones`);

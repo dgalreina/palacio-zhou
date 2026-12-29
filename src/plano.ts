@@ -1,6 +1,8 @@
 import type { Quien } from '../servidor/personas';
 import { CAMINO, MURALLA, PATIO, PUERTA, terreno } from './terreno.ts';
+import { palacio2 } from './palacio2.ts';
 import { palacio3 } from './palacio3.ts';
+import { palacio5 } from './palacio5.ts';
 import { alero, baranda, bloque, bronce, columna, cubierta, escalinata, fachada, GROSOR, hilera, muro, nueva, planta, PRETIL, suelo, tramo, trazar, viga, X, Z } from './trazado.ts';
 import type { Alero, Forma, Pieza, Planta, Puerta, Punto, Rango, Remate } from './trazado.ts';
 
@@ -551,7 +553,6 @@ function recinto() {
   // Caballones del camino hundido, que de paso son sus paredes.
   const { medio, hondo, bordillo } = CAMINO;
   pieza('oculta', [-medio - bordillo.ancho, -medio], [CAMINO.norte[0], CAMINO.sur[0]], [-hondo - 1, bordillo.alto]);
-  for (const v of [-4.6, -9]) bronce('ding', EJE - 4.1, v, 0);
 }
 
 recinto();
@@ -593,7 +594,11 @@ export const arboles: Arbol[] = [
   ...plantar('cipres', [[-6.6, 61], [6.6, 61, 0.95]]),
   // En los otros patios, lejos de donde irán los palacios 2, 3 y 5.
   ...plantar('sofora', [[118, -22, 1.05], [152, 18], [128, -98, 1.1], [172, -70, 0.95], [-245, -18, 1.08], [-150, -34], [-282, 28, 0.95], [-222, -146], [66, -128, 1.05], [28, -112, 0.95]]),
-  ...plantar('sauce', [[-118, -72, 1.05], [186, 40, 0.95], [-300, -96]]),
+  ...plantar('sauce', [[-118, -72, 1.05], [186, 40, 0.95], [-316, -44]]),
+  // Ante la escalinata del palacio 2.
+  ...plantar('sofora', [[-262, -44, 0.9], [-216, -43, 0.95]]),
+  // En el patio del palacio 5.
+  ...plantar('sofora', [[-111, -116, 0.8], [-71, -118, 0.85]]),
   // En fila, al este del patio; al oeste está la galería pintada.
   ...plantar('cipres', [-46, -35, -24, -13, -2, 9].flatMap((z, i): [number, number, number][] => [[81.5, z + 1, 0.92 + ((i * 3) % 5) * 0.05]])),
 ];
@@ -636,8 +641,23 @@ const muralla = (): Pieza[] => {
   ];
 };
 
-export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...palacio3.piezas, ...arboles.map(tronco), ...palanquin(), ...muralla()];
-export const cubiertas = [...techado, ...techado.map(espejo), ...palacio3.techado];
+/** Los otros palacios de dentro de la muralla. */
+const vecinos = [palacio2, palacio3, palacio5];
+
+export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...vecinos.flatMap((p) => p.piezas), ...arboles.map(tronco), ...palanquin(), ...muralla()];
+/** Las escaleras que suben a las terrazas, y las rampas al piso alto, de punta a punta: un paso antes del primer peldaño y otro después del último. */
+const tramos = [mitad, ...vecinos].flatMap((p) =>
+  p.escaleras.map(({ eje, sentido, centro, borde, largo, y0, y1 }) => {
+    const en = (d: number, y: number) => (eje === 'x' ? { x: borde + sentido * d, y, z: centro } : { x: centro, y, z: borde + sentido * d });
+    return { pie: en(largo + 1.2, y0), cima: en(-0.9, y1), recta: true };
+  }),
+);
+for (const r of mitad.rampas) {
+  const z = (r.fondo + r.escalones.z1) / 2;
+  tramos.push({ pie: { x: (r.x0 + r.x1) / 2, y: r.y0, z: r.entrada + 0.7 }, cima: { x: r.x1 + 1.1, y: SALON_ALTO.y0, z }, recta: false });
+}
+export const escaleras = [...tramos, ...tramos.filter((t) => t.pie.x > -78).map(({ pie, cima, recta }) => ({ recta, pie: { ...pie, x: -pie.x }, cima: { ...cima, x: -cima.x } }))];
+export const cubiertas = [...techado, ...techado.map(espejo), ...vecinos.flatMap((p) => p.techado)];
 export const puertas: Puerta[] = [...sol, ...sol.map((p) => ({ ...p, centro: -p.centro }))];
 /** Las rampas, con los candiles de su pared. */
 export const rampas = mitad.rampas.flatMap((r) => {

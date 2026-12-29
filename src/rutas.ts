@@ -7,7 +7,9 @@ export interface Punto {
   z: number;
 }
 
+/** Lado de la cuadrícula en que se tantea, y el de los trayectos largos. */
 const CELDA = 0.3;
+const CELDA_LARGA = 0.6;
 const RADIO = 0.32;
 /** Con menos sitio que este se puede pasar, pero prefiere ir por el medio. */
 const ANCHO = 0.6;
@@ -66,11 +68,22 @@ class Monton {
   }
 }
 
+export interface Escalera {
+  pie: Punto;
+  cima: Punto;
+  /** Sin recodos. */
+  recta?: boolean;
+}
+export type Veda = (p: Punto) => boolean;
+
 /** Busca por dónde ir andando de un sitio a otro sin salir del palacio. */
 export class Rutas {
+  private readonly escaleras: readonly Escalera[];
   private readonly casillas = new Map<number, Bloque[]>();
 
-  constructor(bloques: readonly Bloque[]) {
+  /** `escaleras`: las de las terrazas, para no tener que encontrarlas a tientas en los trayectos largos. */
+  constructor(bloques: readonly Bloque[], escaleras: readonly Escalera[] = []) {
+    this.escaleras = escaleras;
     for (const b of bloques) {
       for (let i = Math.floor((b.x0 - 1) / CASILLA); i <= Math.floor((b.x1 + 1) / CASILLA); i++) {
         for (let j = Math.floor((b.z0 - 1) / CASILLA); j <= Math.floor((b.z1 + 1) / CASILLA); j++) {
@@ -100,22 +113,67 @@ export class Rutas {
   }
 
   /** ¿Se puede ir derecho y con holgura? */
-  private derecho(a: Punto, b: Punto, minimo: number) {
+  private derecho(a: Punto, b: Punto, minimo: number, veda?: Veda) {
     const largo = Math.hypot(b.x - a.x, b.z - a.z);
     const pasos = Math.max(1, Math.ceil(largo / 0.2));
     let p: Punto | undefined = a;
     for (let k = 1; k <= pasos; k++) {
       p = this.paso(p, a.x + ((b.x - a.x) * k) / pasos, a.z + ((b.z - a.z) * k) / pasos, RADIO + 0.12, minimo);
-      if (!p) return false;
+      if (!p || veda?.(p)) return false;
     }
     return Math.abs(p.y - b.y) < ESCALON;
   }
 
-  /** El camino, en tramos rectos, o nada si no se puede llegar. Va cediendo el paso al juego. `minimo`: lo más bajo que pisa. */
-  async buscar(desde: Punto, hasta: Punto, ceder: () => Promise<void>, minimo = SUELO_MINIMO): Promise<Punto[] | undefined> {
+  /** Las escaleras por las que se baja de ahí hasta el suelo, de arriba abajo, eligiendo las que caen hacia `hacia`. */
+  private bajada(de: Punto, hacia: Punto) {
+    const lista: Escalera[] = [];
+    let p = de;
+    while (p.y > 1) {
+      const plano = (a: Punto, b: Punto) => Math.hypot(a.x - b.x, a.z - b.z);
+      const valen = this.escaleras.filter(({ pie, cima }) => cima.y > 1 && cima.y < p.y + 0.6 && pie.y < p.y - 1 && plano(cima, p) < 90);
+      if (!valen.length) break;
+      // Primero, las que están a su altura; de esas, la que menos rodeo dé.
+      const rodeo = ({ pie, cima }: Escalera) => 100 * Math.round(Math.abs(cima.y - p.y)) + plano(p, cima) + plano(pie, hacia);
+      const una = valen.reduce((a, b) => (rodeo(b) < rodeo(a) ? b : a));
+      lista.push(una);
+      p = una.pie;
+    }
+    return lista;
+  }
+
+  /** El camino, en tramos rectos, o nada si no se puede llegar. Va cediendo el paso al juego. `minimo`: lo más bajo que pisa; `veda`: por dónde no pasa. */
+  async buscar(desde: Punto, hasta: Punto, ceder: () => Promise<void>, minimo = SUELO_MINIMO, veda?: Veda): Promise<Punto[] | undefined> {
+    if (this.escaleras.length && minimo < 0 && Math.hypot(hasta.x - desde.x, hasta.z - desde.z) > 60) {
+      const [baja, sube] = [this.bajada(desde, hasta), this.bajada(hasta, desde)];
+      const igual = baja.length && sube.length && baja.at(-1)!.cima.y === sube.at(-1)!.cima.y && Math.hypot(baja.at(-1)!.cima.x - sube.at(-1)!.cima.x, baja.at(-1)!.cima.z - sube.at(-1)!.cima.z) < 60;
+      if (baja.length + sube.length && !igual) {
+        const paradas = [desde, ...baja.flatMap((e) => [e.cima, e.pie]), ...sube.reverse().flatMap((e) => [e.pie, e.cima]), hasta];
+        const camino: Punto[] = [];
+        for (let k = 1; k < paradas.length; k++) {
+          const [a, b] = [paradas[k - 1]!, paradas[k]!];
+          // Una escalera se sube derecha: a tientas, según dónde caiga la cuadrícula, los peldaños altos no salen.
+          if (this.escaleras.some((e) => e.recta && ((e.pie === a && e.cima === b) || (e.pie === b && e.cima === a)))) {
+            camino.push(b);
+            continue;
+          }
+          const parte = await this.tantear(a, b, ceder, minimo, veda);
+          if (!parte) return this.tantear(desde, hasta, ceder, minimo, veda);
+          camino.push(...parte.slice(k > 1 ? 1 : 0));
+        }
+        return camino;
+      }
+    }
+    return this.tantear(desde, hasta, ceder, minimo, veda);
+  }
+
+  private async tantear(desde: Punto, hasta: Punto, ceder: () => Promise<void>, minimo: number, veda?: Veda): Promise<Punto[] | undefined> {
+    // Si ya está dentro, o va dentro, que salga o llegue como pueda.
+    if (veda?.(desde) || veda?.(hasta)) veda = undefined;
     // Fuera del patio no hay casi nada que rodear: más derecho, y mucho menos que tantear.
-    const fuera = ({ x, z }: Punto) => z > PATIO.z1 || Math.abs(x) > PATIO.x;
+    const fuera = ({ x, z }: Punto) => z > PATIO.z1 || z < PATIO.z0 || Math.abs(x) > PATIO.x;
     const lejano = Math.hypot(hasta.x - desde.x, hasta.z - desde.z) > 60 && (fuera(desde) || fuera(hasta));
+    // Con la cuadrícula ancha no se suben escaleras: cada paso serían dos peldaños.
+    const celda = lejano && Math.max(desde.y, hasta.y) < 1 ? CELDA_LARGA : CELDA;
     const recto = lejano ? 2 : fuera(desde) && fuera(hasta) ? 1.5 : 1;
     const nodos = new Map<string, Nodo>();
     const pendientes = new Monton();
@@ -130,7 +188,7 @@ export class Rutas {
       if (n.visto) continue;
       n.visto = true;
       // Algo más que la celda: entre dos sitios de la misma baranda, la fila de en medio queda a 0,34.
-      if (lejos(n) < CELDA * 1.2 && Math.abs(n.y - hasta.y) < 0.6) {
+      if (lejos(n) < celda * 1.2 && Math.abs(n.y - hasta.y) < 0.6) {
         final = n;
         break;
       }
@@ -138,13 +196,14 @@ export class Rutas {
         for (let dj = -1; dj <= 1; dj++) {
           if (!di && !dj) continue;
           const [i, j] = [n.i + di, n.j + dj];
-          const [x, z] = [desde.x + i * CELDA, desde.z + j * CELDA];
+          const [x, z] = [desde.x + i * celda, desde.z + j * celda];
+          if (veda?.({ x, y: n.y, z })) continue;
           const p = this.paso(n, x, z, RADIO, minimo);
           if (!p) continue;
           const clave = `${i},${j},${Math.round(p.y / 2)}`;
           const antes = nodos.get(clave);
           if (antes?.visto) continue;
-          const coste = n.coste + Math.hypot(di, dj) * CELDA * (this.paso(p, x, z, ANCHO, minimo) ? 1 : PEGADO);
+          const coste = n.coste + Math.hypot(di, dj) * celda * (this.paso(p, x, z, ANCHO, minimo) ? 1 : PEGADO);
           if (antes && antes.coste <= coste) continue;
           const nuevo: Nodo = { ...p, i, j, coste, falta: coste + recto * lejos(p), de: n };
           nodos.set(clave, nuevo);
@@ -165,7 +224,7 @@ export class Rutas {
     for (let k = 0; k < puntos.length - 1; ) {
       let sigue = k + 1;
       for (let m = Math.min(puntos.length - 1, k + 40); m > k + 1; m -= 2) {
-        if (this.derecho(puntos[k]!, puntos[m]!, minimo)) {
+        if (this.derecho(puntos[k]!, puntos[m]!, minimo, veda)) {
           sigue = m;
           break;
         }

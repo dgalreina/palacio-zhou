@@ -131,8 +131,16 @@ export const ESPERA: Espera[] = [
   espera('puerta', 'la puerta del sur', 'dos hojas de madera muy altas, cerradas, y al otro lado se oye la ciudad', 3.2, 70, 0, ['jarras', 'descansa'], { lejos: true, paseo: true }),
   espera('patio-este', 'el patio grande del este', 'mucho sitio, silencio y una sófora vieja', 115.6, -19.5, 0.6, ['cuclillas', 'estira', 'visera'], { lejos: true, paseo: true }),
   espera('patio-oeste', 'el patio del palacio de poniente', 'la escalinata doble enfrente, sol toda la tarde y nadie que mande nada', -139.5, 38, AL_SOL, ['jarras', 'atras', 'visera'], { lejos: true, paseo: true }),
+  espera('patio-gobierno', 'el patio del palacio de los despachos', 'dos sóforas y tres tejados uno encima de otro', -236, -52, NORTE, ['visera', 'jarras', 'atras'], { lejos: true, paseo: true }),
+  espera('portal-norte', 'el portal de la casa del norte', 'por el portal se ve el patio, con su pozo y sus árboles', -88.5, -92, NORTE, ['atras', 'descansa', 'cuclillas'], { lejos: true, paseo: true }),
 ];
 
+/** Los palacios 3, 2 y 5, con sus galerías. */
+const VEDADOS = [
+  { x0: -203.3, x1: -92.7, z0: -26.3, z1: 22.3 },
+  { x0: -303.3, x1: -175.7, z0: -108.3, z1: -67.7 },
+  { x0: -129.9, x1: -52.1, z0: -155.9, z1: -96 },
+];
 /** Los porteadores no suben a los palacios ni pasan bajo ellos. */
 export const vedado = ({ x, z }: { x: number; z: number }) =>
-  (z < -11 && z > MURALLA.z0 / 2 && Math.abs(x) < 78) || (z < 22.3 && z > -26.3 && x < -92.7 && x > -203.3);
+  (z < -11 && z > MURALLA.z0 / 2 && Math.abs(x) < 78) || VEDADOS.some((v) => x > v.x0 && x < v.x1 && z > v.z0 && z < v.z1);

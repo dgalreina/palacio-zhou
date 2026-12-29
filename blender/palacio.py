@@ -5,11 +5,11 @@ La mitad este es su reflejo, y lo pone el juego.
 Uso:
   node blender/plano.mjs
   blender --background --python blender/palacio.py -- --salida public/modelos
-      [--muestras N] [--mapa LADO] [--blend SALIDA] [--tres]
+      [--muestras N] [--mapa LADO] [--blend SALIDA] [--otro 2|3|5]
 
 Genera palacio.glb, palacio-luz.webp (luz indirecta) y cielo.webp.
-Con --tres, el palacio nº 3 y la galería pintada (src/palacio3.ts): palacio3.glb,
-sin dibujos, que los toma el juego del otro, y palacio3-luz.webp.
+Con --otro N, uno de los otros palacios (src/palacio2.ts, palacio3.ts, palacio5.ts):
+palacioN.glb, sin dibujos, que los toma el juego del nuestro, y palacioN-luz.webp.
 Coordenadas de trabajo: las del juego (Y arriba, norte -Z); se pasan a Blender
 al crear cada malla.
 """
@@ -34,7 +34,7 @@ MAPA_ESCALA = 1.6  # valor de luz que corresponde al blanco del mapa
 SOL_COLOR = (1.0, 0.74, 0.46)
 JUNTO_A_PARED = 0.4
 # El nº 3 solo se ve por fuera y casi siempre de lejos: menos caras en lo que se repite.
-LIGERO = "--tres" in sys.argv
+LIGERO = "--otro" in sys.argv
 
 CANDIL = 0.5  # fuerza de los candiles de pared respecto a las lámparas de pie
 
@@ -859,6 +859,43 @@ def hu(alero, x, y, z):
         aro(alero, "bronce", (x + s * 0.165, y + 0.52, z), 0.05, 0.010, "z")
 
 
+def tinaja(fuera, x, y, z):
+    """Tinaja de barro gris, de boca ancha."""
+    fuera.torno("cobija", (x, y, z), [(0.0, 0.0), (0.19, 0.0), (0.27, 0.18), (0.345, 0.42), (0.35, 0.58), (0.29, 0.76), (0.235, 0.83), (0.265, 0.9),
+                                      (0.24, 0.91), (0.205, 0.83), (0.26, 0.7), (0.0, 0.66)], 18, x % 6)
+
+
+def pozo(fuera, alero, x, y, z):
+    """Brocal de anillos de barro, como los hallados en Xianyang, con su horca y su palo."""
+    for k in range(2):
+        fuera.torno("cobija", (x, y + 0.3 * k, z), [(0.5, 0.0), (0.53, 0.02), (0.53, 0.27), (0.5, 0.3), (0.43, 0.3), (0.43, 0.0)], 22, k * 0.2)
+    alero.torno("negro", (x, y, z), [(0.44, 0.2), (0.0, 0.2)], 22)
+    for s in (-1, 1):
+        alero.caja("madera", (x + s * 0.74 - 0.06, x + s * 0.74 + 0.06), (y, y + 1.75), (z - 0.06, z + 0.06), sin=("y-",))
+    alero.caja("madera", (x - 0.95, x + 0.95), (y + 1.5, y + 1.6), (z - 0.05, z + 0.05))
+    alero.torno("madera", (x + 0.02, y + 1.28, z), [(0.0, 0.0), (0.1, 0.0), (0.12, 0.2), (0.0, 0.2)], 10)
+
+
+def lena(alero, x, y, z):
+    """Leña apilada entre dos estacas."""
+    r = 0.085
+    for fila in range(5):
+        n = int((x[1] - x[0] - 0.2) / (2 * r)) - fila % 2
+        for k in range(n):
+            cx = x[0] + 0.1 + r * (1 + fila % 2) + 2 * r * k
+            cy = y[0] + r + fila * r * 1.74
+            q = r * (0.8 + 0.2 * ((k * 7 + fila * 3) % 5) / 4)
+            sale = 0.05 * ((k * 5 + fila) % 4) / 3
+            largo = (z[0] + sale, z[1] - 0.05 + sale)
+            anillo = [(cx + q * math.cos(a), cy + q * math.sin(a)) for a in (2 * math.pi * j / 7 + k for j in range(7))]
+            for (a0, b0), (a1, b1) in zip(anillo, anillo[1:] + anillo[:1]):
+                cara_hacia(alero, "madera", [(a0, b0, largo[0]), (a1, b1, largo[0]), (a1, b1, largo[1]), (a0, b0, largo[1])], ((a0 + a1) / 2 - cx, (b0 + b1) / 2 - cy, 0))
+            for g, h in ((largo[0], -1), (largo[1], 1)):
+                cara_hacia(alero, "madera", [(a, b, g) for a, b in anillo], (0, 0, h))
+    for a in (x[0] + 0.04, x[1] - 0.04):
+        alero.caja("madera", (a - 0.035, a + 0.035), (y[0], y[1] + 0.1), (sum(z) / 2 - 0.035, sum(z) / 2 + 0.035), sin=("y-",))
+
+
 def aro(obra, material, centro, radio, grueso, eje, n=16, m=6):
     """Anilla; `eje` es hacia dónde mira."""
     cx, cy, cz = centro
@@ -1079,7 +1116,7 @@ def construir(plano):
             lampara(enseres, cx, y[0], cz)
         elif forma == "peldano":
             # Solo la huella y la cara que se ve al subir.
-            peldano(tierra, x, y, z, "x-" if fondo > ancho else "z-" if z[0] < -40 else "z+")
+            peldano(tierra, x, y, z, p.get("mira") or ("x-" if fondo > ancho else "z-" if z[0] < -40 else "z+"))
         elif forma == "baranda":
             barandilla(fuera, p)
         elif forma == "zocalo" and y[0] < 0:
@@ -1094,6 +1131,12 @@ def construir(plano):
             muro(base, alero, p, plano["salon"])
         elif forma == "dintel":
             celosia(alero, p, next(m["y0"] for m in muros if abs(m["y1"] - y[1]) < 1e-6))
+        elif forma == "tinaja":
+            tinaja(fuera, cx, y[0], cz)
+        elif forma == "pozo":
+            pozo(fuera, alero, cx, y[0], cz)
+        elif forma == "lena":
+            lena(alero, x, y, z)
         elif forma == "hu":
             hu(enseres, cx, y[0], cz)
         elif forma == "estera":
@@ -1123,10 +1166,10 @@ def construir(plano):
     for f in plano["faldones"]:
         faldon(fuera, alero, f)
         # Filo de la terraza sobre las galerías de abajo.
-        if f["y"] < 3 and not f.get("suelto"):
+        if f.get("filo") or f["y"] < 3 and not f.get("suelto"):
             (a, b), (dx, dz) = f["cima"], f["dentro"]
             x, z = (tuple(sorted((a[k] - (0.03 * (dx, dz)[k]), b[k] + (0.4 * (dx, dz)[k])))) for k in (0, 1))
-            filo(tierra, x, z, 4.9)
+            filo(tierra, x, z, f.get("filo", 4.9))
     for t in plano["tejados"]:
         tejado(fuera, alero, dentro, tierra, t)
     for r in plano["rampas"]:
@@ -1214,8 +1257,8 @@ def camino(plano, mats):
         alto = -huella * rod["hondo"] * (0.8 + 0.4 * onda(z, 5)) + 0.02 * np.cos(xs * 2.2) * borde + 0.014 * azar.standard_normal(len(xs)) * borde
         # Tierra caída al pie de las paredes.
         alto += h * (0.10 + 0.06 * np.array([onda(z, 8 if x < 0 else 9) for x in xs])) * np.exp(-((medio - lado) / 0.13) ** 2)
-        # Al final se junta con el campo, que dibuja el juego con la rodada lisa.
-        f = np.clip((r["z1"] - z) / 2, 0, 1)
+        # En las dos puntas se junta con el campo, que dibuja el juego con la rodada lisa.
+        f = np.clip(min(r["z1"] - z, z - r["z0"]) / 2, 0, 1)
         lisa = -sum(np.exp(-(((xs - s * rod["x"]) / rod["ancho"]) ** 2)) for s in (-1, 1)) * rod["hondo"]
         alto = alto * f + lisa * (1 - f)
         filas.append([(x, y + a, z) for x, a in zip(xs, alto)])
@@ -1232,8 +1275,10 @@ def camino(plano, mats):
         for k in dentro:
             z, y = zs[k], suelo[k]
             comer = lambda a: max(0, 0.022 + 0.024 * onda(z * 1.3 + a * 2.6, 20 + s) + 0.012 * math.sin(a * 48) + 0.007 * azar.random())
+            punta = np.clip(min(c["sur"][0] - z, z - c["norte"][0]) / 1.2, 0, 1) ** 0.5
+            # Donde el caballón se acaba, la pared se mete en el suelo: si no, asomaba un pico.
             fila, u, t = [], [], []
-            for i, a in enumerate(np.linspace(y - 0.05, 0.06, 14)):
+            for i, a in enumerate(np.linspace(y - 0.05, 0.09 * punta - 0.03, 14)):
                 fila.append((s * (medio + comer(a) * min(1, (i + 1) / 3)), a, z))
                 u.append((z / pt + 0.37 * s, a / pt))
                 sucio = 0.30 * math.exp(-max(0, a - y) / 0.35) + 0.20 * math.exp(-abs(a) / 0.35) * (0.6 + 0.6 * onda(z * 2, 40 + s))
@@ -1243,7 +1288,6 @@ def camino(plano, mats):
             # Junto al palacio no hay sitio: ahí es estrecho y empinado. En las puntas se desvanece.
             libre = np.clip(max((z + 13.2) / 2, (-38.2 - z) / 2), 0, 1)
             ancho = b["ancho"] + 0.5 * libre
-            punta = np.clip(min(c["sur"][0] - z, z - c["norte"][0]) / 1.2, 0, 1) ** 0.5
             alto = (b["alto"] + 0.05 * onda(z * 1.7, 30 + s)) * punta
             fila, u, t = [], [], []
             for i, q in enumerate((0.0, 0.03, 0.10, 0.2, 0.34, 0.5, 0.68, 0.85, 1.0)):
@@ -1474,22 +1518,23 @@ def desplegar(objetos):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def el_tres(plano, mats, args):
-    """El palacio nº 3, entero. Debajo, un suelo que solo sirve para que rebote la luz."""
+def otro_palacio(plano, mats, args):
+    """Uno de los otros palacios, entero. Debajo, un suelo que solo sirve para que rebote la luz."""
     base, fuera, alero, tierra = (o.objeto(mats) for o in construir({**plano, "salon": {"y0": -99}})[:4])
     con_mapa = [base, tierra]
+    ejes = {e: (min(p[e + "0"] for p in plano["piezas"]), max(p[e + "1"] for p in plano["piezas"])) for e in "xz"}
     desplegar(con_mapa)
-    bpy.ops.mesh.primitive_plane_add(size=1, location=(-140, -5, 0))
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(sum(ejes["x"]) / 2, -sum(ejes["z"]) / 2, 0))
     suelo = bpy.context.active_object
-    suelo.scale = (260, 190, 1)
+    suelo.scale = (ejes["x"][1] - ejes["x"][0] + 140, ejes["z"][1] - ejes["z"][0] + 140, 1)
     suelo.data.materials.append(mats["tierra"].copy())
     lamparas = [(c["x"] + c["dx"] * 0.5, c["y"] - 1.3, c["z"] + c["dz"] * 0.5, CANDIL) for c in plano["candiles"]]
     imagen_cielo = cielo(os.path.join(bpy.app.tempdir, "cielo.webp"))
     luz = revelar(luz_indirecta(con_mapa, imagen_cielo, lamparas, args.mapa, args.muestras))
     bpy.data.objects.remove(suelo)
     print("LUZ ocupado", round(float((luz.sum(2) > 0).mean()), 2))
-    guardar(os.path.join(args.salida, "palacio3-luz.webp"), luz / MAPA_ESCALA, 92)
-    exportar((base, fuera, alero, tierra), os.path.join(args.salida, "palacio3.glb"), "NONE")
+    guardar(os.path.join(args.salida, f"palacio{args.otro}-luz.webp"), luz / MAPA_ESCALA, 92)
+    exportar((base, fuera, alero, tierra), os.path.join(args.salida, f"palacio{args.otro}.glb"), "NONE")
 
 
 def exportar(todo, ruta, imagenes="WEBP"):
@@ -1515,17 +1560,17 @@ def main():
     p.add_argument("--muestras", type=int, default=192)
     p.add_argument("--mapa", type=int, default=2048)
     p.add_argument("--blend")
-    p.add_argument("--tres", action="store_true")
+    p.add_argument("--otro", type=int, choices=(2, 3, 5))
     args = p.parse_args(propios)
     os.makedirs(args.salida, exist_ok=True)
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
 
-    with open(os.path.join(AQUI, "plano3.json" if args.tres else "plano.json"), encoding="utf-8") as f:
+    with open(os.path.join(AQUI, f"plano{args.otro}.json" if args.otro else "plano.json"), encoding="utf-8") as f:
         plano = json.load(f)
     mats = crear_materiales()
-    if args.tres:
-        return el_tres(plano, mats, args)
+    if args.otro:
+        return otro_palacio(plano, mats, args)
     base, fuera, alero, tierra, dentro, enseres = (obra.objeto(mats) for obra in construir(plano))
     suelo, hondo = patio(plano, mats), camino(plano, mats)
     con_mapa = [base, tierra, suelo, hondo]

@@ -217,7 +217,7 @@ export function crearMuralla(palacio: THREE.Object3D) {
     cobija: de('exterior', 'cobija'),
     laca: de('exterior', 'laca'),
     madera: de('alero', 'madera'),
-    bronce: de('exterior', 'bronce'),
+    bronce: de('alero', 'bronce'),
   };
   const luz = luzDelPatio(palacio.getObjectByName('patio') as THREE.Mesh);
   const { x0, x1, z0, z1 } = MURALLA;

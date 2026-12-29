@@ -18,7 +18,7 @@ import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
-import { INICIO, personajes, piezas, porteadores, rodeo } from './plano';
+import { escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
 import { Vida } from './vida';
@@ -61,7 +61,7 @@ contarProgramas((renderer.backend as unknown as { device?: GPUDevice }).device, 
 const { escena, lista: palacio } = crearEscena();
 const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
 const luces = new Luces(escena);
-const rutas = new Rutas([...piezas, ...rodeo]);
+const rutas = new Rutas([...piezas, ...rodeo], escaleras);
 const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
 /** Los del palanquín. */
 const mozos = porteadores.map((puesto) => new Personaje(puesto, luces, rutas));

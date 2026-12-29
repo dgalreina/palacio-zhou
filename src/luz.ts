@@ -26,7 +26,7 @@ const FOCOS: Record<Exclude<Sitio, 'patio'>, ReturnType<typeof foco>> = {
   esteAlto: foco(-CENTRO_SALON.x, SALON_ALTO.y0),
 };
 const FOCO_FUERZA = 22;
-const VEGETACION = ['arboles', 'ciudad', 'hierba', 'rio', 'montes', 'palacio3'];
+const VEGETACION = ['arboles', 'ciudad', 'hierba', 'rio', 'montes', 'palacio2', 'palacio3', 'palacio5'];
 const RELLENO = 0.75;
 const REBOTE_COLOR = 0.45;
 const LLAMA_FUERZA = 4;

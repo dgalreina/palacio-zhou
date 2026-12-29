@@ -4,6 +4,10 @@ El palacio está en lo alto de una terraza natural, dentro de una muralla de tie
 
 Al oeste está el palacio de poniente, otro palacio del rey, largo, con dos escalinatas gemelas al sur: la del este es la del dueño de la casa y la del oeste, la de los huéspedes. Se puede subir a su terraza, pero esta tarde no hay nadie y sus puertas están cerradas. Una galería cubierta lo une a este, con carros, caballos y cortejos pintados en la pared.
 
+Detrás del de poniente, al noroeste, está el palacio de los despachos, donde trabajan los escribas y se guardan los registros: dos terrazas, una encima de otra, tres filas de tejados y una escalinata ancha. Otra galería cubierta, sin pintar, lo une al de poniente. Se puede subir, pero hoy ya se han ido todos y está cerrado.
+
+Al norte de este está la casa del norte, baja y tranquila, alrededor de un patio con dos sóforas viejas y un pozo, donde se alojan los invitados del rey. Se entra en el patio por un portal; la sala del fondo está cerrada, porque ahora no hay ningún invitado.
+
 Hay siete reinos: Qin, Zhao, Yan, Wei, Han, Chu y Qi. Qin es el más fuerte y se va quedando con las tierras de los demás. Hay reyes; nadie ha oído hablar de un emperador.
 
 La corte:

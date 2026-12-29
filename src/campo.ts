@@ -4,7 +4,8 @@ import { alta } from './calidad';
 import { darRelieve } from './relieve';
 import { dado } from './azar';
 import { luzDelPatio } from './muralla';
-import { SOLAR, CAMINO, hierba, MURALLA, PATIO, RIO, terreno } from './terreno.ts';
+import { trocear } from './trocear';
+import { SOLARES, CAMINO, hierba, MURALLA, PATIO, RIO, SENDA, SENDAS, terreno } from './terreno.ts';
 
 // La tierra de alrededor del palacio, dentro y fuera de la muralla: su forma, su color y las matas de hierba seca.
 
@@ -24,8 +25,19 @@ function verdor() {
   const patios = smoothstep(0, 16, lejos).mul(0.45).add(smoothstep(30, 52, z).mul(0.35));
   // En el llano, entre las casas, la tierra está pisada.
   const fuera = smoothstep(2, 15, muro).oneMinus().mul(smoothstep(112, 130, z).mul(0.6).oneMinus());
-  const solar = vec2(max(0, max(float(SOLAR.x0).sub(x), x.sub(SOLAR.x1))), max(0, max(float(SOLAR.z0).sub(z), z.sub(SOLAR.z1)))).length();
+  const solar = SOLARES.map((s) => vec2(max(0, max(float(s.x0).sub(x), x.sub(s.x1))), max(0, max(float(s.z0).sub(z), z.sub(s.z1)))).length() as THREE.Node<'float'>).reduce((a, b) => min(a, b) as unknown as THREE.Node<'float'>);
   return max(fuera, patios.mul(smoothstep(112, 130, z).oneMinus())).mul(smoothstep(2, 4.5, lado)).mul(smoothstep(0, 5, solar));
+}
+
+/** 1 en medio de una senda y 0 fuera, con la orilla desigual. */
+function pisada() {
+  const p = positionWorld.xz.add(vec2(mx_noise_float(positionWorld.xz.mul(0.3)), mx_noise_float(positionWorld.xz.mul(0.3).add(40))).mul(0.8));
+  const lejos = SENDAS.map(([[a, b], [c, d]]) => {
+    const va = vec2(c - a, d - b);
+    const de = p.sub(vec2(a, b));
+    return de.sub(va.mul(de.dot(va).div((c - a) ** 2 + (d - b) ** 2).clamp())).length() as unknown as THREE.Node<'float'>;
+  }).reduce((a, b) => min(a, b) as unknown as THREE.Node<'float'>);
+  return smoothstep(SENDA.dentro, SENDA.fuera, lejos).oneMinus();
 }
 
 /** Tierra que se cubre de hierba seca a manchas. */
@@ -34,12 +46,13 @@ export function vestirTierra(original: THREE.MeshStandardMaterial) {
   THREE.MeshStandardMaterial.prototype.copy.call(material, original);
   material.name = original.name;
   const p = positionWorld.xz;
-  const verde = verdor();
+  const senda = pisada();
+  const verde = verdor().mul(senda.oneMinus());
   const manchas = mx_noise_float(p.mul(0.23)).add(mx_noise_float(p.mul(0.9)).mul(0.5));
   const cubre = smoothstep(-0.25, 0.45, manchas.add(verde.sub(0.5))).mul(verde);
   const briznas = mx_noise_float(p.mul(11)).mul(0.28).add(mx_noise_float(p.mul(0.05)).mul(0.22)).add(1);
   const tono = mx_noise_float(p.mul(0.12)).mul(0.12).add(1);
-  material.colorNode = materialColor.mul(tono).mul(mix(vec3(1), vec3(1.42, 1.38, 0.86).mul(briznas), cubre));
+  material.colorNode = materialColor.mul(tono).mul(senda.mul(0.24).add(1)).mul(mix(vec3(1), vec3(1.42, 1.38, 0.86).mul(briznas), cubre));
   if (alta) darRelieve(material, cubre);
   return material as unknown as THREE.MeshStandardMaterial;
 }
@@ -110,7 +123,9 @@ export function crearCampo(patio: THREE.Mesh) {
   const suelo = new THREE.Mesh(forma, patio.material);
   suelo.name = 'campo';
   suelo.receiveShadow = true;
-  return suelo;
+  // Más menudo dentro de la muralla, que es de donde se mira.
+  const banda = (v: number, cortes: number[]) => cortes.filter((c) => v > c).length;
+  return trocear(suelo, (x, _, z) => `${banda(x, [x0, -208, -PATIO.x, 0, PATIO.x, x1])},${banda(z, [z0, PATIO.z0, PATIO.z1, z1, 180])}`);
 }
 
 // --- Las matas ---------------------------------------------------------------------------

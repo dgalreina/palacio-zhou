@@ -56,7 +56,7 @@ export class Caminante {
   async ir(destino: Punto, giro?: number): Promise<boolean> {
     const esta = ++this.orden;
     this.buscando = true;
-    const camino = await this.rutas.buscar(this.pie, destino, () => new Promise((sigue) => requestAnimationFrame(() => sigue())), this.minimo);
+    const camino = await this.rutas.buscar(this.pie, destino, () => new Promise((sigue) => requestAnimationFrame(() => sigue())), this.minimo, this.veda);
     if (esta !== this.orden) return false;
     this.buscando = false;
     this.camino = camino?.slice(1) ?? [];
