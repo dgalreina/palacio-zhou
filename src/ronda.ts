@@ -36,15 +36,15 @@ const DETRAS = 2.3;
 const CAMBIA = [9, 20] as const;
 const OTEA = 0.6;
 
-/** Para probar: `?salida` lo deja a punto de irse a casa. */
-const PRONTO = new URLSearchParams(location.search).has('salida');
+/** Provisional, para verlo: nada más abrir el juego se va en el palanquín y vuelve enseguida. Con `false`, empieza la ronda en su puesto. */
+export const AL_ABRIR = true;
 
 /** La jornada de Shen: hace su ronda, acaba junto al palanquín, se marcha en él y vuelve (src/salida.ts). La lleva el juego, no la IA. */
 export class Ronda {
   /** `lleva`: va en el palanquín, o está en ello. */
-  private estado: 'esta' | 'va' | 'lleva' = 'esta';
-  private parada = PRONTO ? RONDA.length - 2 : 0;
-  private resta = PRONTO ? 12 : RONDA[0]!.segundos;
+  private estado: 'esta' | 'va' | 'lleva' = AL_ABRIR ? 'va' : 'esta';
+  private parada = AL_ABRIR ? RONDA.length - 1 : 0;
+  private resta = AL_ABRIR ? 0 : RONDA[0]!.segundos;
   /** Se ha parado a hablar: por dónde seguía. */
   private pendiente?: Punto[];
   /** Está con ella, cara a cara o acompañándola a un sitio, o se ha parado un momento por otro. */
@@ -61,14 +61,15 @@ export class Ronda {
   private readonly escolta: Escolta;
   /** Segundos que le queda de esperarla donde está, porque se lo ha pedido. */
   private aguarda = 0;
-  private reencuentro = true;
+  /** Si se va nada más abrir, la saluda a la vuelta. */
+  private reencuentro = !AL_ABRIR;
   private sinTrato = 0;
   private calla = 0;
   /** Segundos que lleva entretenido con ella. Se le van olvidando al seguir. */
   private entretenido = 0;
   /** Las veces que había hablado ella cuando la saludó: si no cambian, no ha contestado. */
   private saludada = -1;
-  private atascado = 0;
+  private atascado = AL_ABRIR ? 2 : 0;
   private otea: number = CAMBIA[1];
   /** Los caminos no cambian: cada uno se busca una sola vez, y antes de que haga falta. */
   private readonly tramos = new Map<string, Promise<Punto[] | undefined>>();
@@ -178,6 +179,7 @@ export class Ronda {
 
   /** Ella empieza la partida casi delante de él: el primer saludo se piensa mientras carga el juego. */
   recibirla(ella: THREE.Vector3) {
+    if (AL_ABRIR) return;
     this.charla.preparar(this.encargo() ?? 'saludo', ella, true);
   }
 

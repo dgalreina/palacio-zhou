@@ -6,7 +6,7 @@ import { RONDA } from './lugares';
 import type { Mozos } from './mozos';
 import type { Personaje } from './personaje';
 import { PALANQUIN } from './plano';
-import type { Ronda } from './ronda';
+import { AL_ABRIR, type Ronda } from './ronda';
 import { MURALLA, terreno } from './terreno.ts';
 
 // Shen se va a casa en el palanquín y vuelve en él. Lo lleva el juego, paso a paso; la IA solo pone lo que dicen.
@@ -25,6 +25,8 @@ const PUERTA = { avisa: 13, para: 5, pasa: 5, tarda: 4.5 } as const;
 const GOZNE = THREE.MathUtils.degToRad(88);
 /** Segundos que pasa fuera, sin contar el camino. */
 const FUERA = 130;
+/** Y la primera vez, si se va nada más abrir el juego. */
+const UN_MOMENTO = 3;
 /** A esta distancia de ella pueden desaparecer sin que los mire, y a esta, aunque los mire. */
 const SE_PIERDE = 60;
 /** Desde más lejos no se les oye: no hace falta voz. */
@@ -49,6 +51,7 @@ export class Salida {
   private puerta = 0;
   private abre = false;
   private paso = '';
+  private viajes = 0;
 
   constructor(
     private readonly andas: Andas,
@@ -103,7 +106,7 @@ export class Salida {
     yield* this.irse();
     this.esconder();
     this.paso = 'fuera';
-    yield* this.esperar(FUERA);
+    yield* this.esperar(AL_ABRIR && !this.viajes++ ? UN_MOMENTO : FUERA);
     while (this.andas.delante.set(0, 0, LEJOS) && this.ella.z > MURALLA.z1 - 2) yield;
     yield* this.llegar();
   }
@@ -143,7 +146,12 @@ export class Salida {
     this.paso = 'camino de la puerta';
     this.andas.salir(SALE);
     yield* this.cruzar(1);
-    yield* this.hasta(() => this.andas.llegado || (this.andas.detras.z > MURALLA.z1 + 30 && this.lejos(this.dos[0]) > SE_PIERDE && !this.dos.some((p) => p.enCuadro()) && this.puerta === 0), 200);
+    yield* this.hasta(() => this.andas.llegado || (this.puerta === 0 && (this.tapados || (this.andas.detras.z > MURALLA.z1 + 30 && this.lejos(this.dos[0]) > SE_PIERDE && !this.dos.some((p) => p.enCuadro())))), 200);
+  }
+
+  /** Desde el patio, con la puerta cerrada, la muralla tapa la cuesta de fuera; desde la terraza, no. */
+  private get tapados() {
+    return this.ella.y < 1.5;
   }
 
   private esconder() {
@@ -161,7 +169,7 @@ export class Salida {
   private *llegar(): Guion {
     this.paso = 'vuelven';
     this.viaje = 'vuelve';
-    this.andas.salir(VUELVE, true);
+    this.andas.salir(this.tapados ? VUELVE.slice(1) : VUELVE, true);
     this.andas.alto = 1;
     this.andas.visible = true;
     this.agarra.fill(1);
