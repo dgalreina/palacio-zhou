@@ -23,6 +23,7 @@ import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
+import { PRISA } from './momentos';
 import { escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { Reloj } from './reloj';
 import { Ronda } from './ronda';
@@ -191,13 +192,14 @@ async function prepararTodo() {
 const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
 const { cielo, clepsidra } = await prepararTodo();
 
-/** Lo que refleja la luz de la hora y no puede rehacerse entero en cada fotograma: un poco cada vez, por turno. Una vuelta son unos siete segundos. */
+/** Lo que refleja la luz de la hora y no puede rehacerse entero en cada fotograma: un poco cada vez, por turno. Una vuelta son catorce. */
 const RETOQUES = [
   () => cielo.repintar(renderer, 'entero'),
   () => cielo.repintar(renderer, 'tibio'),
   ...(['patio', 'aqui'] as const).flatMap((sitio) => [0, 1, 2, 3, 4, 5].map((cara) => () => luces.retocar(renderer, personas, sitio, cara))),
 ];
-const CADA = 0.5;
+/** Segundos entre uno y otro: con el reloj deprisa, más a menudo. */
+const CADA = PRISA > 1 ? 0.2 : 0.5;
 if (import.meta.env.DEV) Object.assign((window as unknown as { juego: object }).juego, { ponerseAlDia: () => { sombraLejana(renderer, sol, escena, camara.camara); for (const r of RETOQUES) r(); } });
 let retoque = 0;
 let paraRetocar = 0;

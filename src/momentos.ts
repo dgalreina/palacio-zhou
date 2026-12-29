@@ -1,7 +1,9 @@
-// El tiempo del juego. Un día dura una hora de verdad: 40 minutos de sol y 20 de noche. No lleva nada de gráficos, para que también lo pueda leer el servidor.
+// El tiempo del juego. Un día son 60 minutos del reloj: 40 de sol y 20 de noche. No lleva nada de gráficos, para que también lo pueda leer el servidor.
 
-/** Minutos de verdad que dura un día. El 0 es la salida del sol. */
+/** Lo que dura un día en el reloj. El minuto 0 es la salida del sol. */
 export const DIA = 60;
+/** Cuántas veces más deprisa que de verdad corre el reloj. Con 1, el día dura una hora; con 10, seis minutos (provisional, para verlo pasar entero). */
+export const PRISA = 10;
 export const PUESTA = 40;
 
 /**

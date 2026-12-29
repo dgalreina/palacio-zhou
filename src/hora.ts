@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { atan, float, mix, smoothstep, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import horas from './horas.json';
-import { conLuna, delDia, DIA, lunaEn, solEn } from './momentos';
+import { conLuna, delDia, DIA, lunaEn, PRISA, solEn } from './momentos';
 
 // La luz de cada momento del día. Los datos de cada hora están en src/horas.json, que también lee blender/palacio.py; aquí se pasa
 // de unos a otros según el reloj (src/momentos.ts).
@@ -107,7 +107,7 @@ export function ponerHora(minuto: number) {
   cielo.densas.value = p.densas;
   cielo.bruma.value = p.bruma;
   cielo.fuerza.value = HORA.cielo;
-  cielo.corren.value = minuto / DIA / 3;
+  cielo.corren.value = minuto / DIA / 3 / PRISA; // Las nubes no llevan prisa.
   const [ma, mb, mt] = entre(MAPAS, m);
   mapas.mezcla.value = mt;
   mapas.blancoA.value = horas[ma].mapa;

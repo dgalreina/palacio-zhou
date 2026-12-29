@@ -1,5 +1,5 @@
 import type { Altavoz } from './altavoz';
-import { cualEs, DIA, delDia, MOMENTOS, PUESTA } from './momentos';
+import { cualEs, DIA, delDia, MOMENTOS, PRISA, PUESTA } from './momentos';
 import sello from './sello.json';
 
 // El reloj del juego: por dónde va el día, el arco del sol que se ve en la esquina y lo que se oye a ciertas horas.
@@ -16,7 +16,7 @@ const SONIDOS = `${import.meta.env.BASE_URL}sonidos/`;
 const GALLO = [55.2, 57.6, 59.4];
 const GRITO = 0.05;
 /** De noche, los maderos de la ronda. */
-const MADEROS = [42.5, 45, 47.5, 50, 52.5];
+const MADEROS = [43, 47.5, 52];
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const nuevo = <K extends keyof SVGElementTagNameMap>(que: K, atributos: Record<string, string | number>) => {
@@ -57,7 +57,7 @@ export class Reloj {
 
   actualizar(dt: number) {
     const antes = this.minuto;
-    this.minuto += dt / 60;
+    this.minuto += (dt / 60) * PRISA;
     const toca = (m: number) => delDia(m - antes) < this.minuto - antes;
     if (GALLO.some(toca)) void this.sonar('gallo.mp3', 0.3);
     if (toca(GRITO)) void this.sonar('grito.mp3', 0.4);
