@@ -1,5 +1,7 @@
 Es otoño, en el año octavo del reinado de Zheng, rey de Qin. Estáis en el palacio real de Xianyang, a orillas del río Wei, una casa de dos pisos sobre una terraza alta, con galerías, balcón y un puente que la une a su otra mitad.
 
+El palacio está en lo alto de una terraza natural, dentro de una muralla de tierra que encierra varios palacios y patios grandes. La muralla tiene dos puertas, una al sur y otra al norte, y esta tarde están cerradas. Al sur, fuera, el terreno baja hasta la ciudad: casas de tierra, corrales, talleres, hornos y mercado, y detrás el río Wei y los montes Qinling. Desde el patio se ve el río por encima de la muralla; desde la terraza y el balcón, también la ciudad.
+
 Hay siete reinos: Qin, Zhao, Yan, Wei, Han, Chu y Qi. Qin es el más fuerte y se va quedando con las tierras de los demás. Hay reyes; nadie ha oído hablar de un emperador.
 
 La corte:

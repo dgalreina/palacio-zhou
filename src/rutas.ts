@@ -1,5 +1,5 @@
-import { FOSO, terreno } from './terreno.ts';
 import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones.ts';
+import { PATIO } from './terreno.ts';
 
 export interface Punto {
   x: number;
@@ -66,9 +66,6 @@ class Monton {
   }
 }
 
-/** Del centro del foso a donde se empieza a cruzar. */
-const ORILLA = 3.6;
-
 /** Busca por dónde ir andando de un sitio a otro sin salir del palacio. */
 export class Rutas {
   private readonly casillas = new Map<number, Bloque[]>();
@@ -116,24 +113,14 @@ export class Rutas {
 
   /** El camino, en tramos rectos, o nada si no se puede llegar. Va cediendo el paso al juego. `minimo`: lo más bajo que pisa. */
   async buscar(desde: Punto, hasta: Punto, ceder: () => Promise<void>, minimo = SUELO_MINIMO): Promise<Punto[] | undefined> {
-    const cruza = (desde.z - FOSO.z) * (hasta.z - FOSO.z) < 0;
-    if (!cruza || [desde, hasta].some((p) => Math.abs(p.z - FOSO.z) < ORILLA && Math.abs(p.x) < FOSO.paso)) return this.tramo(desde, hasta, ceder, minimo);
-    // Al foso solo lo cruza el camino. Yendo derechos a él se ahorra tantear toda la orilla.
-    const s = Math.sign(hasta.z - desde.z);
-    const x = Math.min(1.3, Math.max(-1.3, (desde.x + hasta.x) / 2));
-    const [a, b] = [-s, s].map((k) => ({ x, y: terreno(x, FOSO.z + k * ORILLA), z: FOSO.z + k * ORILLA })) as [Punto, Punto];
-    const antes = await this.tramo(desde, a, ceder, minimo);
-    const luego = antes && (await this.tramo(b, hasta, ceder, minimo));
-    return luego && [...antes, ...luego];
-  }
-
-  private async tramo(desde: Punto, hasta: Punto, ceder: () => Promise<void>, minimo: number): Promise<Punto[] | undefined> {
-    // En el campo no hay nada que rodear: más derecho, y mucho menos que tantear.
-    const recto = Math.min(desde.z, hasta.z) > FOSO.z ? 1.5 : 1;
+    // Fuera del patio no hay casi nada que rodear: más derecho, y mucho menos que tantear.
+    const fuera = ({ x, z }: Punto) => z > PATIO.z1 || Math.abs(x) > PATIO.x;
+    const lejano = Math.hypot(hasta.x - desde.x, hasta.z - desde.z) > 60 && (fuera(desde) || fuera(hasta));
+    const recto = lejano ? 2 : fuera(desde) && fuera(hasta) ? 1.5 : 1;
     const nodos = new Map<string, Nodo>();
     const pendientes = new Monton();
     const lejos = (p: Punto) => Math.hypot(p.x - hasta.x, p.z - hasta.z);
-    const inicio: Nodo = { ...desde, i: 0, j: 0, coste: 0, falta: lejos(desde) };
+    const inicio: Nodo = { x: desde.x, y: desde.y, z: desde.z, i: 0, j: 0, coste: 0, falta: lejos(desde) };
     nodos.set('0,0,' + Math.round(desde.y / 2), inicio);
     pendientes.meter(inicio);
     let final: Nodo | undefined;
@@ -142,7 +129,8 @@ export class Rutas {
       const n = pendientes.sacar();
       if (n.visto) continue;
       n.visto = true;
-      if (lejos(n) < CELDA && Math.abs(n.y - hasta.y) < 0.6) {
+      // Algo más que la celda: entre dos sitios de la misma baranda, la fila de en medio queda a 0,34.
+      if (lejos(n) < CELDA * 1.2 && Math.abs(n.y - hasta.y) < 0.6) {
         final = n;
         break;
       }

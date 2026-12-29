@@ -1,6 +1,6 @@
 import type { Gesto } from './gestos.ts';
 import { arboles, CENTRO_SALON, PALANQUIN, personajes, piezas, porteadores, SALON, SALON_ALTO } from './plano.ts';
-import { RIO, terreno } from './terreno.ts';
+import { MURALLA, terreno } from './terreno.ts';
 
 /** Un sitio del palacio donde pararse. `giro`, hacia dónde se mira: 0 es el sur. */
 export interface Lugar {
@@ -50,9 +50,9 @@ function apoyado(l: Lugar): Lugar {
 }
 
 export const LUGARES: Lugar[] = [
-  apoyado(lugar('balcon', 'el balcón del piso alto', 'da el sol en la cara y se ve hasta el río Wei y los montes', CX - 3.1, arriba, V(9.75), AL_SOL)),
+  apoyado(lugar('balcon', 'el balcón del piso alto', 'da el sol en la cara y se ven, por encima de la muralla, la ciudad, el río Wei y los montes', CX - 3.1, arriba, V(9.75), AL_SOL)),
   apoyado(lugar('balcon-este', 'el otro lado del balcón', 'da el sol y se ven el puente y el camino hundido', CX + 3.1, arriba, V(9.75), AL_SOL)),
-  apoyado(lugar('terraza-sur', 'la baranda de la terraza, al sur', 'sol, el patio debajo y los sauces del foso', U(26), abajo, V(0.8), AL_SOL)),
+  apoyado(lugar('terraza-sur', 'la baranda de la terraza, al sur', 'sol, el patio debajo y, por encima de la muralla, la ciudad y el río', U(26), abajo, V(0.8), AL_SOL)),
   apoyado(lugar('esquina', 'la esquina suroeste de la terraza', 'el rincón con más sol de la tarde, y nadie pasa por allí', U(0.9), abajo, V(0.9), AL_SOL)),
   apoyado(lugar('puente', 'el puente entre las dos mitades', 'corre el viento y se ve pasar el camino por debajo', U(60), abajo, V(14.45), SUR)),
   apoyado(lugar('terraza-norte', 'la baranda del norte', 'sombra y silencio; hacia allí queda Yan, muy lejos', U(24), abajo, V(32.3), NORTE)),
@@ -79,8 +79,8 @@ export interface Parada extends Lugar {
   segundos: number;
 }
 
-/** El ciprés que hay a la derecha de quien se va, ya cerca del río: detrás de él se pierde de vista. */
-export const CIPRES = arboles.find((a) => a.especie === 'cipres' && a.z > 100 && a.x < 0)!;
+/** El ciprés que hay a la derecha de quien se va, junto a la puerta del sur: detrás de él se pierde de vista. */
+export const CIPRES = arboles.find((a) => a.especie === 'cipres' && a.z > 50 && a.x < 0)!;
 const puesto = personajes.find((p) => p.quien === 'shen')!;
 const parada = (segundos: number, l: Lugar): Parada => ({ ...l, segundos });
 const enSuPuesto = (id: string, segundos: number) =>
@@ -95,10 +95,10 @@ export const RONDA: Parada[] = [
   parada(75, lugar('ronda-puente', 'el puente entre las dos mitades del palacio', 'repasar las barandas y las tablas, y mirar si viene ya el carro de la leña', 1.6, abajo, V(15.1), SUR)),
   parada(60, lugar('ronda-salon', 'el salón de abajo', 'comprobar que cada cosa está en su sitio, esteras, mesas y lámparas, y que a ninguna le falta aceite', CX - 2.3, abajo, CZ + 1.2, NORTE)),
   parada(60, lugar('ronda-campanas', 'el piso alto, ante las campanas de bronce', 'contarlas una a una: tienen que ser veinte, doce pequeñas arriba y ocho grandes abajo', CX + 1.3, arriba, SALON.z0 + 1.75, NORTE)),
-  parada(75, lugar('ronda-balcon', 'el balcón del piso alto', 'ver desde lo alto que todo marcha en el patio y, de paso, mirar un momento el río', CX, arriba, V(9.6), SUR)),
+  parada(75, lugar('ronda-balcon', 'el balcón del piso alto', 'ver desde lo alto que todo marcha en el patio y, de paso, mirar un momento la ciudad y el río', CX, arriba, V(9.6), SUR)),
   parada(60, lugar('ronda-norte', 'la sala abierta del norte, detrás del salón', 'ver si hay goteras o corrientes de aire, que es la parte más fría de la casa', -32.5, abajo, V(28.6), NORTE)),
   enSuPuesto('puesto-tarde', 90),
-  parada(0, lugar('cipres', 'el camino del sur, junto al río', 'volver a casa: has terminado la jornada', CIPRES.x - 0.1, terreno(CIPRES.x - 0.1, CIPRES.z + 2.6), CIPRES.z + 2.6, SUR)),
+  parada(0, lugar('cipres', 'la puerta del sur, junto a la muralla', 'volver a casa: has terminado la jornada', CIPRES.x - 0.1, terreno(CIPRES.x - 0.1, CIPRES.z + 2.6), CIPRES.z + 2.6, SUR)),
 ];
 
 /** Un sitio de los que esperan con el palanquín, y lo que puede hacer allí cada uno. */
@@ -117,9 +117,6 @@ const espera = (id: string, nombre: string, que: string, x: number, z: number, g
   ...mas,
 });
 const { x: PX, z: PZ, medio } = PALANQUIN;
-/** Justo antes del agua. */
-const orilla = { x: 7, z: 125 };
-while (terreno(orilla.x, orilla.z) > RIO.agua + 0.5) orilla.z += 0.25;
 const DE_PIE: readonly Gesto[] = ['jarras', 'descansa', 'atras', 'estira', 'rasca', 'seca', 'cuclillas'];
 export const ESPERA: Espera[] = [
   ...porteadores.map((p) => espera(`puesto-${p.quien}`, 'tu sitio de siempre, al lado del palanquín', 'esperar', p.x, p.z, p.giro, DE_PIE, { de: p.quien })),
@@ -127,14 +124,14 @@ export const ESPERA: Espera[] = [
   espera('detras', 'la parte de atrás del palanquín', 'mirar los nudos de las varas', PX, PZ - medio.z - 1.95, SUR, ['revisa', 'descansa', 'rasca']),
   espera('otro-lado', 'el otro lado del palanquín', 'quitarle el polvo a las cortinas', PX + medio.x + 0.95, PZ + 0.2, OESTE, ['revisa', 'atras', 'cuclillas']),
   espera('camino', 'la orilla del camino', 'mirar si viene alguien por el sur', 3.4, 16.4, -0.12, ['visera', 'descansa', 'jarras']),
-  espera('foso', 'el borde del foso', 'mirar el agua y los sauces', 7.5, 23.6, 0.1, ['cuclillas', 'visera', 'estira'], { lejos: true }),
+  espera('cuesta', 'lo alto de la cuesta', 'mirar el río por encima de la muralla', 7.5, 30, 0.1, ['cuclillas', 'visera', 'estira'], { lejos: true }),
   espera('patio', 'el patio, unos pasos más allá', 'estirar las piernas al sol', 11, 8.5, AL_SOL, ['estira', 'jarras', 'atras'], { lejos: true }),
   espera('sofora', 'la sófora vieja del patio', 'sombra y hojas secas en el suelo', -15.2, 10.6, 0.6, ['cuclillas', 'atras', 'estira'], { lejos: true }),
-  espera('sauce', 'el sauce del otro lado del foso', 'sombra junto al agua', 15, 32.4, 2.6, ['cuclillas', 'descansa', 'atras'], { lejos: true }),
-  espera('mijo', 'los campos de mijo', 'el mijo está maduro y huele a recién segado', 3.4, 56, 0.9, ['jarras', 'visera'], { lejos: true, paseo: true }),
-  espera('cipreses', 'los cipreses del camino', 'cuatro árboles muy altos, a mitad de camino del río', 2.6, 113, 0, ['descansa'], { lejos: true, paseo: true }),
-  espera('rio', 'la orilla del río Wei', 'agua ancha y despacio, y los montes al fondo', orilla.x, orilla.z - 0.8, 0, ['cuclillas', 'visera'], { lejos: true, paseo: true }),
+  espera('sauce', 'el sauce de la cuesta', 'sombra fresca, a medio camino de la muralla', 41.8, 42, 0.6, ['cuclillas', 'descansa', 'atras'], { lejos: true, paseo: true }),
+  espera('puerta', 'la puerta del sur', 'dos hojas de madera muy altas, cerradas, y al otro lado se oye la ciudad', 3.2, 70, 0, ['jarras', 'descansa'], { lejos: true, paseo: true }),
+  espera('patio-este', 'el patio grande del este', 'mucho sitio, silencio y una sófora vieja', 115.6, -19.5, 0.6, ['cuclillas', 'estira', 'visera'], { lejos: true, paseo: true }),
+  espera('patio-oeste', 'el patio grande del oeste', 'el sitio más tranquilo de todos, donde nadie viene', -147.5, -31.5, AL_SOL, ['jarras', 'atras', 'visera'], { lejos: true, paseo: true }),
 ];
 
 /** Los porteadores no suben al palacio ni pasan bajo él. */
-export const vedado = ({ z }: { z: number }) => z < -11;
+export const vedado = ({ x, z }: { x: number; z: number }) => z < -11 && z > MURALLA.z0 / 2 && Math.abs(x) < 78;

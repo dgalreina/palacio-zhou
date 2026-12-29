@@ -32,7 +32,7 @@ const VUELTA = 1.6;
 
 /** Cámara en tercera persona que orbita alrededor de un objetivo. */
 export class CamaraOrbital {
-  readonly camara = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
+  readonly camara = new THREE.PerspectiveCamera(50, 1, 0.1, 900);
   /** Giro horizontal; el movimiento de la protagonista es relativo a él. */
   giro = 0;
   private inclinacion = 0.12;

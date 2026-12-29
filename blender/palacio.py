@@ -812,25 +812,6 @@ def filo(obra, x, z, y):
     obra.caja("piedra", x, (y - 0.3, y + 0.012), z, sin=("y-",))
 
 
-def albardilla(fuera, p):
-    """Tejadillo sobre el muro del recinto."""
-    en_x = p["x1"] - p["x0"] > p["z1"] - p["z0"]
-    y = p["y1"]
-    x0, x1, z0, z1 = p["x0"] - 0.3, p["x1"] + 0.3, p["z0"] - 0.3, p["z1"] + 0.3
-    if en_x:
-        c = (z0 + z1) / 2
-        lados = [((x0, z1), (x1, z1), (0, -1), (x0, c), (x1, c)), ((x1, z0), (x0, z0), (0, 1), (x1, c), (x0, c))]
-        cumbre = [(x0, y + 0.42, c), (x1, y + 0.42, c)]
-    else:
-        c = (x0 + x1) / 2
-        lados = [((x0, z0), (x0, z1), (1, 0), (c, z0), (c, z1)), ((x1, z1), (x1, z0), (-1, 0), (c, z1), (c, z0))]
-        cumbre = [(c, y + 0.42, z0), (c, y + 0.42, z1)]
-    fuera.caja("madera", (x0 + 0.08, x1 - 0.08), (y - 0.1, y + 0.02), (z0 + 0.08, z1 - 0.08))
-    for lado in lados:
-        tejas(fuera, *lado, 0.45, y + 0.02)
-    viga_inclinada(fuera, "cobija", cumbre, 0.2, 0.18)
-
-
 def ding(fuera, x, y, z):
     """Caldero ritual de tres patas y dos asas."""
     perfil = [(0.0, 0.36), (0.20, 0.37), (0.34, 0.44), (0.42, 0.56), (0.43, 0.70), (0.41, 0.78), (0.45, 0.80),
@@ -1072,7 +1053,6 @@ def biombo(base, p):
 
 def construir(plano):
     base, fuera, alero, tierra, dentro, enseres = (Obra(n) for n in ("estructura", "exterior", "alero", "terraza", "armadura", "muebles"))
-    recinto = plano["recinto"]
     muros = [p for p in plano["piezas"] if p["forma"] == "muro"]
     for p in plano["piezas"]:
         x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
@@ -1118,20 +1098,6 @@ def construir(plano):
             base.caja("estera", (x[0] + 0.06, x[1] - 0.06), (y[1], y[1] + 0.025), (z[0] + 0.05, z[1] - 0.05), sin=("y-",))
             for a in (x[0] + 0.08, x[1] - 0.08):
                 base.caja("laca", (a - 0.05, a + 0.05), (y[0], y[1] - 0.09), z)
-        elif forma == "recinto":
-            # Los de los lados acaban al sur en el foso: ahí se les ve la punta.
-            visible = ("z+",) if ancho > fondo else ("x+", "z+")
-            tierra.caja("tapial", x, y, z, sin=tuple(c for c in ("x-", "x+", "y-", "y+", "z-", "z+") if c not in visible))
-            albardilla(fuera, p)
-        elif forma == "porton":
-            # Una hoja de tablones con herrajes, que mira al sur; la otra la pone el espejo.
-            for k in range(4):
-                a = x[0] + ancho * k / 4
-                base.caja("laca", (a + 0.008, a + ancho / 4 - 0.008), y, (z[0], z[1] - 0.02), sin=("y-", "z-"))
-            for h in (0.5, 1.6, 2.7):
-                fuera.caja("bronce", (x[0], x[1]), (h - 0.06, h + 0.06), (z[1] - 0.05, z[1] + 0.005))
-            base.caja("madera", (x[0] - 0.4, x[1]), (3.2, 3.5), (z[0], z[1] + 0.2))
-            base.caja("madera", (x[0] - 0.4, x[0]), (0, 3.2), (z[0], z[1] + 0.15))
 
     for s in plano["suelos"]:
         tierra.caja(s["material"], (s["x0"], s["x1"]), (s["y"] - 0.01, s["y"]), (s["z0"], s["z1"]), sin=("x-", "x+", "y-", "z-", "z+"))
@@ -1295,7 +1261,7 @@ def ruido(ancho, alto, celdas, semilla, periodico=True):
 
 
 def tono_suelo(x, z, r):
-    """Tono de la tierra en cada punto: se ensucia al pie de los muros y se desgasta por donde se pisa."""
+    """Tono de la tierra en cada punto: manchas sueltas, y se desgasta por donde se pisa."""
     x = -np.abs(np.asarray(x, float))
     z = np.asarray(z, float)
     ancho, alto = round(r["x1"] - r["x0"]) + 1, round(r["z1"] - r["z0"]) + 1
@@ -1305,12 +1271,10 @@ def tono_suelo(x, z, r):
     fi, fj = i - i0, j - j0
     m = (manchas[j0, i0] * (1 - fi) + manchas[j0, i0 + 1] * fi) * (1 - fj) + (manchas[j0 + 1, i0] * (1 - fi) + manchas[j0 + 1, i0 + 1] * fi) * fj
     tono = 0.52 + 0.80 * m
-    borde = np.minimum(x - r["x0"], z - r["z0"])
-    tono *= 0.80 + 0.20 * np.clip(borde / 1.6, 0, 1)
     pisado = np.exp(-(((np.abs(x) - 3.6) / 1.6) ** 2)) + np.exp(-(((z + 11.5) / 1.6) ** 2)) * (x > -76)
     tono *= 1 + 0.13 * np.clip(pisado, 0, 1)
-    # Al sur se junta con el campo, que dibuja el juego: ahí el tono es siempre el mismo (TONO, en src/campo.ts).
-    f = np.clip((r["z1"] - z) / 7, 0, 1)
+    # Alrededor se junta con el campo, que dibuja el juego: ahí el tono es siempre el mismo (TONO, en src/campo.ts).
+    f = np.clip(np.minimum(np.minimum(x - r["x0"], z - r["z0"]), r["z1"] - z) / 7, 0, 1)
     f = f * f * (3 - 2 * f)
     return tono * f + 0.9 * (1 - f)
 

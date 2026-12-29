@@ -1,11 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { attribute, BRDF_Lambert, cameraPosition, diffuseColor, materialColor, mix, mrt, mx_noise_float, normalView, normalViewGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, time, uniform, uv, vec3, vec4 } from 'three/tsl';
-import { dado } from './azar';
 import { HOJAS_NORMAL } from './acabado';
 import { SOL_DIRECCION } from './escena';
 import { cargarModelo, cargarTextura } from './modelos';
 import { arboles, type Especie } from './plano';
-import { CAMPO, terreno } from './terreno.ts';
+import { terreno } from './terreno.ts';
 
 // Los árboles: los modela blender/arboles.py y las hojas las dibuja blender/texturas/hojas.py.
 
@@ -120,7 +119,7 @@ function cortezaDe(original: THREE.MeshStandardMaterial, cielo: THREE.Texture, f
 const LEJOS = 42;
 const VARIANTES = [0, 1];
 
-/** Los árboles, cada uno en su sitio de src/plano.ts, y los del campo. */
+/** Los árboles, cada uno en su sitio de src/plano.ts. Los de fuera de la muralla son de src/ciudad.ts. */
 export async function plantarArboles(cielo: THREE.Texture, fuerza: number) {
   const [vivero, dibujo] = await Promise.all([cargarModelo('arboles.glb'), cargarTextura('hojas.webp', 'color-transparente')]);
   dibujo.flipY = false;
@@ -151,10 +150,7 @@ export async function plantarArboles(cielo: THREE.Texture, fuerza: number) {
     arbol.scale.setScalar(talla);
     grupo.add(arbol);
   }
-  const lejanos = new THREE.Group();
-  lejanos.name = 'arboleda';
-  lejanos.add(...arboleda(vivero.scene));
-  return [grupo, lejanos];
+  return grupo;
 }
 
 /** Cerca, el árbol entero; de lejos, el sencillo. */
@@ -163,44 +159,4 @@ export function podarArboles(escena: THREE.Scene, camara: THREE.Vector3) {
     const cerca = arbol.position.distanceTo(camara) < LEJOS;
     [arbol.children[0].visible, arbol.children[1].visible] = [cerca, !cerca];
   }
-}
-
-/** Corros de árboles sencillos entre los campos, hasta donde se pierden en la bruma. */
-function arboleda(vivero: THREE.Object3D) {
-  const azar = dado(19);
-  const sitios = new Map<string, THREE.Matrix4[]>();
-  const arriba = new THREE.Vector3(0, 1, 0);
-  for (let corro = 0; corro < 50; corro++) {
-    // Unos cierran el campo por los lados y otros están al otro lado del río o detrás del palacio.
-    const donde = corro % 5;
-    const lado = corro % 2 ? 1 : -1;
-    const cx = donde < 2 ? lado * (CAMPO.x + 22 + azar() * 45) : (azar() * 2 - 1) * 230;
-    const cz = donde < 2 ? 30 + azar() * 95 : donde < 4 ? 252 + azar() * 50 : -115 - azar() * 90;
-    const especie = (['sofora', 'sauce', 'sofora', 'cipres'] as const)[Math.floor(azar() * 4)];
-    for (let i = 2 + Math.floor(azar() * 5); i > 0; i--) {
-      const x = cx + (azar() - 0.5) * 26;
-      const z = cz + (azar() - 0.5) * 16;
-      // Por zonas, para no dibujar los que quedan a la espalda.
-      const zona = donde < 2 ? (lado > 0 ? 'este' : 'oeste') : donde < 4 ? (cx > 0 ? 'sureste' : 'suroeste') : 'norte';
-      const nombre = `${especie}-${i % 2}-lejos/${zona}`;
-      const matriz = new THREE.Matrix4().compose(
-        new THREE.Vector3(x, terreno(x, z) - 0.1, z),
-        new THREE.Quaternion().setFromAxisAngle(arriba, azar() * 7),
-        new THREE.Vector3().setScalar(0.7 + azar() * 0.5),
-      );
-      sitios.set(nombre, [...(sitios.get(nombre) ?? []), matriz]);
-    }
-  }
-  const mallas: THREE.InstancedMesh[] = [];
-  for (const [nombre, matrices] of sitios) {
-    vivero.getObjectByName(nombre.split('/')[0])!.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      const malla = new THREE.InstancedMesh(o.geometry, o.material, matrices.length);
-      matrices.forEach((m, i) => malla.setMatrixAt(i, m));
-      malla.computeBoundingSphere();
-      malla.receiveShadow = true;
-      mallas.push(malla);
-    });
-  }
-  return mallas;
 }

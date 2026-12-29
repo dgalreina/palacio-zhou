@@ -27,7 +27,7 @@ class MaterialAgua extends THREE.MeshStandardNodeMaterial {
 export function crearRio(cielo: THREE.Texture, fuerza: number) {
   const material = new MaterialAgua({ fog: false, envMap: cielo, envMapIntensity: fuerza, metalness: 0 });
   const p = positionWorld;
-  const lejos = p.sub(vec3(0, 0, RIO.z - RIO.medio)).length();
+  const lejos = p.sub(cameraPosition).length();
   // El Wei baja cargado de loess: agua ocre, más clara donde es somera.
   material.colorNode = mix(vec3(0.16, 0.125, 0.07), vec3(0.075, 0.075, 0.05), smoothstep(0.1, 0.6, mx_noise_float(p.xz.mul(vec3(0.012, 0.05, 0).xy)).add(0.4)));
   const olas = Fn(() => {
@@ -42,17 +42,17 @@ export function crearRio(cielo: THREE.Texture, fuerza: number) {
     return transformNormalToView(vec3(0, 1, 0).add(suma).normalize());
   });
   // Con la bruma del campo se perdería de vista: la suya es más clara, como el cielo que refleja.
-  material.outputNode = vec4(mix(output.rgb, vec3(0.86, 0.8, 0.72), smoothstep(60, 330, p.sub(cameraPosition).length()).mul(0.6)), 1);
+  material.outputNode = vec4(mix(output.rgb, vec3(0.86, 0.8, 0.72), smoothstep(140, 620, lejos).mul(0.6)), 1);
   material.normalNode = olas();
   material.roughnessNode = mix(float(0.09), float(0.2), smoothstep(20, 200, lejos));
-  const agua = new THREE.Mesh(new THREE.PlaneGeometry(760, RIO.medio * 2 + 50).rotateX(-Math.PI / 2), material);
+  const agua = new THREE.Mesh(new THREE.PlaneGeometry(1500, RIO.medio * 2 + 50).rotateX(-Math.PI / 2), material);
   agua.position.set(0, RIO.agua, RIO.z);
   agua.name = 'rio';
   return agua;
 }
 
 /** Radio al que se dibujan los montes; como van con la cámara, parecen estar a decenas de kilómetros. */
-const LEJOS = 440;
+const LEJOS = 700;
 const CADENAS = [
   // De la más lejana y alta a la más cercana: grados de alto, tamaño de los picos y cuánto las tapa la bruma.
   { alto: 12.5, picos: 9, bruma: 0.58 },
@@ -116,7 +116,7 @@ export function crearMontes() {
         const ladera = t ** 1.15 * (0.72 + 0.28 * t) + (relieve((a * picos) / 2 + (1 - t) * 0.9 * Math.sin(a * picos * 0.8 + cual), 3.1 + (1 - t) * 3.4) - 0.6) * 0.6 * Math.sin(Math.PI * t);
         const grados = alto * borde * cumbre * Math.max(0, ladera);
         const r = radio + t * 38;
-        puntos.push(new THREE.Vector3(Math.sin(a) * r, Math.tan((grados * Math.PI) / 180) * radio - (j ? 0 : 14), Math.cos(a) * r));
+        puntos.push(new THREE.Vector3(Math.sin(a) * r, Math.tan((grados * Math.PI) / 180) * radio - (j ? 0 : 40), Math.cos(a) * r));
         faldas.push(Math.exp(-((Math.max(0, grados) / 2.6) ** 2)));
         velos.push(THREE.MathUtils.clamp(bruma + (1 - bruma) * Math.exp(-grados / 1.5) + (1 - borde) * 0.25, 0, 1));
       }

@@ -1,4 +1,5 @@
-// La forma del suelo, en metros: el camino hundido entre las dos mitades, los desniveles del patio y el foso.
+// La forma del suelo, en metros: el camino hundido entre las dos mitades, los desniveles de los patios, la cuesta hasta la
+// muralla y, fuera, la ladera que baja al llano de la ciudad y el río.
 // La usan las colisiones, el dibujo del campo y, a través de blender/plano.mjs, blender/palacio.py.
 
 /** El camino pasa bajo el puente por el eje, x = 0. `sur` y `norte` son [donde empieza a bajar, donde llega al fondo]. */
@@ -13,9 +14,23 @@ export const CAMINO = {
   rodada: { x: 0.69, ancho: 0.1, hondo: 0.045 },
 } as const;
 
-/** El patio por su cara de dentro; al sur no hay muro sino un foso, que se cruza por el camino. */
+/** El patio del palacio: el suelo que trae hecho blender/palacio.py. Lo de alrededor lo dibuja src/campo.ts. */
 export const PATIO = { x: 86, z0: -71, z1: 25 } as const;
-export const FOSO = { z: 28.1, medio: 2.7, hondo: 1.7, paso: 2.7 };
+
+/**
+ * La muralla de los palacios, por el eje del muro. La de verdad medía unos 870 × 500 m: aquí es algo más de la mitad, con los
+ * palacios a las distancias publicadas. `medio` es medio grueso al pie.
+ */
+export const MURALLA = { x0: -330, x1: 205, z0: -180, z1: 75, alto: 3.6, medio: 1.1 } as const;
+/** Medio ancho del hueco de las puertas, en el eje del camino. */
+export const PUERTA = 2.3;
+
+/** Lo que baja el suelo hacia la muralla del sur: así, desde el patio, se ve el río por encima de ella. */
+const CUESTA = { desde: 28, hasta: 72, baja: 6.5 } as const;
+/** La ladera de fuera, donde acaba la terraza natural en que están los palacios. La de verdad baja unos 20 m: con tanto, la muralla taparía la ciudad. */
+const LADERA = { desde: 83, hasta: 119, baja: 4.5 } as const;
+/** El llano de la ciudad. */
+export const LLANO = -(CUESTA.baja + LADERA.baja);
 
 const suave = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -38,26 +53,25 @@ function relieve(x: number, z: number) {
 }
 
 /** El río Wei, que pasa al sur de este a oeste. `agua` es la altura a la que corre. */
-export const RIO = { z: 188, medio: 46, agua: -4.7, hondo: 3.4 } as const;
+export const RIO = { z: 318, medio: 50, agua: LLANO - 1.5, hondo: 3.4 } as const;
 /** Por dónde va el centro del río a esa altura de su recorrido. */
 const curso = (x: number) => RIO.z + 9 * Math.sin(x * 0.011 + 0.6) + 3 * Math.sin(x * 0.034);
 /** Distancia al centro del río. */
 const alRio = (x: number, z: number) => Math.abs(z - curso(x) - 1.2 * Math.sin(x * 0.17) - 0.5 * Math.sin(x * 0.43));
 
-/** Lo que se puede andar por el campo: hasta el agua, y a los lados hasta las arboledas. */
-export const CAMPO = { x: 122 } as const;
+/** Lo que se aparta del patio. */
+export const lejosDelPatio = (x: number, z: number) => Math.hypot(Math.max(0, Math.abs(x) - PATIO.x), Math.max(0, z - PATIO.z1, PATIO.z0 - z));
 
-/** Fuera del recinto: llano junto a los muros y con lomas suaves a lo lejos. */
+/** Alrededor del patio: los otros patios, la cuesta y, pasada la muralla, la ladera y el llano. */
 function campo(x: number, z: number) {
   const lado = Math.abs(x);
-  const lejos = Math.hypot(Math.max(0, lado - PATIO.x), Math.max(0, z - PATIO.z1 - 6, PATIO.z0 - z));
-  const rio = alRio(x, z);
-  // Hacia el río el campo baja: así se ve el agua desde la terraza.
-  const vega = 3 * suave(45, 125, z);
-  const lomas = (ondas(x * 0.12, z * 0.12) + 0.35) * (z > 0 ? 1 : 2.2) * suave(10, 140, lejos) * suave(RIO.medio + 4, RIO.medio + 45, rio) + 0.12 * ondas(x, z) * suave(0, 8, lejos);
-  const cauce = RIO.hondo * suave(RIO.medio + 6, RIO.medio - 5, rio);
-  const foso = FOSO.hondo * suave(FOSO.medio, 0.7, Math.abs(z - FOSO.z)) * suave(FOSO.paso, FOSO.paso + 2.2, lado) * suave(130, 100, lado);
-  return lomas * suave(1.6, 7, lado) - foso - cauce - vega;
+  const cuesta = CUESTA.baja * suave(CUESTA.desde, CUESTA.hasta, z);
+  // El loess se desmorona en entrantes y salientes; por el camino baja derecho.
+  const muerde = (6 * Math.sin(x * 0.021) + 4 * Math.sin(x * 0.073 + 1) + 2 * Math.sin(x * 0.19)) * suave(5, 22, lado);
+  const ladera = LADERA.baja * suave(LADERA.desde + Math.max(0, muerde) * 0.6, LADERA.hasta + muerde, z);
+  const ondula = 0.13 * ondas(x, z) * suave(0, 10, lejosDelPatio(x, z)) * suave(2.5, 8, lado);
+  const lomas = z < MURALLA.z0 ? 2.5 * (ondas(x * 0.12, z * 0.12) + 0.35) * suave(MURALLA.z0 - 25, MURALLA.z0 - 180, z) : 0;
+  return ondula + lomas - cuesta - ladera - RIO.hondo * suave(RIO.medio + 6, RIO.medio - 5, alRio(x, z));
 }
 
 /** Altura del suelo de tierra; lo construido va aparte, en `piezas`. */
@@ -67,22 +81,17 @@ export function terreno(x: number, z: number) {
   return lado < CAMINO.medio ? -hondura(z) : relieve(lado, z);
 }
 
-/** Cuánta hierba hay en cada sitio, de 0 a 1: ninguna donde se pisa y mucha hacia los bordes. */
+/** Cuánta hierba hay en cada sitio, de 0 a 1: ninguna donde se pisa y mucha al pie de la muralla. La misma cuenta, en src/campo.ts. */
 export function hierba(x: number, z: number) {
-  const lado = Math.abs(x);
-  const camino = suave(2, 4.5, lado);
-  if (lado > PATIO.x || z > PATIO.z1 || z < PATIO.z0) return camino;
-  return Math.max(suave(PATIO.x - 9, PATIO.x, lado) * suave(-14, -4, z), suave(PATIO.z1 - 9, PATIO.z1, z), suave(PATIO.z0 + 6, PATIO.z0, z)) * camino;
+  const { x0, x1, z0, z1 } = MURALLA;
+  const muro = Math.min(x - x0, x1 - x, z - z0, z1 - z);
+  const patios = 0.45 * suave(0, 16, lejosDelPatio(x, z)) + 0.35 * suave(30, 52, z);
+  return Math.max(suave(15, 2, muro), patios) * suave(2, 4.5, Math.abs(x));
 }
 
-/** Fuera del recinto no hay muros: la detienen el agua y, a los lados, las arboledas. */
+/** De la muralla no se sale: la detiene el muro, y esto es por si acaso. */
 export function limitar(p: { x: number; z: number }) {
-  const { x: ancho, z0, z1 } = PATIO;
-  const fuera = z1 + 0.4;
-  p.x = Math.min(CAMPO.x, Math.max(-CAMPO.x, p.x));
-  // Por detrás de los muros no hay nada que ver.
-  if (Math.abs(p.x) > ancho + 0.4 && p.z < fuera) p.z = fuera;
-  if (p.z < z0) p.z = z0;
-  // Se para con los pies casi en el agua.
-  for (let i = 0; i < 40 && p.z > z1 + 60 && campo(p.x, p.z) < RIO.agua + 0.12; i++) p.z -= 0.05;
+  const { x0, x1, z0, z1, medio } = MURALLA;
+  p.x = Math.min(x1 - medio, Math.max(x0 + medio, p.x));
+  p.z = Math.min(z1 - medio, Math.max(z0 + medio, p.z));
 }

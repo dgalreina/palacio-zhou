@@ -1,6 +1,6 @@
 import type { Quien } from '../servidor/personas';
 import type { Bloque } from './colisiones';
-import { CAMINO, PATIO, terreno } from './terreno.ts';
+import { CAMINO, MURALLA, PATIO, PUERTA, terreno } from './terreno.ts';
 
 // Plano del palacio nº 1 de Xianyang (Qin), según la reconstrucción de Yang Hongxun, en metros.
 // Son dos mitades en espejo unidas por un puente: aquí se describe la del oeste, que es la excavada.
@@ -36,8 +36,6 @@ export type Forma =
   | 'hu'
   | 'campanas'
   | 'citara'
-  | 'recinto'
-  | 'porton'
   | 'zocalo'
   /** Solo estorba: lo que se ve de ella lo ponen las fachadas, los suelos y los tejados. */
   | 'oculta';
@@ -237,7 +235,7 @@ export const SALON_ALTO = { y0: PISO_ALTO, y1: TECHO_ALTO, cumbre: TECHO_ALTO + 
 const CENTRO_U = (SALON_FUERA.u0 + SALON_FUERA.u1) / 2;
 export const CENTRO_SALON = { x: X(CENTRO_U), z: (SALON.z0 + SALON.z1) / 2 };
 
-/** Lo que abarca el recinto: tres muros, por su cara de dentro, y al sur un foso, que se cruza andando. */
+/** El patio del palacio, el suelo que trae hecho blender/palacio.py. No tiene muros: la muralla va mucho más allá (src/muralla.ts). */
 export const RECINTO: Planta = { x0: -PATIO.x, x1: PATIO.x, z0: PATIO.z0, z1: PATIO.z1 };
 
 export const INICIO = { x: 0, y: 0, z: 18.5 };
@@ -914,15 +912,8 @@ function salaAbierta() {
 // --- El recinto ---------------------------------------------------------------------------
 
 function recinto() {
-  const { x0, z0, z1 } = RECINTO;
-  const alto: Rango = [0, 3.6];
-  const g = 0.8;
   const pieza = (forma: Forma, x: Rango, z: Rango, y: Rango, dejaVer = false) =>
     mitad.piezas.push({ forma, x0: x[0], x1: x[1], y0: y[0], y1: y[1], z0: z[0], z1: z[1], ...(dejaVer && { dejaVer }) });
-  pieza('recinto', [x0 - g, x0], [z0, z1], alto);
-  pieza('recinto', [x0 - g, 0], [z0 - g, z0], alto);
-  // Media puerta, cerrada: la otra media la pone el espejo.
-  pieza('porton', [-2, 0], [z0, z0 + 0.15], [0, 3.2]);
   // Caballones del camino hundido, que de paso son sus paredes.
   const { medio, hondo, bordillo } = CAMINO;
   pieza('oculta', [-medio - bordillo.ancho, -medio], [CAMINO.norte[0], CAMINO.sur[0]], [-hondo - 1, bordillo.alto]);
@@ -962,13 +953,14 @@ const plantar = (especie: Especie, sitios: [x: number, z: number, talla?: number
 export const arboles: Arbol[] = [
   // Viejas y grandes, en el patio.
   ...plantar('sofora', [[-17, 9], [31, 5, 1.08], [-47, 3, 1.05], [68, 8], [-73, -4, 0.92]]),
-  // Junto al agua del foso, a un lado y a otro.
-  ...plantar('sauce', [[17, 33.5], [-31, 21.5, 0.92], [-19, 34, 0.95], [-44, 33.8, 1.05], [44, 21.8, 0.95], [33, 34, 1.05], [-66, 34.5], [57, 33.6], [-78, 21, 0.9], [79, 34.2]]),
-  // En las lindes del campo y en la vega del río.
-  ...plantar('sofora', [[-52.5, 74, 1.1], [51, 113], [97, 75, 0.95]]),
-  ...plantar('sauce', [[-24, 131], [-68, 133, 1.08], [27, 132, 0.95], [71, 136, 1.05], [106, 133], [-108, 131, 0.95]]),
-  ...plantar('cipres', [[4.8, 74], [-4.8, 74, 0.95], [5, 114, 0.95], [-5, 114]]),
-  // En fila al pie de los muros.
+  // En la cuesta, sin tapar el río.
+  ...plantar('sauce', [[-31, 41, 0.92], [44, 44, 0.95], [-88, 52], [96, 50, 1.05]]),
+  // A los lados de la puerta del sur.
+  ...plantar('cipres', [[-6.6, 61], [6.6, 61, 0.95]]),
+  // En los otros patios, lejos de donde irán los palacios 2, 3 y 5.
+  ...plantar('sofora', [[118, -22, 1.05], [152, 18], [128, -98, 1.1], [172, -70, 0.95], [-245, -18, 1.08], [-150, -34], [-282, 28, 0.95], [-222, -146], [66, -128, 1.05], [28, -112, 0.95]]),
+  ...plantar('sauce', [[-118, -72, 1.05], [186, 40, 0.95], [-300, -96]]),
+  // En fila, a los lados del patio.
   ...plantar('cipres', [-46, -35, -24, -13, -2, 9].flatMap((z, i): [number, number, number][] => [[-81.5, z, 0.9 + ((i * 7) % 5) * 0.05], [81.5, z + 1, 0.92 + ((i * 3) % 5) * 0.05]])),
 ];
 
@@ -994,7 +986,23 @@ export const rodeo: Pieza[] = [PALANQUIN].map(({ x, z, vara }) => {
   return { forma: 'oculta', x0: x - mx, x1: x + mx, z0: z - vara.largo, z1: z + vara.largo, y0: y - 0.2, y1: y + 1.3, dejaVer: true };
 });
 
-export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...arboles.map(tronco), ...palanquin()];
+/** Los dos machones de tierra de cada puerta. */
+export const TORRE = { ancho: 3, medio: 2.1, alto: 5.4 } as const;
+
+/** La muralla de los palacios, con sus puertas cerradas. Se dibuja en src/muralla.ts. */
+const muralla = (): Pieza[] => {
+  const { x0, x1, z0, z1, medio: m, alto } = MURALLA;
+  const muro = (a: Rango, b: Rango, y1: number): Pieza => ({ forma: 'oculta', x0: a[0], x1: a[1], z0: b[0], z1: b[1], y0: -12, y1 });
+  const torres = [-1, 1].flatMap((s) => [z0, z1].map((z) => muro([s * PUERTA, s * (PUERTA + TORRE.ancho)].sort((a, b) => a - b) as Rango, [z - TORRE.medio, z + TORRE.medio], terreno(0, z) + TORRE.alto)));
+  return [
+    muro([x0 - m, x1 + m], [z1 - m, z1 + m], terreno(0, z1) + alto),
+    muro([x0 - m, x1 + m], [z0 - m, z0 + m], terreno(0, z0) + alto),
+    ...[x0, x1].flatMap((x) => [muro([x - m, x + m], [z0, 45], alto), muro([x - m, x + m], [45, z1], alto - 3)]),
+    ...torres,
+  ];
+};
+
+export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...arboles.map(tronco), ...palanquin(), ...muralla()];
 export const cubiertas = [...techado, ...techado.map(espejo)];
 export const puertas: Puerta[] = [...sol, ...sol.map((p) => ({ ...p, centro: -p.centro }))];
 /** Las rampas, con los candiles de su pared. */

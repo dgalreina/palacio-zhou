@@ -4,7 +4,6 @@ import { Ajustes } from './ajustes';
 import { podarArboles } from './arboles';
 import { alta, aPosta, elegirCalidad, movil, noPudo, renunciar, vigilarCalidad } from './calidad';
 import { CamaraOrbital } from './camara';
-import { paso } from './campo';
 import { Charlas } from './charla';
 import { abrir, anunciar, avanzar, compatible, fallar, romper } from './carga';
 import { Encuentro } from './encuentro';
@@ -242,8 +241,7 @@ renderer.setAnimationLoop(() => {
   rayos.actualizar(camara.camara.position);
   guardarMuebles(escena, camara.camara.position);
   podarArboles(escena, camara.camara.position);
-  seguirSombra(sol, jugadora.grupo.position.z);
-  paso.value.copy(jugadora.grupo.position);
+  seguirSombra(sol, jugadora.grupo.position);
   montes.position.set(camara.camara.position.x, camara.camara.position.y - 2, camara.camara.position.z);
   acabado.render();
   ajustes.actualizar(reloj.getDelta()); // Después de dibujar, que es cuando se sabe cuánto se ha dibujado.
