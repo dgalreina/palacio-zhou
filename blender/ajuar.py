@@ -6,6 +6,7 @@ import math
 import numpy as np
 from mathutils import Vector
 
+import panos
 import ropa
 import sedas
 import vestuario as v
@@ -20,12 +21,14 @@ def medidas():
     ropa.FILO = (*ropa.FILO, (-0.124, -0.108, 1.118))
     ropa.GAZAS, ropa.VUELO_GAZA, ropa.NUDO = (0.062, 0.052), 0.010, (0.015, 0.016, 0.0085)
     ropa.CABO_SALE = 0.019
+    ropa.PINTADAS = False  # No están en el dibujo, y con la tela nueva parecían un fallo.
     ropa.DORADO = OCRE
     sedas.ORO, sedas.ORO_PALIDO, sedas.ORO_HONDO = np.array((0.47, 0.31, 0.12)), np.array((0.70, 0.61, 0.43)), np.array((0.27, 0.165, 0.055))
     sedas.TURQUESA, sedas.TURQUESA_HONDO = np.array((0.46, 0.32, 0.15)), np.array((0.28, 0.18, 0.07))
     sedas.VERDE, sedas.VERDE_HONDO = sedas.TURQUESA, sedas.TURQUESA_HONDO
     sedas.CREMA = np.array((0.70, 0.645, 0.575))
     sedas.METAL = 0.0
+    panos.poner()
     ropa.joyas = joyas
     ropa.lazo = con_filo(ropa.lazo)
 

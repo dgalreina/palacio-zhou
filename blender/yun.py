@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ajuar
 import alas
 import animacion
+import panos
 import peinado
 import principe
 import protagonista as base
@@ -194,6 +195,7 @@ def rematar(cuerpo, rig):
         q.name = q.name.replace("protagonista.", "yun.")
     base.juntar("vestuario", ("tunica", "falda", "gasa", "medallon", "forro", "cuello", "pintada", "faja", "joya", "zapato", "pelo", "horquilla"))
     acciones = animacion.animar(rig)
+    panos.asentar_vestida(rig)
     m = rostro.Medidas(cuerpo)  # Para src/boca.ts.
     print(f"BOCA y {m.boca:.4f}, z {-m.fondo(0, m.boca):.4f}, comisura {m.semiboca:.4f}, nariz {m.nariz:.4f}, barbilla {m.barbilla:.4f}")
     for o in bpy.data.objects:

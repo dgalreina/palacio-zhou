@@ -752,6 +752,7 @@ FILO_DEBAJO = None  # Por dónde baja el filo del otro lado, si no es el mismo c
 FILO = ((0, 0.050, 1.448), (0.047, 0.036, 1.452), (0.067, -0.011, 1.443), (0.056, -0.058, 1.402), (0.031, -0.090, 1.352),
         (0, -0.115, 1.300), (-0.046, -0.130, 1.243), (-0.090, -0.125, 1.188), (-0.114, -0.115, 1.150))
 ANCHO_FILO = 0.030
+PINTADAS = True  # Las dos rayas más claras que bajan junto al filo.
 DENTRO = ((0, 0.046, 1.464), (0.045, 0.032, 1.464), (0.063, -0.013, 1.452), (0.050, -0.057, 1.423),
           (0.020, -0.080, 1.386), (-0.014, -0.095, 1.346), (-0.044, -0.105, 1.312))
 ANCHO_DENTRO = 0.070
@@ -789,7 +790,7 @@ def cuello(rig, maniqui, paño, radio, mats, cosido):
         # Dibujadas en la seda roja: apenas se levantan de ella.
         ("pintada-R", 1, raya, 0.021, 0.0018, None, True), ("pintada-L", 1, otra, 0.022, 0.0018, None, True),
         ("cuello-filo-R", -1, de_debajo, ANCHO_FILO, ALZA, "ribete", True), ("cuello-filo-L", 1, FILO, ANCHO_FILO, ALZA, "ribete", True))
-    for nombre, s, camino, ancho, alza, franja, encima in tiras:
+    for nombre, s, camino, ancho, alza, franja, encima in (q for q in tiras if PINTADAS or not q[0].startswith("pintada")):
         debajo = de_objetos(maniqui, *([paño] if encima else []), *piezas)
         filas = 28 if nombre.startswith("pintada") else 72
         eje, largo = v.curva([Vector((x * s, y, z)) for x, y, z in camino], filas)

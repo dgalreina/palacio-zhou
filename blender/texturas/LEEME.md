@@ -9,3 +9,5 @@ Texturas de Poly Haven (polyhaven.com), licencia CC0, teñidas para este proyect
 - losas: rock_tile_floor
 
 Las demás son propias: las dibuja pinturas.py, mural, murales.py, y las cortezas (corteza y fibra), hojas.py.
+
+Las yun-*.webp, dan-*.webp, canamo.webp y pelo-negro.webp son muestras hechas con OpenAI para este proyecto; las de Yun las coloca panos.py.
