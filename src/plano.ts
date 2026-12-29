@@ -249,7 +249,7 @@ export const enMitadEste = (x: number) => x > 0;
 export const enPisoAlto = (y: number) => y > PISO_ALTO - 0.4;
 
 export const personajes: Puesto[] = [
-  { quien: 'dan', modelo: 'cortesano', x: CENTRO_SALON.x + 2.3, y: TERRAZA, z: CENTRO_SALON.z + 0.6, giro: -0.3 },
+  { quien: 'dan', modelo: 'principe', x: CENTRO_SALON.x + 2.3, y: TERRAZA, z: CENTRO_SALON.z + 0.6, giro: -0.3 },
   // Junto al camino, donde empieza a hundirse, de cara a quien llega.
   { quien: 'shen', modelo: 'funcionario', x: -3.4, y: terreno(-3.4, 12.6), z: 12.6, giro: 0.35 },
 ];

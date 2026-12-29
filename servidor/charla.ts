@@ -534,6 +534,7 @@ const TODAS = Object.keys(CARAS) as Semblante[];
 const SUS_CARAS: Partial<Record<Quien, { caras: readonly Semblante[]; ejemplo: string }>> = {
   douzi: { caras: TODAS, ejemplo: '[sorpresa] ¡Anda, señora, qué pronto viene hoy! [picaro] ¿O es que le aburrían los de dentro?' },
   shitou: { caras: TODAS, ejemplo: '[verguenza] Bu… buenas tardes, señora. [calma] Hoy no sopla viento.' },
+  dan: { caras: ['calma', 'alegre', 'sorpresa', 'pena', 'preocupado', 'enfado'], ejemplo: '[alegre] Señora. [calma] Venía a ver el río antes de que se vaya la luz.' },
   shen: { caras: ['calma', 'alegre', 'sorpresa', 'pena', 'preocupado', 'enfado'], ejemplo: '[alegre] Buenas tardes, señora. [calma] Las esteras ya están al sol.' },
 };
 const contarCaras = (quien: Quien) => {

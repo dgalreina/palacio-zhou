@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { con, HOJAS_NORMAL } from './acabado';
+import { arrugar } from './arrugas';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
 
@@ -15,7 +16,7 @@ const DISTANCIA_MECHONES = 14;
 /** Repeticiones de la trama en la textura de la ropa: hilos de medio milímetro. */
 const TRAMA_REPITE = 170;
 /** Lo mismo en las telas de la protagonista, que se repiten: cuántas veces cabe la trama en cada una. */
-const TRAMA_TELAS: Record<string, readonly [number, number]> = { ropa: [TRAMA_REPITE, TRAMA_REPITE], seda: [80, 80], falda: [80, 80], lazo: [80, 80], brocado: [70, 50], manto: [110, 110], tunica: [42, 42] };
+const TRAMA_TELAS: Record<string, readonly [number, number]> = { ropa: [TRAMA_REPITE, TRAMA_REPITE], seda: [80, 80], falda: [80, 80], lazo: [80, 80], brocado: [70, 50], manto: [110, 110], tunica: [42, 42], rombos: [30, 30], nubes: [41, 178] };
 const TRAMA_FUERZA = 0.55;
 let trama: THREE.DataTexture | undefined;
 /** Repeticiones de los poros en la textura de la piel: uno cada medio milímetro. */
@@ -102,6 +103,9 @@ const CAMPESINA = /^(douzi|shitou)/;
 
 /** La ropa negra de Shen y la de los porteadores, oscura y mate: en ellas se nota cualquier brillo suelto. */
 const OSCURAS = /^(sayo|meandros|musgo|cosas|canamo)$/;
+
+/** Las telas de Dan, que llevan trama y tienen el mismo defecto. */
+const DEL_PRINCIPE = /^(rombos|nubes|granate)$/;
 
 /** Poros finos sobre la piel, que solo se ven de cerca: en los labios no hay. */
 function darPoros(piel: MaterialPiel, seca: number) {
@@ -197,8 +201,8 @@ function peinar(material: THREE.MeshStandardMaterial, negro: boolean, canoso: bo
  * A contraluz, el sol roza el filo de cada pliegue en una franja más fina que un píxel, que salía como una raya clara
  * a trazos: ahí la tela se vuelve hacia la cámara y ya no lo coge.
  */
-function apagarCanto(tela: THREE.MeshStandardNodeMaterial) {
-  const normal = tela.normalMap
+function apagarCanto(tela: THREE.MeshStandardNodeMaterial, tejida?: THREE.Node<'vec3'>) {
+  const normal = tejida ? tejida : tela.normalMap
     ? normalMap(texture(tela.normalMap), vec2(tela.normalScale.x, tela.normalScale.y))
     : normalViewGeometry.mul(faceDirection);
   const canto = smoothstep(0.4, 0.05, normal.dot(positionViewDirection));
@@ -217,6 +221,11 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
   THREE.MeshStandardMaterial.prototype.copy.call(nuevo, material);
   nuevo.name = material.name;
   if (negro && nuevo instanceof MaterialPelo) ennegrecer(nuevo);
+  // Junto a la patilla, que va pintada en la piel, al sol salía rubio, y seguía claro donde la piel ya está en sombra.
+  else if (material.name === 'pelo-capa' && nuevo instanceof MaterialPelo) {
+    nuevo.lustre = 0.3;
+    nuevo.vuelta = 0.15;
+  }
   let seca = 0;
   if (nuevo instanceof MaterialPiel) {
     nuevo.empolvada = maquillada;
@@ -225,6 +234,7 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
       nuevo.normalScale.multiplyScalar(1.5);
       seca = 0.14;
     }
+    if (/^principe/.test(nuevo.name)) nuevo.grasa = 0.55; // Con el brillo entero salía gris y de cera.
     if (CAMPESINA.test(nuevo.name)) {
       nuevo.grasa = 0.4;
       seca = 0.1;
@@ -248,8 +258,10 @@ export class Figura {
   /** Pelos sueltos semitransparentes: solo se aprecian de cerca. */
   private readonly puntas: THREE.Object3D[] = [];
   private readonly mechones: THREE.Object3D[] = [];
+  /** La melena del príncipe cuelga sin nada debajo: de lejos no se puede quitar. */
+  private suelta = false;
 
-  constructor(modelo: THREE.Object3D, ambiente: Ambiente, maquillada = false) {
+  constructor(modelo: THREE.Object3D, ambiente: Ambiente, maquillada = false, pliegues?: THREE.Texture) {
     const pelo: THREE.Mesh[] = [];
     let negro = maquillada;
     modelo.traverse((o) => (negro ||= o instanceof THREE.Mesh && CURTIDA.test((o.material as THREE.Material).name)));
@@ -262,8 +274,11 @@ export class Figura {
         const original = o.material as THREE.MeshStandardMaterial;
         let material = hechos.get(original);
         if (!material) {
-          if (original.name in TRAMA_TELAS && original.normalMap) material = tejer(original);
-          else if (original.name === 'melena' && original.normalMap) material = peinar(original, negro, negro && !maquillada);
+          if (original.name in TRAMA_TELAS && original.normalMap) {
+            material = tejer(original);
+            const tejida = material.normalNode as THREE.Node<'vec3'>;
+            if (DEL_PRINCIPE.test(material.name)) apagarCanto(material, pliegues && o.geometry.hasAttribute('uv1') && material.name !== 'granate' ? arrugar(material, tejida, pliegues) : tejida);
+          } else if (original.name === 'melena' && original.normalMap) material = peinar(original, negro, negro && !maquillada);
           else material = programable(original, maquillada, negro);
           if (material.name in DETRAS) retirar(material, DETRAS[material.name]!);
           if (maquillada && material.name === 'zapato') material.maskNode = positionLocal.y.lessThan(ALTO_ZAPATO);
@@ -273,7 +288,13 @@ export class Figura {
         o.material = material;
         // Es casi transparente: con sombra entera apagaría la falda que lleva debajo.
         if (/^(gasa|hilo)$/.test(material.name)) o.castShadow = false;
-        if (o.material.name === 'melena') pelo.push(o);
+        // El tupé se hacía a sí mismo una sombra de borde duro; la cabeza ya la da el cráneo que hay debajo.
+        if (material.name === 'pelo-capa') {
+          o.castShadow = false;
+          o.geometry.computeTangents(); // Es una capa lisa: sin esto brillaba a triángulos.
+        }
+        if (/^(melena|pelo-capa)$/.test(o.material.name)) pelo.push(o);
+        this.suelta ||= o.material.name === 'pelo-capa';
         // La textura del pelo se repite a lo ancho, pero de la punta no se pasa a la raíz.
         if (/^(pelo|melena)/.test(o.material.name) && o.material.map) {
           o.material.map.wrapT = THREE.ClampToEdgeWrapping;
@@ -291,7 +312,7 @@ export class Figura {
   private suavizar(malla: THREE.Mesh) {
     const nucleo = malla.material as THREE.MeshStandardMaterial;
     const puntas = nucleo.clone();
-    Object.assign(nucleo, { transparent: false, depthWrite: true, alphaTest: 0.38, alphaToCoverage: true });
+    Object.assign(nucleo, { transparent: false, depthWrite: true, alphaTest: nucleo.name === 'pelo-capa' ? 0.7 : 0.38, alphaToCoverage: true });
     Object.assign(puntas, { transparent: true, depthWrite: false, alphaTest: 0.02 });
     const copia = malla.clone();
     copia.material = puntas;
@@ -305,6 +326,6 @@ export class Figura {
   /** Quita lo que a esa distancia no se nota. */
   detallar(distancia: number) {
     for (const malla of this.puntas) malla.visible = distancia < DISTANCIA_PUNTAS;
-    for (const malla of this.mechones) malla.visible = distancia < DISTANCIA_MECHONES;
+    for (const malla of this.mechones) malla.visible = this.suelta || distancia < DISTANCIA_MECHONES;
   }
 }

@@ -7,7 +7,7 @@ porteador.py o funcionario.py, hay que volver a medir `malla` con MediaPipe, sob
 
 De frente solo se ve la cara: la mejilla, la sien, la oreja y el cuello salen de otra foto, de perfil (`-lado.webp`), y en
 `lado` van sus puntos, puestos a mano sobre un render de perfil: `malla` (hacia atrás y hacia arriba desde el ojo), `foto` y
-`vale`, el contorno de lo que sirve. El dorso de las manos sale de mano.webp, la misma para todos, hueso a hueso."""
+`vale`, el contorno de lo que sirve. El dorso de las manos sale de mano.webp, la misma para todos menos Dan, hueso a hueso."""
 import json
 import math
 from pathlib import Path
@@ -29,6 +29,8 @@ class Retrato:
         self.contorno = np.array(datos["contorno"])
         self.archivo = CARPETA / f"{quien}.webp"
         self.lado = {k: np.array(d, np.float64) for k, d in datos["lado"].items()}
+        self.perfil = np.array(datos.get("perfil", [[0, 0]]), np.float64)[::-1]  # Por alturas, lo que hay que adelantar la cara vista de lado.
+        self.fondo = datos.get("fondo", [])  # Cada punto de la cara, lo que está detrás de los ojos y dónde cae en la foto de perfil.
         self.media = None  # El tono de su piel, ya pintada la cara.
 
     def imagen(self, archivo=None):
@@ -93,12 +95,38 @@ def amoldar(mallas, medidas, retrato):
             w.co.z += float(d[1]) * k
 
 
-def pintar(retrato, tono, aclara=0.75, frente=0.0):
+def avivar(color, media, azar, cuanto, escala=1.0, pecas=0):
+    """Lo que una piel tiene de cerca y una foto pequeña pierde: marca más el poro y las rojeces que trae y añade manchas suaves,
+    rosadas, y alguna peca. No toca cejas, barba ni labios. `escala`: lo que abarca este lienzo, en caras."""
+    lado, luz = color.shape[0], color.mean(-1)
+    piel = suave(0.62, 0.80, _borrar(luz, 0.0010 / escala) / media.mean()) * suave(0.62, 0.55, (color[..., 0] - color[..., 1]) / np.maximum(color[..., 0], 0.02))
+    cerca = lambda a, metros: _borrar(a * piel, metros / escala) / np.maximum(_borrar(piel, metros / escala), 0.05)  # Solo con piel: si no, junto a las cejas salía un halo.
+    fino = np.clip((luz - cerca(luz, 0.0016)) / np.maximum(luz, 0.02), -0.2, 0.2)
+    tinte = color / np.maximum(luz, 0.02)[..., None]
+    rojez = np.dstack([np.clip(tinte[..., k] - cerca(tinte[..., k], 0.010), -0.12, 0.12) for k in range(3)])
+    color = color * (1 + (cuanto * piel * fino)[..., None] + cuanto * 0.8 * piel[..., None] * rojez)
+    mancha = np.zeros((lado, lado), np.float32)
+    for metros, peso in ((0.0055, 0.5), (0.0022, 0.35), (0.0008, 0.40)):
+        n = _borrar(azar.normal(size=(lado, lado)).astype(np.float32), metros / escala)
+        mancha += peso * n / n.std()
+    color = color * (1 + 0.020 * cuanto * (piel * mancha)[..., None] * np.array((0.35, -1.0, -1.1), np.float32) - 0.010 * cuanto * (piel * mancha)[..., None])
+    color = color * (1 + piel[..., None] * np.array((0.035, -0.015, -0.040), np.float32) * cuanto)  # La luz del juego la enfría.
+    por_metro = lado / (rostro.ANCHO * escala)
+    for x, y, r, k in zip(azar.uniform(0.06, 0.94, pecas) * lado, azar.uniform(0.06, 0.94, pecas) * lado, azar.uniform(0.00028, 0.00062, pecas) * por_metro, azar.uniform(0.06, 0.24, pecas) ** 1.2):
+        a, b, c, d = int(max(x - 4 * r, 0)), int(min(x + 4 * r + 2, lado)), int(max(y - 4 * r, 0)), int(min(y + 4 * r + 2, lado))
+        yy, xx = np.mgrid[c:d, a:b]
+        punto = np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * r * r)) * k * piel[c:d, a:b]
+        color[c:d, a:b] *= 1 - punto[..., None] * np.array((0.75, 1.1, 1.2), np.float32)
+    return color.astype(np.float32)
+
+
+def pintar(retrato, tono, aclara=0.75, frente=0.0, pelo=False, viva=0.0):
     """La función que pinta la cara, para `rostro.hornear`. `aclara`: cuánto se quita de la sombra que trae el retrato;
-    `frente`: cuánto sigue la piel del retrato por encima del óvalo medido, si no la tapa un pañuelo (0,2, un quinto más)."""
+    `frente`: cuánto sigue la piel del retrato por encima del óvalo medido, si no la tapa un pañuelo (0,2, un quinto más).
+    `pelo`: el nacimiento del pelo sale también de la foto, sin aclararlo como si fuera sombra (Dan, que lleva la frente despejada)."""
 
     def lienzo_de(medidas, base):
-        cara = rostro.Lienzo(medidas, base)
+        cara = rostro.Lienzo(medidas, base, 0.012 if pelo else 0.0)  # Con la frente despejada, el lienzo llega más arriba.
         foto = retrato.imagen()
         alto, ancho = foto.shape[:2]
         # De metros a píxeles: la semejanza que mejor casa y, encima, lo que se aparta cada punto.
@@ -110,7 +138,8 @@ def pintar(retrato, tono, aclara=0.75, frente=0.0):
         q = np.linspace(0, rostro.LADO - 1, m).astype(int)
         gx, gz = np.meshgrid(cara.X[0, q], cara.Z[q, 0] - medidas.ojo.z)
         p = np.column_stack([gx.ravel(), gz.ravel()]).astype(np.float64)
-        px = (np.column_stack([p, np.ones(len(p))]) @ afin + en(p)).reshape(m, m, 2)
+        lejos = 1 - suave(0.040, 0.062, p[:, 1])[:, None] if pelo else 1.0  # Por encima de la frente ya no hay puntos medidos.
+        px = (np.column_stack([p, np.ones(len(p))]) @ afin + en(p) * lejos).reshape(m, m, 2)
         px = np.dstack([_ampliar(px[..., k], rostro.LADO) for k in (0, 1)])
         color = _leer(foto, px[..., 0], px[..., 1])
 
@@ -119,13 +148,26 @@ def pintar(retrato, tono, aclara=0.75, frente=0.0):
         media = np.array([np.median(color[..., k][(dentro > 0.9)]) for k in range(3)], np.float32)
         retrato.media = media
         luz = color.mean(-1)
+        if pelo:  # El de la frente lo pone la capa del peinado, hebra a hebra: aquí, la piel de al lado.
+            clara = suave(0.80, 0.93, _borrar(luz, 0.0012) / media.mean())
+            tapa = (1 - clara) * suave(0.028, 0.036, cara.Z - medidas.ojo.z)
+            junta = lambda a: _borrar(a * clara * dentro, 0.006) + 0.05 * _borrar(a * clara * dentro, 0.025)
+            piel = np.dstack([junta(color[..., k]) for k in range(3)]) / np.maximum(junta(np.ones_like(luz)), 1e-4)[..., None]
+            # Con el poro de la frente de más abajo: el relleno solo, liso, parecía cera.
+            sube = int(0.020 / rostro.ANCHO * rostro.LADO)
+            poro = np.clip(np.roll(luz / np.maximum(_borrar(luz, 0.0016), 0.02), sube, 0), 0.88, 1.12)
+            color = color * (1 - tapa[..., None]) + piel * poro[..., None] * tapa[..., None]
+            luz = color.mean(-1)
         # Las sombras grandes, casi fuera: las pone el juego. Las pequeñas son las que dibujan los rasgos.
         for metros, cuanto in ((0.026, aclara), (0.010, 0.15)):
-            borroso = _borrar(luz * dentro, metros) / np.maximum(_borrar(dentro, metros), 0.05)
+            clara = dentro * suave(0.40, 0.60, luz / media.mean()) if pelo else dentro
+            borroso = _borrar(luz * clara, metros) / np.maximum(_borrar(clara, metros), 0.05)
             color = color * ((media.mean() / np.clip(borroso, 0.03, 1)) ** (cuanto * suave(0.0, 0.3, dentro)))[..., None]
         print("PIEL retrato", (255 * np.where(media <= 0.0031308, media * 12.92, 1.055 * media ** (1 / 2.4) - 0.055)).round())
         cara.color[:] = cara.color * (1 - dentro[..., None]) + color * dentro[..., None]
 
+        if viva:
+            cara.color[:] = avivar(cara.color.copy(), media, np.random.default_rng(8), viva, pecas=420)
         fino = luz - _borrar(luz, 0.0012)
         cara.relieve += np.clip(fino * 2.2, -0.35, 0.35) * dentro
         xb, linea = medidas.linea_boca()
@@ -160,16 +202,21 @@ def _dentro_de(contorno, x, y):
     return dentro.astype(np.float32)
 
 
-def de_perfil(retrato, cuerpo, medidas):
-    """La piel de lado, para `rostro.hornear`: su dibujo, su relieve y, en cada vértice, dónde le toca y cuánto."""
-    foto, d, n = retrato.imagen(retrato.archivo.with_name(retrato.archivo.stem + "-lado.webp")), retrato.lado, LADO_LADO
-    # Una semejanza, que no deforma, y encima lo que se aparta cada punto.
+def semejanza(d):
+    """De la cara de perfil, en metros desde el ojo, a la foto: una semejanza, que no deforma, y lo que se aparta de ella cada punto."""
     y, z = d["malla"].T
     uno, nada = np.ones(len(y)), np.zeros(len(y))
     A = np.vstack([np.column_stack([y, -z, uno, nada]), np.column_stack([-z, -y, nada, uno])])
     a, b, tx, ty = np.linalg.lstsq(A, d["foto"].T.ravel(), rcond=None)[0]
     semeja = lambda p: np.column_stack([a * p[:, 0] - b * p[:, 1] + tx, -a * p[:, 1] - b * p[:, 0] + ty])
-    en = campo(d["malla"], d["foto"] - semeja(d["malla"]), (0.045, 0.020, 0.010))
+    return semeja, campo(d["malla"], d["foto"] - semeja(d["malla"]), (0.045, 0.020, 0.010))
+
+
+def de_perfil(retrato, cuerpo, medidas, patilla=1.0, viva=0.0):
+    """La piel de lado, para `rostro.hornear`: su dibujo, su relieve y, en cada vértice, dónde le toca y cuánto.
+    `patilla`: cuánto se aclara la que viene pintada en la piel, que al sol no brilla como el pelo de al lado y salía negra."""
+    foto, d, n = retrato.imagen(retrato.archivo.with_name(retrato.archivo.stem + "-lado.webp")), retrato.lado, LADO_LADO
+    semeja, en = semejanza(d)
     centro = (0.075, -0.02)
     m = 160
     q = (np.linspace(0, n - 1, m) + 0.5) / n - 0.5
@@ -183,6 +230,15 @@ def de_perfil(retrato, cuerpo, medidas):
     piel = vale * suave(0.45, 0.62, luz / np.median(luz[vale > 0.9]))
     color = _igualar(color, piel, retrato.media, 0.024 * rostro.ANCHO / ANCHO_LADO, 0.70)
     luz = color.mean(-1)
+    if patilla != 1:
+        gy, gz = np.meshgrid(((np.arange(n) + 0.5) / n - 0.5) * ANCHO_LADO + centro[0], ((np.arange(n) + 0.5) / n - 0.5) * ANCHO_LADO + centro[1])
+        color = color * (1 + (patilla - 1) * suave(0.62, 0.36, luz / retrato.media.mean()) * suave(0.030, 0.040, gy) * suave(-0.075, -0.060, gz))[..., None]
+        # Y sin el rojo que coge al igualar el tono: la punta parecía teñida.
+        pelo = (suave(0.86, 0.60, luz / retrato.media.mean()) * suave(0.030, 0.040, gy) * suave(-0.075, -0.060, gz))[..., None] * 0.7
+        color = color * (1 - pelo) + color.mean(-1, keepdims=True) * np.array((1.24, 0.95, 0.81), np.float32) * pelo
+        luz = color.mean(-1)
+    if viva:
+        color = avivar(color.astype(np.float32), retrato.media, np.random.default_rng(9), viva, ANCHO_LADO / rostro.ANCHO, 500)
     fino = luz - _borrar(luz, 0.0012 * rostro.ANCHO / ANCHO_LADO)
     brillo = 0.55 + 0.25 * np.clip(0.55 - luz / retrato.media.mean(), 0, 0.5)
     datos = np.dstack([brillo, 0.5 + np.clip(fino * 2.2, -0.35, 0.35), np.full_like(luz, 0.55)])
@@ -201,7 +257,9 @@ def de_perfil(retrato, cuerpo, medidas):
 
 def de_manos(retrato, cuerpo, rig, palma=False):
     """Lo mismo con el dorso de las manos, o con la palma, que es otra foto con la misma postura: cada punto va con sus huesos, como cuando se mueven, pero sobre la foto."""
-    foto = retrato.imagen(CARPETA / ("palma.webp" if palma else "mano.webp"))
+    cual = "palma.webp" if palma else "mano.webp"
+    suya = CARPETA / f"{retrato.archivo.stem}-{cual}"  # Dan lleva las suyas, sin callos y con la misma silueta.
+    foto = retrato.imagen(suya if suya.exists() else CARPETA / cual)
     alto, ancho = foto.shape[:2]
     puntos = {k: np.array(p, float) for k, p in json.loads((CARPETA / "mano.json").read_text()).items()}
     luz = foto.mean(-1)

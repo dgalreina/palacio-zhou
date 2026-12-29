@@ -20,6 +20,8 @@ def _suave(a, b, x):
 class Joven:
     """La de Dan. Para otra barba, se hereda y se cambian las medidas."""
 
+    grueso = 1.0  # Lo ancho de cada mechón de la perilla.
+
     color = (0.052, 0.031, 0.022)  # El castaño de la melena, a la sombra.
     cana = 0.0  # Qué parte de los mechones sale gris.
     cuantos = (300, 170)  # Mechones del bigote y de la perilla.
@@ -29,6 +31,7 @@ class Joven:
     junta = 0.80  # Cuánto se cierra en punta.
     hondo = 1.0  # Cuánto se puede alejar de la boca hacia el cuello, en metros.
     rugosidad = 0.62
+    tramos = TRAMOS  # En cuántos trozos se dobla cada pelo.
 
     @staticmethod
     def guia(W):
@@ -99,7 +102,7 @@ def crecer(cuerpo, rig, medidas, corte=Joven):
             normales.extend([mira] * 2)
             raices.extend([puntos[0]] * 2)
             if k:
-                a, (alto, bajo) = n0 + 2 * k, (1 - (k - 1) / TRAMOS, 1 - k / TRAMOS)
+                a, (alto, bajo) = n0 + 2 * k, (1 - (k - 1) / corte.tramos, 1 - k / corte.tramos)
                 izq, der = (cual + 0.02) / MECHONES, (cual + 0.98) / MECHONES
                 caras.append((a - 2, a - 1, a + 1, a))
                 uvs.append(((izq, alto), (der, alto), (der, bajo), (izq, bajo)))
@@ -127,18 +130,18 @@ def crecer(cuerpo, rig, medidas, corte=Joven):
         s, a = (1 if x > 0 else -1), abs(x)
         largo, suelto, alza = azar.uniform(*corte.largo_bigote), azar.normal(0, 0.10), azar.uniform(0.0002, 0.0007)
         puntos, lados = [], []
-        for k in range(TRAMOS + 1):
+        for k in range(corte.tramos + 1):
             q, base = en_piel(s * a, z)
             if q is None:
                 return
-            puntos.append(q + base * (alza * min(1, 2 * k / TRAMOS)))
+            puntos.append(q + base * (alza * min(1, 2 * k / corte.tramos)))
             pende = (np.interp(a + 0.002, xs, zs) - np.interp(a - 0.002, xs, zs)) / 0.004
             if corte is not Joven and a > xs[-1] - 0.003:  # En el extremo cae a plomo, sin abrirse.
                 pende = -2.5
             centro = 1 - float(_suave(0.003, 0.8 * medidas.semiboca, a))
             rumbo = Vector((1, 0, float(pende) - 0.55 * centro - 0.10 + suelto)).normalized()
             lados.append(Vector((s * rumbo.x, 0, rumbo.z)).cross(base).normalized())
-            a, z = a + rumbo.x * largo / TRAMOS, z + rumbo.z * largo / TRAMOS
+            a, z = a + rumbo.x * largo / corte.tramos, z + rumbo.z * largo / corte.tramos
         mechon(puntos, lados, (n + Vector((0, 0, 0.25))).normalized(), azar.uniform(0.0009, 0.0014))
 
     def de_perilla(p, n, x, z):
@@ -151,15 +154,15 @@ def crecer(cuerpo, rig, medidas, corte=Joven):
         gira = np.clip(azar.normal(0, 0.6), -1.2, 1.2)
         lado = Vector((-np.cos(gira), np.sin(gira), 0))
         puntos = []
-        for k in range(TRAMOS + 1):
-            t = k / TRAMOS
+        for k in range(corte.tramos + 1):
+            t = k / corte.tramos
             q = p + Vector((-corte.junta * x * t**1.2 + onda * t * t, 0, -largo * t)) + fuera * (0.0003 + largo * vuelo * t * (1.3 - t))
             # Mientras haya piel delante, por encima de ella.
             piel, base = en_piel(q.x, q.z)
             if piel is not None and piel.y < q.y + 0.0003 and piel.z > medidas.barbilla - 0.004:
                 q.y = piel.y - 0.0004
             puntos.append(q)
-        mechon(puntos, [lado] * len(puntos), (fuera + Vector((0.35 * np.sign(x) * min(abs(x) / 0.008, 1), 0, 0.1))).normalized(), azar.uniform(0.0012, 0.0019))
+        mechon(puntos, [lado] * len(puntos), (fuera + Vector((0.35 * np.sign(x) * min(abs(x) / 0.008, 1), 0, 0.1))).normalized(), azar.uniform(0.0012, 0.0019) * corte.grueso)
 
     borde, boca, menton = medidas.semiboca + 0.009, medidas.boca, medidas.barbilla
     sembrar(corte.cuantos[0], -borde, borde, boca - 0.010, boca + 0.015, 0, de_bigote)
@@ -180,4 +183,4 @@ def crecer(cuerpo, rig, medidas, corte=Joven):
     capa = objeto.data.color_attributes.new("mechon", "FLOAT_COLOR", "POINT")
     capa.data.foreach_set("color", np.array(colores, np.float32).ravel())
     objeto.data.normals_split_custom_set_from_vertices(normales)
-    print(f"BARBA {len(vertices) // (2 * TRAMOS + 2)} mechones")
+    print(f"BARBA {len(vertices) // (2 * corte.tramos + 2)} mechones")

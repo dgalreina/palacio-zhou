@@ -337,8 +337,8 @@ def esculpir(cuerpo, medidas, grosor=(-0.04, 0.14), ancho=0.13):
 class Lienzo:
     """La cara vista de frente, en metros, con su color, su brillo y su relieve."""
 
-    def __init__(self, medidas, base):
-        self.centro_z = (medidas.barbilla + medidas.ojo.z) / 2 + 0.018
+    def __init__(self, medidas, base, sube=0.0):
+        self.centro_z, self.sube = (medidas.barbilla + medidas.ojo.z) / 2 + 0.018 + sube, sube
         eje = (np.arange(LADO) + 0.5) / LADO - 0.5
         self.X, Z = np.meshgrid(eje * ANCHO, eje * ANCHO + self.centro_z)
         self.A = np.abs(self.X).astype(np.float32)
@@ -364,7 +364,7 @@ class Lienzo:
     def borde(self):
         """Fuera del óvalo de la cara manda el tono de base, sin costura."""
         A, Z, c = self.A, self.Z, self.centro_z
-        return suave(0.094, 0.070, A) * suave(c - 0.098, c - 0.080, Z) * suave(c + 0.098, c + 0.080, Z)
+        return suave(0.094, 0.070, A) * suave(c - 0.098, c - 0.080 - self.sube, Z) * suave(c + 0.098, c + 0.080 + self.sube, Z)
 
 
 SOMBRA, ROSA, LUZ = (188, 128, 114), (222, 142, 134), (252, 230, 221)
@@ -519,13 +519,15 @@ def color_mejilla(cuerpo, imagen, boca):
 DESDOBLA = 0.8  # Cuánto avanza el lienzo por cada metro que la piel se va hacia atrás.
 
 
-def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, doblez=None, fuerza_relieve=0.55, orilla=0.007, sombra=0.32, patillas=None, hebras=None, fotos=None, libre=None):
+def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, doblez=None, fuerza_relieve=0.55, orilla=0.007, sombra=0.32, patillas=None, hebras=None, fotos=None, libre=None, despeja=0.0):
     """Compone la piel y la deja en tres texturas: color, relieve y brillo.
     Con `doblez` (x, y) el lienzo no se proyecta de frente más allá de ese punto: sigue la piel hacia la sien.
     `patillas(p)`: cuánto pelo pintado lleva la piel en ese punto. `sombra`: cuánto oscurece la piel el pelo que nace en ella, y `orilla`, hasta dónde se difumina.
     `fotos()`: más piel sacada de fotos, para donde la de frente no llega: el tono de esa piel y, de cada una, color, datos, hasta dónde vale y, por vértice, dónde cae y cuánto.
     `hebras`: en vez de difuminarse, la orilla se deshace en pelitos pintados de hasta ese largo, en metros.
-    `libre(p)`: de 0 a 1, dónde no se pinta pelo con `hebras` aunque quede por encima del nacimiento: las orejas."""
+    `libre(p)`: de 0 a 1, dónde no se pinta pelo con `hebras` aunque quede por encima del nacimiento: las orejas.
+    `despeja`: cuánto se quita, del pelo pintado, la sombra de los huecos: junto a la oreja hacía una cuña negra. Con él, además, la cara de frente llega
+    hasta el nacimiento aunque la frente se vaya hacia atrás: no la tapa un pañuelo."""
     datos = cuerpo.data
     mat = datos.materials[0]
     nodos, enlaces = mat.node_tree.nodes, mat.node_tree.links
@@ -559,7 +561,7 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
             nace.data[w.index].vector = (math.cos(a), math.sin(a), (float(np.interp(a, giros, nacen, period=2 * math.pi)) - b) * r - (0.1 * libre(w.co) if libre else 0))
     atributo = datos.color_attributes.new("zonas", "FLOAT_COLOR", "POINT")
     for w in datos.vertices:
-        frente = v.suave(*((-0.45, 0.0) if doblez else (0.22, 0.60) if fotos else (0.10, 0.45)), -w.normal.y) if w.co.z > medidas.barbilla - 0.004 else 0
+        frente = v.suave(*((-0.45, 0.0) if doblez else (0.0, 0.32) if despeja and w.co.z > medidas.ojo.z + 0.028 else (0.22, 0.60) if fotos else (0.10, 0.45)), -w.normal.y) if w.co.z > medidas.barbilla - 0.004 else 0
         cerca, _, lejos = arbol.find(w.co)
         bajo_pelo = (w.co - eje_pelo[0]).angle(eje_pelo[1]) < (cerca - eje_pelo[0]).angle(eje_pelo[1])
         raiz = (1 if bajo_pelo else 0 if fotos else v.suave(orilla, 0, lejos)) if w.co.z > medidas.nariz else 0
@@ -656,7 +658,8 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
             return cuenta("SUBTRACT", nodo("ShaderNodeTexNoise", [("Vector", q), ("Scale", 1.0), ("Detail", 1.0)]).outputs[0], 0.5)
 
         # Pelo a pelo y, además, por matas: la orilla no es una línea.
-        sale = cuenta("ADD", cuenta("MULTIPLY", ruido(240, 60), 2.6 * hebras), cuenta("MULTIPLY", ruido(17, 0), 0.8 * hebras))
+        largo = 4.6 if despeja else 2.6  # Con la frente a la vista, el pelo se aclara poco a poco hacia la orilla.
+        sale = cuenta("ADD", cuenta("MULTIPLY", ruido(240, 60), largo * hebras), cuenta("MULTIPLY", ruido(17, 0), 0.8 * hebras))
         raiz = nodo("ShaderNodeMapRange", [(0, cuenta("ADD", hondo, sale)), (1, -0.0022), (2, 0.0052)], interpolation_type="SMOOTHSTEP").outputs[0]
         raiz = cuenta("MULTIPLY", raiz, nodo("ShaderNodeMapRange", [(0, p.outputs[2]), (1, medidas.nariz), (2, medidas.nariz + 0.01)]).outputs[0])
     color = mezcla(cuenta("MULTIPLY", raiz, sombra), color, (*[float(c) for c in color_pelo], 1))
@@ -665,6 +668,8 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
     fuerza = nodo("ShaderNodeMix", [(0, en_cara), (2, 1.0), (3, canales.outputs[2])], data_type="FLOAT").outputs[0]
     for cuanto, suyos in donde:
         fuerza = nodo("ShaderNodeMix", [(0, cuanto), (2, fuerza), (3, suyos.outputs[2])], data_type="FLOAT").outputs[0]
+    if despeja:
+        fuerza = cuenta("MULTIPLY", fuerza, cuenta("SUBTRACT", 1.0, cuenta("MULTIPLY", raiz, despeja)))
     color = mezcla(fuerza, color, mezcla(oclusion.outputs["AO"], (0.30, 0.10, 0.075, 1), (1, 1, 1, 1)), "MULTIPLY")
 
     color = mezcla(marca.outputs["Alpha"], color, (0.030, 0.004, 0.005, 1))

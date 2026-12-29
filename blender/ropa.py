@@ -117,12 +117,14 @@ def escote(x, t, arriba=1.462):
     return a < 0.060 * (1 - baja / 0.155) if baja < 0.155 else False
 
 
-def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obstaculos=(), luego=None, engorda=0.0, saca=0.0):
+def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obstaculos=(), luego=None, engorda=0.0, saca=0.0, abriga=0.0):
     """Corta, viste y deja caer la túnica. La devuelve en su postura de modelado.
 
+    `abriga`: el bulto de la ropa de debajo en el tronco y los brazos, menos por encima de los hombros.
     `saca`: a cuánto de la piel nace, como poco; si un hombro ancho lo atraviesa al empezar, dentro se queda.
     `alarga` le cose más paño por abajo; `agarra(x, t, u)` dice entonces qué sujeta la faja. Con
-    `luego`, (postura, pasos), sigue cayendo hasta otra postura y devuelve también cómo queda en ella."""
+    `luego`, (postura, pasos), sigue cayendo hasta otra postura y devuelve también cómo queda en ella; si es una lista,
+    pasa por todas y devuelve la lista de caídas."""
     escena = bpy.context.scene
     guardada = rig.animation_data.action
     rig.animation_data.action = None
@@ -199,8 +201,10 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obsta
     for w, m in zip(malla.vertices, telas.matrices(paño, rig)):
         w.co = m.inverted_safe() @ w.co
     bajar_brazos(rig, mueve, cruz, postura, pasos[0])
-    if luego:
-        bajar_brazos(rig, mueve, postura, luego[0], luego[1][0], sum(pasos))
+    tramos, fines = (luego if isinstance(luego, list) else [luego]) if luego else [], [sum(pasos)]
+    for (hasta, duran), desde in zip(tramos, [postura, *(t[0] for t in tramos)]):
+        bajar_brazos(rig, mueve, desde, hasta, duran[0], fines[-1])
+        fines.append(fines[-1] + sum(duran))
 
     # El maniquí contra el que choca: sin manos, que solo engancharían la tela.
     maniqui = cuerpo.copy()
@@ -210,6 +214,11 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obsta
         suyos = {g.index for g in maniqui.vertex_groups if g.name.endswith("ForeArm")}
         for w in maniqui.data.vertices:
             w.co += w.normal * engorda * sum(g.weight for g in w.groups if g.group in suyos)
+    if abriga:
+        suyos = {g.index for g in maniqui.vertex_groups if "Spine" in g.name or g.name.endswith(("LeftArm", "RightArm"))}
+        bultos = [w.normal * abriga * sum(g.weight for g in w.groups if g.group in suyos) * v.suave(0.65, 0.15, w.normal.z) * v.suave(1.47, 1.42, w.co.z) for w in maniqui.data.vertices]
+        for w, d in zip(maniqui.data.vertices, bultos):
+            w.co += d
     telas.obstaculo(maniqui, 0.005)
     maniqui.collision.cloth_friction = 4
     for o in obstaculos:
@@ -228,14 +237,13 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obsta
     choque = mod.collision_settings
     choque.collision_quality, choque.distance_min = 3, 0.004
     choque.use_self_collision, choque.self_distance_min = True, 0.004
-    medio = sum(pasos)
-    fin = medio + (sum(luego[1]) if luego else 0)
+    medio, fin = fines[0], fines[-1]
     mod.point_cache.frame_start, mod.point_cache.frame_end = 1, fin
     caidas = {}
     for f in range(1, fin + 1):
         escena.frame_set(f)
         MIRAR(f)
-        if f in (medio, fin):
+        if f in fines:
             dep = bpy.context.evaluated_depsgraph_get()
             caidas[f] = alisar(paño.data, [w.co.copy() for w in paño.evaluated_get(dep).data.vertices], 3)
             redondear_puños(caidas[f], sitio)
@@ -245,6 +253,8 @@ def tunica(cuerpo, rig, postura, pasos=(50, 45), alarga=None, agarra=None, obsta
     bpy.data.actions.remove(mueve)
     escena.frame_set(0)
     bpy.context.view_layer.update()
+    if isinstance(luego, list):
+        return paño, caidas[medio], sitio, [caidas[f] for f in fines[1:]]
     return (paño, caidas[medio], sitio, caidas[fin]) if luego else (paño, caidas[fin], sitio)
 
 

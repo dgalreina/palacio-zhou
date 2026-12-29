@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
   BRDF_GGX,
   BRDF_Lambert,
-  bitangentViewFrame,
+  bitangentView,
   diffuseColor,
   float,
   mix,
@@ -73,6 +73,7 @@ class LuzPelo extends THREE.PhysicalLightingModel {
   constructor(
     private readonly hebras: number,
     private readonly lustre: number,
+    private readonly vuelta: number,
   ) {
     super();
   }
@@ -80,7 +81,8 @@ class LuzPelo extends THREE.PhysicalLightingModel {
   override direct(entrada: THREE.LightingModelDirectInput) {
     const { direccion, luz, difusa, reflejo } = leer(entrada);
     // El pelo es un cilindro: refleja la luz en una banda atravesada a la hebra, no en una mancha.
-    const hebra = bitangentViewFrame as unknown as Vec3;
+    // Si la malla trae su tangente, corre suave por ella; si no, cada triángulo da la suya.
+    const hebra = bitangentView as unknown as Vec3;
     const color = diffuseColor.rgb;
     const medio = direccion.add(positionViewDirection).normalize();
     const banda = (corre: THREE.Node<'float'>, cierra: number) => {
@@ -91,7 +93,7 @@ class LuzPelo extends THREE.PhysicalLightingModel {
     // Cada hebra desvía un poco la banda: así se rompe en hilos.
     const suelta = color.g.mul(this.hebras).fract().sub(0.5).mul(0.16);
     const cara = normalView.dot(direccion);
-    const envuelve = cara.mul(0.7).add(0.3).clamp();
+    const envuelve = cara.mul(1 - this.vuelta).add(this.vuelta).clamp();
     difusa.addAssign(envuelve.mul(luz).mul(lambert(color)).mul(0.85));
     const brillo = vec3(banda(suelta.add(0.08), 110))
       .mul(PELO_FUERA)
@@ -126,8 +128,10 @@ export class MaterialPelo extends THREE.MeshStandardNodeMaterial {
   hebras = 2.2;
   /** Fuerza de los reflejos. */
   lustre = 1;
+  /** Cuánto da la vuelta la luz hacia la parte en sombra. */
+  vuelta = 0.3;
 
   override setupLightingModel() {
-    return new LuzPelo(this.hebras, this.lustre);
+    return new LuzPelo(this.hebras, this.lustre, this.vuelta);
   }
 }

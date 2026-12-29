@@ -15,7 +15,7 @@ import { claridadEn } from './escena';
 import { Ambiente, type Luces } from './luz';
 import type { Archivo } from './carga';
 import { Colgante, MANGAS, PELO_DAN } from './melena';
-import { cargarModelo } from './modelos';
+import { cargarModelo, cargarTextura } from './modelos';
 import { Parpadeo } from './parpadeo';
 import { AIRES, medirPierna, Paso } from './paso';
 import { Rostro } from './semblante';
@@ -29,8 +29,10 @@ const GIRO_MAXIMO = 1.1;
 /** Lo vivos que son los gestos de cada porteador: 1 es lo normal. */
 const VIVEZA: Record<string, number> = { douzi: 1.5, shitou: 0.72 };
 
+/** La falda del príncipe es el doble de honda que la túnica de Shen. */
+const AMPLIA = 1.5;
 /** Lo que se le nota a cada uno en la cara. */
-const EXPRESIVO: Record<string, number> = { douzi: 1.1, shitou: 1.2, funcionario: 0.8 };
+const EXPRESIVO: Record<string, number> = { principe: 0.6, douzi: 1.1, shitou: 1.2, funcionario: 0.8 };
 const SILBIDO: Animo = { estado: 'habla', fuerza: 0.3, redonda: 0.9 };
 /** Lo que dura una reverencia, en segundos. */
 const VENIA = 2.9;
@@ -96,8 +98,8 @@ export class Personaje {
       this.grupo.add(maniqui);
       return;
     }
-    const { scene, animations } = await cargarModelo(`${modelo}.glb` as Archivo);
-    this.figura = new Figura(scene, this.ambiente);
+    const [{ scene, animations }, pliegues] = await Promise.all([cargarModelo(`${modelo}.glb` as Archivo), modelo === 'principe' ? cargarTextura('principe-pliegues.webp') : undefined]);
+    this.figura = new Figura(scene, this.ambiente, false, pliegues);
     for (const nombre of ['mixamorigNeck', 'mixamorigHead']) {
       const hueso = scene.getObjectByName(nombre);
       if (hueso) this.mirada.push(hueso);
@@ -116,7 +118,7 @@ export class Personaje {
       return alturaSuelo(this.rutas.cerca(p), p);
     };
     const aire = AIRES[modelo];
-    if (separadas) this.andar = new Paso(scene, this.huesos, this.grupo, suelo);
+    if (separadas || modelo === 'principe') this.andar = new Paso(scene, this.huesos, this.grupo, suelo, undefined, separadas ? 1 : AMPLIA);
     else if (aire) {
       this.andar = new Paso(scene, this.huesos, this.grupo, suelo, medirPierna(this.huesos, this.grupo, aire));
       this.gestos = new Gestos(this.huesos, this.grupo, VIVEZA[modelo]);

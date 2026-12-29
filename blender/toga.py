@@ -25,6 +25,7 @@ LINO, MUSGO = (0.62, 0.56, 0.475), (0.074, 0.078, 0.040)
 TELA = 0.24  # Metros que cubre el tejido antes de repetirse.
 CINTURA, BAJO = 1.060, 0.405  # Del cinto y del filo de la túnica al suelo.
 LARGO, FILAS = CINTURA - BAJO, 44
+PLIEGUES = (0.006, 0.030, 0.5)  # Lo hondas que nacen las ondas de la falda: por delante, lo que se suma en los lados y a qué altura están enteras.
 VUELO = (0.285, 0.235)  # Lo que abre el bajo, a lo ancho y a lo hondo.
 CENEFA, PUNO, SOLAPA, LISA = 0.098, 0.080, 0.068, 0.017  # Ancho de los meandros del bajo, de las mangas y del cuello, que lleva una orilla negra lisa junto al pañuelo.
 FILO = ((-0.016, 0.049, 1.450), (0.050, 0.036, 1.452), (0.082, -0.011, 1.437), (0.072, -0.058, 1.396), (0.048, -0.094, 1.340),
@@ -204,7 +205,7 @@ def alargar(cuerpo):
             bajo = Vector((sen * VUELO[0], eje - cos * VUELO[1], 0))
             p = r0.lerp(bajo, w**0.85)
             lados = v.suave(0.25, 0.9, abs(math.sin(a)) + (0.35 if cos < 0 else 0))  # Delante, casi liso.
-            onda = (0.006 + 0.030 * lados) * (0.35 + math.sin(11 * a + 0.9 * math.sin(3 * a))) * v.suave(0, 0.5, w)
+            onda = (PLIEGUES[0] + PLIEGUES[1] * lados) * (0.35 + math.sin(11 * a + 0.9 * math.sin(3 * a))) * v.suave(0, PLIEGUES[2], w)
             fuera = Vector((sen, -cos, 0))
             return Vector((p.x, p.y, r0.z + (BAJO - r0.z) * u)) + fuera * onda
 
@@ -897,6 +898,10 @@ def ahondar(o, hondo=0.0045):
         np.add.at(suma, e[:, 1], liso[e[:, 0]])
         liso = 0.5 * liso + 0.5 * suma / np.maximum(cuantos, 1)
     d = np.clip(((p - liso) * n).sum(1) / hondo, -1, 1)
+    if "canto" in o.data.attributes:  # La orilla forrada (gala.py) dobla, pero no es un hoyo.
+        forro = np.array([q.value for q in o.data.attributes["canto"].data]) > 0
+        toca = forro[e].any(1)
+        d[forro] = d[e[toca].ravel()] = 0
     c = np.empty(len(p) * 4, np.float32)
     capa = o.data.color_attributes["mechon"].data
     capa.foreach_get("color", c)

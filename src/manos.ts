@@ -11,6 +11,8 @@ const MANO = 0.23;
 const MUNECA = { atras: 0.075, alto: 0.042 };
 /** Desde qué torcido no llega a apoyarse, en radianes. */
 const TORCIDO = 0.25;
+/** Lo doblado que está el codo con los brazos colgando y en la caída de codo doblado, en radianes. */
+const DOBLA = [0.35, 1.05] as const;
 const { damp, smoothstep, clamp } = THREE.MathUtils;
 type Mano = 'Left' | 'Right';
 
@@ -28,15 +30,20 @@ export class Manos {
   private readonly dedos: [THREE.Object3D, THREE.Quaternion, Mano][] = [];
   private readonly meta = new THREE.Vector3();
 
-  /** Las mangas cayeron dos veces, colgando y apoyadas (blender/ropaje.py): aquí se pasa de una caída a la otra. */
+  /** Las mangas cayeron con los brazos colgando, con el codo doblado y apoyadas (blender/gala.py): aquí se pasa de una caída a otra. */
   private readonly mangas: Caida;
+  private readonly codos: [Mano, Caida][];
 
   constructor(
     modelo: THREE.Object3D,
     private readonly huesos: Huesos,
     private readonly grupo: THREE.Object3D,
   ) {
+    this.codos = [['Left', caida(modelo, '_codo', 1)], ['Right', caida(modelo, '_codo', -1)]];
     this.mangas = caida(modelo, '_apoyo');
+    modelo.traverse((o) => {
+      if (o instanceof THREE.Mesh) for (const n of ['_codo', '_codo_normal']) o.geometry.deleteAttribute(n);
+    });
     const { bones, boneInverses } = huesos.esqueleto;
     for (const [i, hueso] of bones.entries()) {
       const [, lado] = /(Left|Right)Hand(?!Thumb)[A-Z]\w*[123]$/.exec(hueso.name) ?? [];
@@ -81,11 +88,23 @@ export class Manos {
   /** Con el cuerpo ya en su sitio: los brazos. */
   colocar() {
     this.mangas.poner(this.apoyo);
+    this.plegar();
     if (this.cuanto < 0.002 || !this.ultima) return;
     this.grupo.updateWorldMatrix(true, false);
     for (const lado of ['Left', 'Right'] as const) this.alcanzar(lado, this.apoyo);
     for (const [dedo, recto] of this.dedos) dedo.quaternion.slerp(recto, 0.35 * this.apoyo);
     for (const lado of ['Left', 'Right'] as const) this.juntar(lado, 0.75 * this.apoyo);
+  }
+
+  /** Cada manga coge sus arrugas de codo doblado según lo que se doble el suyo. */
+  private plegar() {
+    const en = (v: THREE.Vector3, hueso: string) => v.setFromMatrixPosition(this.huesos.get(hueso)!.matrixWorld);
+    for (const [lado, tela] of this.codos) {
+      this.huesos.get(`${lado}Arm`)!.updateWorldMatrix(true, true);
+      en(codo, `${lado}ForeArm`);
+      const dobla = a.subVectors(codo, en(hombro, `${lado}Arm`)).angleTo(b.subVectors(en(muneca, `${lado}Hand`), codo));
+      tela.poner(smoothstep(dobla, ...DOBLA) * (1 - this.apoyo));
+    }
   }
 
   /** Los dedos, casi paralelos al corazón: abiertos parecerían una garra. */

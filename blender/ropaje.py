@@ -434,8 +434,9 @@ def solo(paño, elige, nombre):
     return copia
 
 
-def manguito(cuerpo, rig, nombre, mat, holgura, hasta, desde=0.62, n=28, m=16):
-    """Las mangas estrechas de debajo: dos tubos por antebrazo, que van con él y no pueden cruzarse con nada."""
+def manguito(cuerpo, rig, nombre, mat, holgura, hasta, desde=0.62, n=28, m=16, dobla=0.0):
+    """Las mangas estrechas de debajo: dos tubos por antebrazo, que van con él y no pueden cruzarse con nada.
+    `dobla`: cuánto acompaña a la mano lo que pasa de la muñeca."""
     puesto = telas.copia_en_postura(cuerpo, "puesto")
     arbol = v.arbol(puesto)
     bpy.data.objects.remove(puesto, do_unlink=True)
@@ -466,7 +467,9 @@ def manguito(cuerpo, rig, nombre, mat, holgura, hasta, desde=0.62, n=28, m=16):
         caras += [tuple(len(vs) + k for k in cara) for cara in c]
         vs += w
         uvs += uv
-        pesos_ += [{f"{lado}ForeArm": 1.0}] * len(w)
+        for i in range(m + 2):
+            k = dobla * v.suave(0.95, 1.08, desde + (hasta - desde) * min(i, m - 1) / (m - 1)) if dobla else 0
+            pesos_ += [{f"{lado}ForeArm": 1 - k, f"{lado}Hand": k} if k else {f"{lado}ForeArm": 1.0}] * n
     o = v.crear(nombre, rig, vs, caras, uvs, [mat], [0] * len(caras), pesos_)
     for mod in list(o.modifiers):
         o.modifiers.remove(mod)
@@ -524,10 +527,10 @@ def vestir(cuerpo, rig, postura, fajin, lazo):
     return coser(cuerpo, rig, fajin, lazo, paño, final, sitio, otra)
 
 
-def apoyado(rig):
+def apoyado(rig, archivo="apoyado.json"):
     """La postura en que se apoya en una baranda, tal como la pone el juego (src/manos.ts): lo que gira cada hueso
     desde el modelo, visto por él. Si cambia allí, hay que volver a sacarla."""
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "apoyado.json"), encoding="utf-8") as f:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), archivo), encoding="utf-8") as f:
         giros = {h: Quaternion((w, x, -z, y)) for h, (w, x, y, z) in json.load(f).items()}
     postura = {}
     for h, giro in giros.items():
@@ -625,7 +628,7 @@ def rematar(cuerpo, malla, final, sitio, mas=0.0, vueltas=(4, 5, 6), largo=0.0):
     return final
 
 
-def segunda_caida(paño, otro, rig, sitio, postura=None):
+def segunda_caida(paño, otro, rig, sitio, postura=None, capa_="_apoyo"):
     """Guarda en cada punto lo que cambia la manga entre su caída de siempre y la de apoyado, ya sin postura: el
     juego lo suma antes de mover los huesos (src/manos.ts)."""
     def sin_postura(o):
@@ -639,7 +642,7 @@ def segunda_caida(paño, otro, rig, sitio, postura=None):
     volver()
     assert len(antes) == len(luego), "las dos caídas se han cortado distinto"
     cuanto = [v.suave(0.125, 0.205, abs(x)) if u == 0 else 0.0 for x, _, u in sitio]
-    for nombre, i in (("_apoyo", 0), ("_apoyo_normal", 1)):
+    for nombre, i in ((capa_, 0), (capa_ + "_normal", 1)):
         capa = paño.data.attributes.new(nombre, "FLOAT_VECTOR", "POINT")
         for d, a, b, k in zip(capa.data, antes, luego, cuanto):
             q = (b[i] - a[i]) * k

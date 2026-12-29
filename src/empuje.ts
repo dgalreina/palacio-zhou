@@ -19,6 +19,8 @@ export class Empuje {
     private readonly reparte = 0.13,
     private readonly fuerza = 0.8,
     private readonly cadera = CADERA,
+    /** Cuánto más ancho es el paso de la tela que empujan a la que no: en una falda larga y amplia, si es corto, se quiebra en una arista. */
+    private readonly amplia = 1,
   ) {}
 
   /** Lo que se mueve cada punto de la tela. Es igual para todas las capas, así que no se cruzan. */
@@ -31,8 +33,8 @@ export class Empuje {
       mix(d.x.mul(smoothstep(this.cadera, 0.55 * this.cadera, p.y)), d.y, smoothstep(0.55 * this.cadera, 0.08, p.y));
     const adelanta = mix(pierna(this.derecha), pierna(this.izquierda), smoothstep(-this.reparte, this.reparte, p.x));
     // La pierna solo empuja la tela que tiene delante: por delante si avanza, por detrás si se atrasa.
-    const delante = smoothstep(-0.03, 0.1, p.z);
-    const detras = smoothstep(0.05, -0.08, p.z);
+    const delante = smoothstep(0.035 - 0.065 * this.amplia, 0.035 + 0.065 * this.amplia, p.z);
+    const detras = smoothstep(-0.015 + 0.065 * this.amplia, -0.015 - 0.065 * this.amplia, p.z);
     const empuje = adelanta.max(0).mul(delante).add(adelanta.min(0).mul(detras)).mul(this.fuerza).mul(suya);
     const onda = sin(this.onda.x.add(p.y.mul(-7)).add(p.x.mul(9))).mul(this.onda.y).mul(baja);
     return vec3(

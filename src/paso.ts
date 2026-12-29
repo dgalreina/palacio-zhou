@@ -133,7 +133,7 @@ export function medirPierna(huesos: Huesos, cuerpo: THREE.Object3D, aire: Aire):
 /** A qué altura de la cadera cuelga el faldón de la faja. */
 const FAJA = 1.15;
 /** Las telas que mueven las piernas, y lo que llevan colgado. */
-const TELAS = /^(sayo|meandros|musgo|cosas|canamo)$/;
+const TELAS = /^(sayo|meandros|musgo|cosas|canamo|rombos|nubes)$/;
 const { degToRad, radToDeg, damp, clamp, smoothstep } = THREE.MathUtils;
 /** Lo que se inclina hacia delante un tramo de pierna que baja de `a` a `b`. */
 const caida = (a: readonly [number, number], b: readonly [number, number]) => Math.atan2(b[0] - a[0], a[1] - b[1]);
@@ -355,6 +355,8 @@ export class Paso {
     private readonly cuerpo: THREE.Object3D,
     suelo: Suelo,
     private readonly pierna: Pierna = SHEN,
+    /** Lo amplia que es la falda: ver `Empuje`. */
+    amplia = 1,
   ) {
     const { cadera: alta, rodilla, pie } = pierna;
     this.muslo = Math.hypot(alta[0] - rodilla[0], alta[1] - rodilla[1]);
@@ -364,7 +366,7 @@ export class Paso {
     this.canillaRecta = caida(rodilla, pie);
     this.talla = alta[1] / SHEN.cadera[1];
     if (pierna.aire) this.faldon = new Faldon(alta, alta[1] * FAJA, this.muslo);
-    this.tela = this.faldon ?? new Empuje(0.24, 0.85, alta[1]);
+    this.tela = this.faldon ?? new Empuje(0.24, 0.85, alta[1], amplia);
     this.escala = huesos.get('Hips')!.parent!.getWorldScale(new THREE.Vector3()).y / cuerpo.getWorldScale(new THREE.Vector3()).y;
     this.huellas = [new Huella(suelo), new Huella(suelo)];
     const cadera = huesos.esqueleto.bones.findIndex((b) => /Hips$/.test(b.name));

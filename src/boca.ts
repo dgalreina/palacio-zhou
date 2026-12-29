@@ -4,7 +4,7 @@ import { attribute, mix, texture, vec3 } from 'three/tsl';
 /**
  * La boca de quien habla: su modelo la trae cerrada pero hueca, con los labios sueltos. Aquí se calcula, sobre
  * su propia malla, cuánto arrastra la mandíbula a cada punto de la piel. Medidas en metros de la cara del príncipe:
- * si blender/cortesano.py se la cambia, hay que volver a mirarlas.
+ * las de cada cual están en `CARAS`, y salen de la línea «BOCA» que escribe su programa de Blender.
  */
 const LABIOS = { y: 1.6095, z: 0.152, comisura: 0.0205, curva: 15 };
 const BISAGRA = { y: 1.635, z: 0.045 };
@@ -29,9 +29,13 @@ interface Cara {
   sube: number;
   adelanta: number;
   estrecha: number;
+  /** Lo que se ensancha la fila de dientes para llegar a sus comisuras. */
+  dientes?: number;
+  /** Si la piel de los labios mira de frente, ahí acaba el hueco: en una barbilla metida, si no, se escapaba y la teñía de rojo. */
+  cerrada?: boolean;
 }
 const DAN: Cara = { sube: 0, adelanta: 0, estrecha: 1 };
-const CARAS: Record<string, Cara> = { funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 }, douzi: { sube: 0.1629, adelanta: -0.0045, estrecha: 0.849 }, shitou: { sube: 0.0328, adelanta: -0.005, estrecha: 0.885 } };
+const CARAS: Record<string, Cara> = { principe: { sube: 0.0018, adelanta: -0.0145, estrecha: 0.878, dientes: 1.14, cerrada: true }, funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 }, douzi: { sube: 0.1629, adelanta: -0.0045, estrecha: 0.849 }, shitou: { sube: 0.0328, adelanta: -0.005, estrecha: 0.885 } };
 
 type Puntos = Pick<THREE.BufferAttribute, 'count' | 'getX' | 'getY' | 'getZ'>;
 function llevar(g: THREE.BufferGeometry, { sube, adelanta, estrecha }: Cara): Puntos {
@@ -74,7 +78,8 @@ function vecindad(g: THREE.BufferGeometry, p: Puntos, dentro: (i: number) => boo
 }
 
 /** Cuánto sigue cada punto a la mandíbula (de 0 a 1) y cuáles quedan por dentro de la boca. */
-function medir(g: THREE.BufferGeometry, p: Puntos) {
+function medir(g: THREE.BufferGeometry, p: Puntos, cerrada = false) {
+  const n = g.attributes.normal!;
   const { igual, vecinos } = vecindad(g, p, (i) => p.getY(i) > 1.5 && p.getY(i) < 1.68 && p.getZ(i) > -0.03);
   // El hueco: desde el fondo hacia delante, sin pasar de la línea de los labios.
   const hueco = new Set<number>();
@@ -83,6 +88,7 @@ function medir(g: THREE.BufferGeometry, p: Puntos) {
   // Más allá de las comisuras ya no hay rendija: la pared de dentro y la mejilla se separan por aquí.
   const fuera = (i: number) => {
     const x = Math.abs(p.getX(i));
+    if (cerrada && p.getZ(i) > 0.128 && n.getZ(i) > 0.3) return true;
     return p.getZ(i) > (x < LABIOS.comisura ? linea(i) - 0.0004 : 0.1445 - 1.2 * (x - LABIOS.comisura)) || x > 0.05;
   };
   while (pendientes.length) {
@@ -161,8 +167,8 @@ function lengua(puntos: number[], colores: number[], caras: number[], { sube, ad
 }
 
 /** Los dientes: una fila curva detrás del labio, que solo asoma al hablar. Los de abajo, más menudos y algo por detrás, bajan con la mandíbula. */
-function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, estrecha }: Cara, deAbajo = false) {
-  const ancho = deAbajo ? 0.0155 : 0.0175;
+function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, estrecha, dientes: llega = 1 }: Cara, deAbajo = false) {
+  const ancho = (deAbajo ? 0.0155 : 0.0175) * llega;
   const [columnas, filas, piezas] = [64, 5, deAbajo ? 10 : 8];
   const puntos: number[] = [];
   const colores: number[] = [];
@@ -174,7 +180,7 @@ function dientes(cuerpo: THREE.SkinnedMesh, cabeza: number, { sube, adelanta, es
       const enDiente = Math.abs((((c / columnas) * piezas) % 1) * 2 - 1);
       const junta = enDiente ** 6;
       const v = f / (filas - 1);
-      const borde = deAbajo ? 1.6082 - 0.0005 * junta : 1.6052 + 0.0012 * s * s + 0.0005 * junta;
+      const borde = deAbajo ? 1.6082 - 0.0005 * junta : 1.6052 + (0.0012 + 0.03 * (llega - 1)) * s * s + 0.0005 * junta;
       puntos.push(x / estrecha, THREE.MathUtils.lerp(deAbajo ? 1.594 : 1.62, borde, v) - sube, (deAbajo ? 0.1412 : 0.1448) - 16 * x * x - 0.0007 * junta - 0.0008 * v ** 4 - adelanta);
       const claro = (1 - 0.55 * junta) * (1 - 0.6 * s * s) * (0.55 + 0.45 * v);
       colores.push(claro, claro, claro);
@@ -256,7 +262,7 @@ export function prepararBoca(modelo: THREE.Object3D, suelta = false): THREE.Mesh
   if (!medidas) return [];
   const { cuerpo, barba, cara, ceja } = medidas;
   const p = llevar(cuerpo.geometry, cara);
-  const { sigue, garganta, piel } = medir(cuerpo.geometry, p);
+  const { sigue, garganta, piel } = medir(cuerpo.geometry, p, cara.cerrada);
   const sube = suelta ? SUBE_LABIO : 0;
   deformar(cuerpo, p, sigue, ceja, sube);
 
