@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { archivo, type Archivo } from './carga';
+import { medir } from './registro';
 
 /** Uno para todos: cada descompresor abre sus propios hilos y gasta memoria. */
 const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).preload();
@@ -15,9 +16,12 @@ let turno: Promise<unknown> = Promise.resolve();
 /** Descomprime el modelo. Se descargan a la vez pero se abren de uno en uno: así la memoria no se llena de golpe. */
 export function cargarModelo(nombre: Archivo) {
   const este = turno.then(async () => {
-    const modelo = await cargador.parseAsync(await (await archivo(nombre)).arrayBuffer(), '');
-    entregarTexturas(modelo.scene);
-    return modelo;
+    const datos = await archivo(nombre);
+    return medir(`Abrir ${nombre}`, async () => {
+      const modelo = await cargador.parseAsync(await datos.arrayBuffer(), '');
+      entregarTexturas(modelo.scene);
+      return modelo;
+    });
   });
   turno = este.catch(() => {});
   return este;

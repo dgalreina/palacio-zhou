@@ -16,6 +16,7 @@ import { Ambiente, type Luces } from './luz';
 import type { Archivo } from './carga';
 import { Colgante, MANGAS, PELO_DAN } from './melena';
 import { cargarModelo, cargarTextura } from './modelos';
+import { medir } from './registro';
 import { Parpadeo } from './parpadeo';
 import { AIRES, medirPierna, Paso } from './paso';
 import { PROPIAS, Rostro } from './semblante';
@@ -99,6 +100,10 @@ export class Personaje {
       return;
     }
     const [{ scene, animations }, pliegues] = await Promise.all([cargarModelo(`${modelo}.glb` as Archivo), modelo === 'principe' ? cargarTextura('principe-pliegues.webp') : undefined]);
+    await medir(`Preparar a ${modelo}`, () => this.montar(modelo, scene, animations, pliegues));
+  }
+
+  private montar(modelo: string, scene: THREE.Group, animations: THREE.AnimationClip[], pliegues?: THREE.Texture) {
     this.figura = new Figura(scene, this.ambiente, false, pliegues);
     for (const nombre of ['mixamorigNeck', 'mixamorigHead']) {
       const hueso = scene.getObjectByName(nombre);

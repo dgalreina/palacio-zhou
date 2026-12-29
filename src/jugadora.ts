@@ -5,6 +5,7 @@ import { leerMovimiento } from './entrada';
 import { Figura } from './figura';
 import { Ambiente, type Luces } from './luz';
 import { cargarModelo } from './modelos';
+import { medir } from './registro';
 import { Colgante, MANGAS, PELO } from './melena';
 import { Parpadeo } from './parpadeo';
 
@@ -53,6 +54,10 @@ export class Jugadora {
 
   private async cargar() {
     const { scene, animations } = await cargarModelo('yun.glb');
+    await medir('Preparar a yun', () => this.montar(scene, animations));
+  }
+
+  private montar(scene: THREE.Group, animations: THREE.AnimationClip[]) {
     this.figura = new Figura(scene, this.ambiente, true);
     this.parpadeo = new Parpadeo(scene);
     this.mezclador = new THREE.AnimationMixer(scene);

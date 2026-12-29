@@ -18,6 +18,7 @@ import { Mozos } from './mozos';
 import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
+import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
@@ -56,6 +57,7 @@ await renderer.init().catch((error) => {
   throw error;
 });
 cargarCon(renderer);
+contarProgramas((renderer.backend as unknown as { device?: GPUDevice }).device);
 
 const { escena, lista: palacio } = crearEscena();
 const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
@@ -94,7 +96,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, charlas, charla: tratos[0], vida, ronda, encuentro } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, charlas, charla: tratos[0], vida, ronda, encuentro, informe } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -118,11 +120,13 @@ const TANDA = (renderer.backend as unknown as { device?: GPUDevice }).device ? I
 async function prepararTodo() {
   await Promise.all([palacio, jugadora.lista, ...todos.map((p) => p.lista)]);
   soltarDescompresor();
+  acabaPaso('abrir modelos', 'luces');
   const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
   for (const p of personas) p.visible = false;
   avanzar(0.62, 'Encendiendo las lámparas');
   await respiro();
   await luces.fotografiar(renderer, respiro);
+  acabaPaso('luces', 'materiales');
   avanzar(0.68, 'Tejiendo sedas y puliendo la laca');
   lustrar(escena, luces.fotos);
   for (const p of personas) p.visible = true;
@@ -136,6 +140,7 @@ async function prepararTodo() {
   camara.actualizar(jugadora.grupo.position, 0);
   await respiro();
   await acabado.preparar((parte) => avanzar(0.68 + 0.2 * parte));
+  acabaPaso('materiales', 'sombras');
   avanzar(0.88, 'Colocando a la corte');
   ronda.recibirla(jugadora.grupo.position);
   await respiro();
@@ -145,11 +150,12 @@ async function prepararTodo() {
   for (const m of mallas) m.visible = false;
   for (let i = 0; i < mallas.length; i += TANDA) {
     for (const m of mallas.slice(i, i + TANDA)) m.visible = true;
-    acabado.render();
-    await graficaLibre();
+    await medir('Primer dibujo, con sombras', () => acabado.render());
+    await medir('Esperar a la gráfica', graficaLibre);
     avanzar(0.88 + 0.06 * Math.min(1, (i + TANDA) / mallas.length));
     await respiro();
   }
+  acabaPaso('sombras', 'primeros fotogramas');
   avanzar(0.94, 'Abriendo las puertas');
   await respiro();
   for (const o of ocultables) o.frustumCulled = true;

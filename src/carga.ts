@@ -2,6 +2,7 @@
  * La pantalla de carga: descarga todo a la vez, dice qué está haciendo y por qué tanto por
  * ciento va, y si algo falla lo enseña en vez de quedarse parada.
  */
+import { acabar, anotar, bajado, empezarA, paso as acabaPaso, porDonde } from './registro';
 
 const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'mies.webp', 'palacio-luz.webp', 'cielo.webp'] as const;
 export type Archivo = (typeof MODELOS)[number];
@@ -31,6 +32,8 @@ let abierta = false;
 /** Fallo del que no se vuelve: la pantalla se queda puesta. */
 let rota = false;
 let vigia = 0;
+/** Mientras trabaja la gráfica se apunta cada segundo por dónde va. */
+let apuntando = 0;
 
 function leerMarca(): string | null {
   try {
@@ -53,7 +56,13 @@ function marcar(valor: string | null) {
 /** Avanza la barra, que nunca va hacia atrás, y dice qué se está haciendo. */
 export function avanzar(hasta: number, texto = paso, detalle = '') {
   if (abierta || rota) return;
-  if (texto !== paso) marcar(texto); // Desde aquí trabaja la gráfica: es donde un móvil justo se cierra.
+  if (texto !== paso) {
+    // Desde aquí trabaja la gráfica: es donde un móvil justo se cierra.
+    marcar(texto);
+    clearInterval(apuntando);
+    apuntando = window.setInterval(() => marcar(`${texto} (${porDonde()})`), 1000);
+  }
+  if (texto !== paso) empezarA(texto);
   paso = texto;
   barra.value = Math.max(barra.value, hasta);
   $('fase').textContent = `${paso}…`;
@@ -93,7 +102,7 @@ export function romper(error: Error, mensaje: string) {
   visto.add(error);
   rota = true;
   clearTimeout(vigia);
-  if (abierta) $('marcha').hidden = true;
+  if (abierta) $('marcha').hidden = $('panel').hidden = true;
   pantalla.hidden = false;
   pantalla.classList.remove('abierta');
   avisar(mensaje, `Paso: ${abierta ? 'jugando' : paso}\n${error.message}`);
@@ -102,6 +111,8 @@ export function romper(error: Error, mensaje: string) {
 export function abrir() {
   if (rota) return;
   abierta = true;
+  acabar();
+  clearInterval(apuntando);
   clearTimeout(vigia);
   marcar(null);
   pantalla.classList.add('abierta');
@@ -141,8 +152,13 @@ function contar(archivo: Archivo, bytes: number) {
   recibido.set(archivo, Math.min(bytes, __PESOS__[archivo]));
   const llevo = [...recibido.values()].reduce((a, b) => a + b, 0);
   if (paso === 'Descargando el palacio') avanzar((DESCARGA * llevo) / total, paso, `${megas(llevo)} de ${megas(total)} MB`);
-  if (llevo === total) avanzar(DESCARGA, 'Levantando los salones');
+  if (llevo === total && paso === 'Descargando el palacio') {
+    acabaPaso('bajar', 'abrir modelos');
+    avanzar(DESCARGA, 'Levantando los salones');
+  }
 }
+
+const direccionDe = (archivo: Archivo) => `${import.meta.env.BASE_URL}modelos/${archivo}`;
 
 async function intentar(archivo: Archivo): Promise<Blob> {
   const corte = new AbortController();
@@ -153,7 +169,7 @@ async function intentar(archivo: Archivo): Promise<Blob> {
   };
   try {
     escuchar();
-    const respuesta = await fetch(`${import.meta.env.BASE_URL}modelos/${archivo}`, { signal: corte.signal });
+    const respuesta = await fetch(direccionDe(archivo), { signal: corte.signal });
     if (!respuesta.ok) throw new Error(`${archivo}: el servidor responde ${respuesta.status}`);
     if (!respuesta.body) return await respuesta.blob();
     const lector = respuesta.body.getReader();
@@ -173,12 +189,15 @@ async function intentar(archivo: Archivo): Promise<Blob> {
 }
 
 async function descargar(archivo: Archivo): Promise<Blob> {
+  const desde = performance.now();
   for (let intento = 1; ; intento++) {
     try {
       const datos = await intentar(archivo);
+      bajado(archivo, direccionDe(archivo), datos.size, desde);
       contar(archivo, __PESOS__[archivo]);
       return datos;
     } catch (error) {
+      anotar(`Se ha cortado ${archivo} (intento ${intento}): ${error}`);
       if (intento === INTENTOS) {
         const final = new Error(`${archivo}: ${error}`);
         fallar(final, 'No se ha podido descargar el juego. Comprueba la conexión y vuelve a intentarlo.');
@@ -210,11 +229,12 @@ export function empezar(): boolean {
   };
   $('compatible').hidden = compatible;
   if (cortada) {
-    $('marcha').hidden = true;
+    $('marcha').hidden = $('panel').hidden = true;
     avisar(`La última vez la carga se quedó a medias.${compatible ? '' : ' Puedes volver a intentarlo o probar el modo compatible.'}`, `Paso: ${cortada}`);
     return false;
   }
   avanzar(0);
+  empezarA('Bajando los archivos');
   for (const m of MODELOS) {
     const descarga = descargar(m);
     descarga.catch(() => {}); // Ya se ha enseñado; quien lo espera también se entera.

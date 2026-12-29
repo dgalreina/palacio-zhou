@@ -185,6 +185,46 @@ body {
   -webkit-user-select: text;
 }
 
+/* Qué está haciendo la carga y cuánto lleva: si se atasca, se ve dónde. */
+#panel:not([hidden]) {
+  width: min(420px, 100%);
+  margin: 0.4rem auto 0;
+  padding: 0.5em 0.7em;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: rgb(24 13 6 / 0.5);
+  font: 0.66rem/1.4 ui-monospace, monospace;
+  text-align: left;
+}
+
+#carga #reloj {
+  max-width: none;
+  margin: 0 0 0.3em;
+  color: #ffd9a0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Siempre igual de alto, para que nada baile. */
+#registro {
+  height: 16.8em;
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  white-space: pre;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+
+/* En un móvil tumbado no caben todos los renglones: se ven los últimos. */
+@media (max-height: 480px) {
+  #registro {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    height: 9.8em;
+  }
+}
+
 #modo {
   position: fixed;
   z-index: 5;
