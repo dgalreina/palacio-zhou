@@ -66,6 +66,12 @@ export class CamaraOrbital {
     return distanciaLibre(this.bloques, this.mirada, this.direccion, maxima, MARGEN);
   }
 
+  /** Lo próximo que mire, de golpe, sin ir hasta allí. */
+  saltar(giro: number) {
+    this.giro = giro;
+    this.iniciada = false;
+  }
+
   ajustarTamano(ancho: number, alto: number) {
     this.camara.aspect = ancho / alto;
     this.camara.updateProjectionMatrix();

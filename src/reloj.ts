@@ -12,9 +12,11 @@ const LETRA = { casilla: 100, lado: 25, paso: 27 };
 
 /** Lo que se oye de lejos, sin que se vea a nadie. */
 const SONIDOS = `${import.meta.env.BASE_URL}sonidos/`;
-/** El gallo canta un poco antes de clarear, y el grito va con la salida del sol. Minutos del día. */
-const GALLO = [55.2, 57.6, 59.4];
-const GRITO = 0.05;
+/** El gallo canta antes de clarear. Minutos del día. */
+const GALLO = [54.7, 56.4, 57.9];
+/** Al acabar la noche, el tambor, para levantarse; al acabar el día, la campana, para recogerse (蔡邕, 獨斷: es de época Han, algo posterior). */
+const TAMBOR = 59;
+const CAMPANA = 41;
 /** De noche, los maderos de la ronda. */
 const MADEROS = [43, 47.5, 52];
 
@@ -59,8 +61,9 @@ export class Reloj {
     const antes = this.minuto;
     this.minuto += (dt / 60) * PRISA;
     const toca = (m: number) => delDia(m - antes) < this.minuto - antes;
-    if (GALLO.some(toca)) void this.sonar('gallo.mp3', 0.3);
-    if (toca(GRITO)) void this.sonar('grito.mp3', 0.4);
+    if (GALLO.some(toca)) void this.sonar('gallo.mp3', 0.6);
+    if (toca(TAMBOR)) void this.sonar('tambor.mp3', 1);
+    if (toca(CAMPANA)) void this.sonar('campana.mp3', 0.6);
     if (MADEROS.some(toca)) this.altavoz.maderos(0.3);
     this.pintar();
   }

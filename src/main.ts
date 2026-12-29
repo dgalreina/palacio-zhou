@@ -13,7 +13,7 @@ import { iniciarEntrada, leerMando } from './entrada';
 import { Clepsidra } from './clepsidra';
 import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, moverSol, ponerBruma, seguirSombra, sombraLejana } from './escena';
 import { moverAstros } from './fondo';
-import { brilla, EMPIEZA, HORA, ponerHora } from './hora';
+import { brilla, EMPIEZA, HORA, pedida, ponerHora } from './hora';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
@@ -25,6 +25,7 @@ import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { PRISA } from './momentos';
 import { escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
+import { apuntar, porDondeIba } from './regreso';
 import { Reloj } from './reloj';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
@@ -93,7 +94,8 @@ void palacio.then(() => andas.traer(escena.getObjectByName('palanquin')!));
 const salida = new Salida(andas, palanquin, ronda, gente[1], [mozos[0], mozos[1]], tratos[1], [tratos[2], tratos[3]], jugadora.grupo.position, () => [0, 1].map((i) => escena.getObjectByName(`hoja-sur-${i}`)!));
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda, palanquin);
-const reloj = new Reloj(EMPIEZA, charlas.altavoz);
+const iba = pedida ? undefined : porDondeIba();
+const reloj = new Reloj(iba?.minuto ?? EMPIEZA, charlas.altavoz);
 const rayos = new Rayos(escena);
 const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 
@@ -191,6 +193,16 @@ async function prepararTodo() {
 }
 const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
 const { cielo, clepsidra } = await prepararTodo();
+// Después de prepararlo todo desde la entrada: así la carga es siempre la misma.
+if (iba) {
+  jugadora.grupo.position.set(iba.x, iba.y, iba.z);
+  jugadora.grupo.rotation.y = iba.rumbo;
+  camara.saltar(iba.giro);
+}
+const seguirApuntando = apuntar(() => {
+  const { position: p, rotation } = jugadora.grupo;
+  return { minuto: reloj.hora, x: p.x, y: p.y, z: p.z, rumbo: rotation.y, giro: camara.giro };
+});
 
 /** Lo que refleja la luz de la hora y no puede rehacerse entero en cada fotograma: un poco cada vez, por turno. Una vuelta son catorce. */
 const RETOQUES = [
@@ -256,6 +268,7 @@ renderer.setAnimationLoop(() => {
     palanquin.actualizar(dt, jugadora);
     salida.actualizar(dt);
     pasarHora(dt);
+    seguirApuntando(dt);
   }
   // Mientras él anda no hay cara a cara: la cámara la sigue a ella.
   const enCara = charlas.enCara;
