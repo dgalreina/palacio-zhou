@@ -116,6 +116,11 @@ export class Luces {
     for (const o of [...propias, ...plantas]) o.visible = true;
   }
 
+  /** La próxima vez que se dibuje, el foco del salón vuelve a hacer sus sombras. */
+  refrescar() {
+    this.foco.shadow.needsUpdate = true;
+  }
+
   /** `claridad`: la del sitio de la protagonista. Al aire libre la sombra del salón no cambia. */
   actualizar(p: THREE.Vector3, claridad: number, dt: number) {
     const salon = salonDe(p);

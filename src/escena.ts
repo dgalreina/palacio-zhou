@@ -246,11 +246,10 @@ function variar(original: THREE.MeshStandardMaterial, fuerza: number) {
   THREE.MeshStandardMaterial.prototype.copy.call(material, original);
   material.name = original.name;
   let tono: THREE.Node<'float'> = mx_noise_float(positionWorld.mul(0.55)).mul(uniform(fuerza)).add(1);
-  if (original.name === 'revoque') {
-    let pie: THREE.Node<'float'> = float(0);
-    for (const y of PIES) pie = pie.add(smoothstep(0.6, 0.2, positionWorld.y.sub(y)).mul(smoothstep(-0.02, 0, positionWorld.y.sub(y))));
-    tono = tono.mul(pie.mul(-0.22).add(1));
-  }
+  // Solo se ensucia el revoque, pero todos llevan la cuenta: así comparten programa.
+  let pie: THREE.Node<'float'> = float(0);
+  for (const y of PIES) pie = pie.add(smoothstep(0.6, 0.2, positionWorld.y.sub(y)).mul(smoothstep(-0.02, 0, positionWorld.y.sub(y))));
+  tono = tono.mul(pie.mul(uniform(original.name === 'revoque' ? -0.22 : 0)).add(1));
   material.colorNode = materialColor.mul(tono);
   // Los tipos de Three.js los separan, pero el de nodos tiene todo lo del otro.
   return material as unknown as THREE.MeshStandardMaterial;

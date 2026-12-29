@@ -7,8 +7,6 @@ import { acabar, anotar, avisarPasos, bajado, empezarA, paso as acabaPaso, porDo
 
 const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'mies.webp', 'palacio-luz.webp', 'cielo.webp'] as const;
 export type Archivo = (typeof MODELOS)[number];
-/** Lo de Dan, que está arriba y al empezar no se ve: se baja cuando ya se juega. */
-const LUEGO: ReadonlySet<Archivo> = new Set(['principe.glb', 'principe-pliegues.webp']);
 
 /** Parte de la barra que se lleva la descarga. */
 const DESCARGA = 0.6;
@@ -150,12 +148,10 @@ export function anunciar(texto: string, alTocar: () => void, segundos?: number) 
 // --- Descargas ----------------------------------------------------------------
 
 const recibido = new Map<Archivo, number>();
-const primeros = MODELOS.filter((m) => compatible || !LUEGO.has(m));
-const total = primeros.reduce((suma, m) => suma + __PESOS__[m], 0);
+const total = MODELOS.reduce((suma, m) => suma + __PESOS__[m], 0);
 const megas = (bytes: number) => (bytes / 1e6).toFixed(1).replace('.', ',');
 
 function contar(archivo: Archivo, bytes: number) {
-  if (!primeros.includes(archivo)) return;
   recibido.set(archivo, Math.min(bytes, __PESOS__[archivo]));
   const llevo = [...recibido.values()].reduce((a, b) => a + b, 0);
   if (paso === 'Descargando el palacio') avanzar((DESCARGA * llevo) / total, paso, `${megas(llevo)} de ${megas(total)} MB`);
@@ -216,15 +212,8 @@ async function descargar(archivo: Archivo): Promise<Blob> {
 }
 
 const descargas = new Map<Archivo, Promise<Blob>>();
-/** El archivo: casi todos se están bajando desde que se abrió la página. */
-export function archivo(nombre: Archivo) {
-  let descarga = descargas.get(nombre);
-  if (!descarga) {
-    descargas.set(nombre, (descarga = descargar(nombre)));
-    descarga.catch(() => descargas.delete(nombre)); // Ya se enseña; quien lo espera puede volver a pedirlo.
-  }
-  return descarga;
-}
+/** El archivo, que se está bajando desde que se abrió la página. */
+export const archivo = (nombre: Archivo) => descargas.get(nombre)!;
 
 // --- Arranque -----------------------------------------------------------------
 
@@ -251,6 +240,10 @@ export function empezar(): boolean {
   }
   avanzar(0);
   empezarA('Bajando los archivos');
-  for (const m of primeros) void archivo(m);
+  for (const m of MODELOS) {
+    const descarga = descargar(m);
+    descarga.catch(() => {}); // Ya se ha enseñado; quien lo espera también se entera.
+    descargas.set(m, descarga);
+  }
   return true;
 }

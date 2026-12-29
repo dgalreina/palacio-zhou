@@ -24,10 +24,6 @@ import type { Puesto } from './plano';
 import type { Rutas } from './rutas';
 
 const ALTURA = 1.8;
-/** Donde espera quien todavía no ha llegado. */
-const NINGUNA_PARTE = -200;
-/** Más lejos, y con el salón por medio, no se le ve aparecer. */
-const LEJOS = 24;
 /** Hasta dónde gira la cabeza, sumando cuello y cabeza. */
 const GIRO_MAXIMO = 1.1;
 
@@ -43,17 +39,12 @@ const SILBIDO: Animo = { estado: 'habla', fuerza: 0.3, redonda: 0.9 };
 const VENIA = 2.9;
 const VERTICAL = new THREE.Vector3(0, 1, 0);
 
-/** Deja que se dibuje un fotograma. */
-const respiro = () => new Promise((sigue) => setTimeout(sigue));
-
 /** Alguien del palacio: respira y sigue con la mirada a quien se acerca. */
 export class Personaje {
   readonly grupo = new THREE.Group();
   readonly caminante: Caminante;
-  /** Se cumple cuando ya se puede ver (o si no se ha podido cargar). A quien viene luego hay que pedírselo con `traer`. */
+  /** Se cumple cuando ya se puede ver (o si no se ha podido cargar). */
   readonly lista: Promise<void>;
-  /** Se dibuja aunque no se le vea, para que la gráfica prepare sus sombras. */
-  calienta = false;
   private figura?: Figura;
   private readonly ambiente: Ambiente;
   private huesos?: Huesos;
@@ -88,35 +79,17 @@ export class Personaje {
   private readonly eje = new THREE.Vector3();
 
   constructor(
-    private readonly puesto: Puesto,
+    { modelo, x, y, z, giro }: Puesto,
     luces: Luces,
     private readonly rutas: Rutas,
-    /** Se carga cuando ya se juega: mientras, no está. */
-    luego = false,
   ) {
-    const { x, y, z, giro } = puesto;
     this.grupo.position.set(x, y, z);
     this.grupo.rotation.y = giro;
     this.caminante = new Caminante(this.grupo, rutas);
     this.ambiente = new Ambiente(luces.fotos);
     this.ambiente.situar(this.grupo.position, claridadEn(this.grupo.position));
     this.claridad = claridadEn(this.grupo.position);
-    this.lista = luego ? Promise.resolve() : this.traer();
-    if (!luego) return;
-    this.ausente = true;
-    this.caminante.poner({ x: 0, y: NINGUNA_PARTE, z: 0 });
-  }
-
-  /** Carga su modelo. */
-  traer() {
-    return this.cargar(this.puesto.modelo);
-  }
-
-  /** Aparece en su sitio, si nadie mira hacia allí. */
-  llegar(ella: THREE.Vector3) {
-    if (this.enCuadro(this.puesto) && ella.distanceTo(this.puesto) < LEJOS) return;
-    this.ausente = false;
-    this.caminante.poner(this.puesto, this.puesto.giro);
+    this.lista = this.cargar(modelo);
   }
 
   private async cargar(modelo?: string) {
@@ -130,8 +103,7 @@ export class Personaje {
     await medir(`Preparar a ${modelo}`, () => this.montar(modelo, scene, animations, pliegues));
   }
 
-  /** Con un respiro entre un paso y otro: si ya se juega, que no dé un tirón. */
-  private async montar(modelo: string, scene: THREE.Group, animations: THREE.AnimationClip[], pliegues?: THREE.Texture) {
+  private montar(modelo: string, scene: THREE.Group, animations: THREE.AnimationClip[], pliegues?: THREE.Texture) {
     this.figura = new Figura(scene, this.ambiente, false, pliegues);
     for (const nombre of ['mixamorigNeck', 'mixamorigHead']) {
       const hueso = scene.getObjectByName(nombre);
@@ -144,14 +116,12 @@ export class Personaje {
     this.mezclador.update(0);
     this.grupo.add(scene);
     this.huesos = new Huesos(scene, this.grupo);
-    await respiro();
     this.expresion = new Expresion(scene, this.huesos, modelo in EXPRESIVO);
     // Con las manos juntas y la túnica por la rodilla se anda de otra manera.
     const suelo = (x: number, z: number) => {
       const p = { x, y: this.grupo.position.y + 0.15, z };
       return alturaSuelo(this.rutas.cerca(p), p);
     };
-    await respiro();
     const aire = AIRES[modelo];
     if (separadas || modelo === 'principe') this.andar = new Paso(scene, this.huesos, this.grupo, suelo, undefined, separadas ? 1 : AMPLIA);
     else if (aire) {
@@ -162,11 +132,8 @@ export class Personaje {
     else this.andar = new Andar(scene, this.huesos);
     if (separadas) this.brazos = new Brazos(scene, this.huesos, separadas);
     else this.manos = new Manos(scene, this.huesos, this.grupo);
-    await respiro();
     this.parpadeo = new Parpadeo(scene);
-    await respiro();
     if (EXPRESIVO[modelo]) this.expresion.rostro = new Rostro(scene, EXPRESIVO[modelo], PROPIAS[modelo]);
-    await respiro();
     this.melena = [...PELO_DAN, ...MANGAS].map((caida) => new Colgante(scene, caida));
   }
 
@@ -179,7 +146,7 @@ export class Personaje {
   mirarDesde(camara: THREE.Camera, vista: THREE.Frustum) {
     this.volumen.center.copy(this.grupo.position).y += ALTURA / 2;
     this.vista = vista;
-    this.grupo.visible = this.calienta || (!this.ausente && vista.intersectsSphere(this.volumen));
+    this.grupo.visible = !this.ausente && vista.intersectsSphere(this.volumen);
     this.figura?.detallar(camara.position.distanceTo(this.volumen.center));
   }
 

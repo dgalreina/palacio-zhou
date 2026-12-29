@@ -2,7 +2,6 @@ import * as THREE from 'three/webgpu';
 import { uniform, float, attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { con, HOJAS_NORMAL } from './acabado';
 import { arrugar } from './arrugas';
-import { aDistancia } from './ligero';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
 
@@ -167,7 +166,7 @@ const PUNTA_ALTA = [0.095, 0.125] as const;
 function retirar(material: THREE.MeshStandardNodeMaterial, metros: number) {
   const ojo = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz;
   // Los cabos nacen encima de la faja: solo se retiran al dejarla atrás.
-  const cuanto = material.name === 'lazo' ? smoothstep(1.07, 0.98, positionGeometry.y).mul(metros) : metros;
+  const cuanto = mix(1, smoothstep(1.07, 0.98, positionGeometry.y), uniform(material.name === 'lazo' ? 1 : 0)).mul(uniform(metros));
   material.positionNode = positionLocal.add(positionLocal.sub(ojo).normalize().mul(cuanto));
 }
 
@@ -219,9 +218,9 @@ function peinar(material: THREE.MeshStandardMaterial, negro: boolean, canoso: bo
     if (pelo instanceof MaterialPelo) pelo.alSol = vec3(mix(float(1), float(SOL_DENTRO), dentro)).div(aclara);
     pelo.mrtNode = mrt({ normal: normalView.mul(HOJAS_NORMAL) }); // Entre tira y tira, la sombra de contacto hacía manchas.
   }
-  if (canoso && material.map) {
+  if (negro && material.map) {
     // Una cana es más fina que un píxel: de lejos saldría a puntitos blancos y se funde en el tono medio del pelo.
-    const lejos = smoothstep(1, 2.4, positionView.z.negate()).mul(0.93);
+    const lejos = smoothstep(1, 2.4, positionView.z.negate()).mul(uniform(canoso ? 0.93 : 0));
     const mapa = texture(material.map);
     pelo.vertexColors = false;
     pelo.colorNode = vec4(mapa.rgb.mul(mix(attribute<'vec4'>('color').rgb, vec3(CANAS_LEJOS), lejos)), mapa.a);
@@ -306,7 +305,6 @@ export class Figura {
   /** Pelos sueltos semitransparentes: solo se aprecian de cerca. */
   private readonly puntas: THREE.Object3D[] = [];
   private readonly mechones: THREE.Object3D[] = [];
-  private readonly piezas = new Set<THREE.BufferGeometry>();
   /** La melena del príncipe cuelga sin nada debajo: de lejos no se puede quitar. */
   private suelta = false;
   /** Hasta dónde se dibuja cada zapato de ella, izquierdo y derecho. */
@@ -355,7 +353,6 @@ export class Figura {
       }
     });
     for (const malla of pelo) this.suavizar(malla);
-    modelo.traverse((o) => o instanceof THREE.Mesh && this.piezas.add(o.geometry));
     if (maquillada) for (const z of this.zapatos) modelo.traverse((o) => {
       if (o.name.endsWith(`${z.lado}Foot`)) z.tobillo = o;
       if (o.name.endsWith(`${z.lado}ToeBase`)) z.punta = o;
@@ -390,7 +387,6 @@ export class Figura {
 
   /** Quita lo que a esa distancia no se nota. */
   detallar(distancia: number) {
-    for (const g of this.piezas) aDistancia(g, distancia);
     for (const malla of this.puntas) malla.visible = distancia < DISTANCIA_PUNTAS;
     for (const malla of this.mechones) malla.visible = this.suelta || distancia < DISTANCIA_MECHONES;
   }

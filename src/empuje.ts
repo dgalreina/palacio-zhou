@@ -36,8 +36,9 @@ export class Empuje {
       mix(d.x.mul(smoothstep(cadera, media, p.y)), d.y, smoothstep(media, 0.08, p.y));
     const adelanta = mix(pierna(this.derecha), pierna(this.izquierda), smoothstep(reparte.negate(), reparte, p.x));
     // La pierna solo empuja la tela que tiene delante: por delante si avanza, por detrás si se atrasa.
-    const delante = smoothstep(0.035 - 0.065 * this.amplia, 0.035 + 0.065 * this.amplia, p.z);
-    const detras = smoothstep(-0.015 + 0.065 * this.amplia, -0.015 - 0.065 * this.amplia, p.z);
+    const paso = uniform(0.065 * this.amplia);
+    const delante = smoothstep(paso.negate().add(0.035), paso.add(0.035), p.z);
+    const detras = smoothstep(paso.sub(0.015), paso.negate().sub(0.015), p.z);
     const empuje = adelanta.max(0).mul(delante).add(adelanta.min(0).mul(detras)).mul(fuerza).mul(suya);
     const onda = sin(this.onda.x.add(p.y.mul(-7)).add(p.x.mul(9))).mul(this.onda.y).mul(baja);
     return vec3(
