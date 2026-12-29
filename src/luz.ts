@@ -1,5 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { bordeLiso } from './escena';
+import { hogueras, pintar } from './hogueras';
+import { HORA, LUZ, U } from './hora';
+import { quitarLustre } from './lustre';
 import { luminance, mix, pmremTexture, uniform, vec3 } from 'three/tsl';
 import { CENTRO_SALON, enMitadEste, enPisoAlto, piezas, rampas, SALON, SALON_ALTO } from './plano';
 
@@ -14,22 +17,18 @@ const SITIOS = {
 type Sitio = keyof typeof SITIOS;
 const LADO_FOTO = 256;
 
-/** En cada salón el foco entra alto, desde las puertas, y cruza hasta el fondo. */
-const foco = (centro: number, suelo: number) => ({
-  desde: new THREE.Vector3(centro - 2.6, suelo + 3.1, SALON.z1 - 0.5),
-  hacia: new THREE.Vector3(centro + 1.8, suelo + 0.2, SALON.z1 - 5.6),
-});
-const FOCOS: Record<Exclude<Sitio, 'patio'>, ReturnType<typeof foco>> = {
-  oeste: foco(CENTRO_SALON.x, SALON.y0),
-  este: foco(-CENTRO_SALON.x, SALON.y0),
-  oesteAlto: foco(CENTRO_SALON.x, SALON_ALTO.y0),
-  esteAlto: foco(-CENTRO_SALON.x, SALON_ALTO.y0),
+/** Centro y suelo de cada salón. */
+const SALONES: Record<Exclude<Sitio, 'patio'>, [centro: number, suelo: number]> = {
+  oeste: [CENTRO_SALON.x, SALON.y0],
+  este: [-CENTRO_SALON.x, SALON.y0],
+  oesteAlto: [CENTRO_SALON.x, SALON_ALTO.y0],
+  esteAlto: [-CENTRO_SALON.x, SALON_ALTO.y0],
 };
-const FOCO_FUERZA = 22;
-const VEGETACION = ['arboles', 'ciudad', 'hierba', 'rio', 'montes', 'palacio2', 'palacio3', 'palacio5'];
+const VEGETACION = ['arboles', 'ciudad', 'hierba', 'rio', 'montes', 'palacio2', 'palacio3', 'palacio5', 'hogueras'];
 const RELLENO = 0.75;
 const REBOTE_COLOR = 0.45;
-const LLAMA_FUERZA = 4;
+/** Las antorchas del patio alumbran más y más lejos que un candil. */
+const HOGUERA = { fuerza: 13, alcance: 15 };
 const LLAMA_ALTURA = 1.38;
 const CANDIL_ALCANCE = 3.9;
 
@@ -69,7 +68,7 @@ export class Ambiente {
 export class Luces {
   private readonly camaras: Record<Sitio, THREE.CubeCamera>;
   readonly fotos: Record<Sitio, THREE.Texture>;
-  private readonly foco = new THREE.SpotLight(0xffe2c6, FOCO_FUERZA, 18, 0.98, 1, 1.4);
+  private readonly foco = new THREE.SpotLight(0xffffff, 1, 18, 0.98, 1, 1.4);
   private readonly llamas: THREE.PointLight[] = [];
   private readonly soportes = piezas
     .filter((p) => p.forma === 'lampara')
@@ -93,27 +92,49 @@ export class Luces {
     escena.add(this.foco, this.foco.target);
     // Solo hay dos llamas a la vez: las del salón más cercano.
     for (let i = 0; i < 2; i++) {
-      const llama = new THREE.PointLight(0xffa868, LLAMA_FUERZA, 7, 1.8);
+      const llama = new THREE.PointLight(0xffa868, 1, 7, 1.8);
       this.llamas.push(llama);
       escena.add(llama);
     }
     this.actualizar(new THREE.Vector3(), 1, 0);
   }
 
-  /** Fotografía los sitios, con un respiro entre uno y otro. Antes hay que esconder a la gente. */
-  async fotografiar(renderer: THREE.WebGPURenderer, respiro: () => Promise<void>) {
+  /** Hace algo con la escena como debe salir en las fotos. */
+  private posar<T>(gente: THREE.Object3D[], hacer: () => T) {
     // Las luces propias ya dan directamente a las personas: en la foto contarían dos veces.
-    const propias = [this.foco, ...this.llamas];
     // Las hojas y las espigas son miles, y en estas fotos, que solo sirven de luz, no se notan: harían esperar de más.
-    const plantas = VEGETACION.flatMap((n) => this.escena.getObjectByName(n) ?? []);
-    for (const o of [...propias, ...plantas]) o.visible = false;
+    const fuera = [this.foco, ...this.llamas, ...gente, ...VEGETACION.flatMap((n) => this.escena.getObjectByName(n) ?? [])].filter((o) => o.visible);
+    for (const o of fuera) o.visible = false;
+    quitarLustre(true);
+    const hecho = hacer();
+    quitarLustre(false);
+    for (const o of fuera) o.visible = true;
+    return hecho;
+  }
+
+  /** Fotografía los sitios, con un respiro entre uno y otro, durante la carga. */
+  async fotografiar(renderer: THREE.WebGPURenderer, gente: THREE.Object3D[], respiro: () => Promise<void>) {
     for (const s of Object.keys(SITIOS) as Sitio[]) {
       this.camaras[s].position.copy(SITIOS[s]);
-      this.camaras[s].update(renderer, this.escena);
+      this.posar(gente, () => this.camaras[s].update(renderer, this.escena));
       this.fotos[s].needsPMREMUpdate = true;
       await respiro();
     }
-    for (const o of [...propias, ...plantas]) o.visible = true;
+  }
+
+  /** Vuelve a hacer una foto ya jugando, porque la luz cambia: una cara del cubo cada vez, para que no se note. */
+  retocar(renderer: THREE.WebGPURenderer, gente: THREE.Object3D[], sitio: Sitio | 'aqui', cara: number) {
+    const s = sitio === 'aqui' ? (this.salon as Sitio) : sitio;
+    const { renderTarget, children } = this.camaras[s];
+    const antes = renderer.getRenderTarget();
+    const sol = this.escena.getObjectByName('sol') as THREE.DirectionalLight;
+    sol.shadow.autoUpdate = false; // Vale la del fotograma de antes.
+    renderTarget.texture.mipmapsAutoUpdate = cara === 5;
+    renderer.setRenderTarget(renderTarget, cara);
+    this.posar(gente, () => renderer.render(this.escena, children[cara] as THREE.Camera));
+    renderer.setRenderTarget(antes);
+    sol.shadow.autoUpdate = true;
+    if (cara === 5) this.fotos[s].needsPMREMUpdate = true;
   }
 
   /** La próxima vez que se dibuje, el foco del salón vuelve a hacer sus sombras. */
@@ -128,18 +149,31 @@ export class Luces {
     this.salon = salon;
     this.foco.shadow.autoUpdate = claridad < 0.98;
     if (cambia) this.foco.shadow.needsUpdate = true;
-    this.foco.position.copy(FOCOS[salon].desde);
-    this.foco.target.position.copy(FOCOS[salon].hacia);
+    // El foco entra alto, desde las puertas, del lado del sol, y cruza hasta el fondo.
+    const [centro, suelo] = SALONES[salon];
+    const lado = THREE.MathUtils.clamp(LUZ.x * 2.5, -1, 1);
+    this.foco.position.set(centro + 2.6 * lado, suelo + 3.1, SALON.z1 - 0.5);
+    this.foco.target.position.set(centro - 1.8 * lado, suelo + 0.2, SALON.z1 - 5.6);
+    this.foco.color.fromArray(HORA.foco.color);
+    this.foco.intensity = HORA.foco.fuerza;
     this.tiempo += dt;
     const rampa = rampas.find((r) => p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1 && p.y > SALON.y0 - 1);
     const lejos = (q: THREE.Vector3Like) => Math.abs(q.z - p.z);
-    const cercanas = rampa ? [...rampa.candiles].sort((a, b) => lejos(a) - lejos(b)) : this.soportes.filter((q) => salonDe(q) === salon);
+    const enPatio = U.fuego.value > 0 && !rampa && p.y < SALON.y0 - 1;
+    const cercanas = enPatio ? [...hogueras].sort((a, b) => a.distanceTo(p) - b.distanceTo(p)) : rampa ? [...rampa.candiles].sort((a, b) => lejos(a) - lejos(b)) : this.soportes.filter((q) => salonDe(q) === salon);
+    const vivas = [0, 0, 0, 0];
     this.llamas.forEach((llama, i) => {
       llama.position.copy(cercanas[i]);
       // Al cambiar de candil no debe notarse: cuando toca, los dos están casi apagados.
-      const cerca = rampa ? THREE.MathUtils.smoothstep(-lejos(cercanas[i]), -CANDIL_ALCANCE, -1) : 1;
+      // En el patio pasa lo mismo: se apaga si la tercera está igual de cerca.
+      const cerca = enPatio
+        ? THREE.MathUtils.smoothstep(p.distanceTo(cercanas[2] as THREE.Vector3) - p.distanceTo(cercanas[i] as THREE.Vector3), 0, 4)
+        : rampa ? THREE.MathUtils.smoothstep(-lejos(cercanas[i]), -CANDIL_ALCANCE, -1) : 1;
+      if (enPatio) vivas[hogueras.indexOf(cercanas[i] as THREE.Vector3)] = cerca;
       const t = this.tiempo * 1.7 + i * 5;
-      llama.intensity = LLAMA_FUERZA * cerca * (1 + 0.07 * Math.sin(t * 5.1) + 0.05 * Math.sin(t * 8.3 + 1) + 0.04 * Math.sin(t * 13.7));
+      llama.distance = enPatio ? HOGUERA.alcance : 7;
+      llama.intensity = (enPatio ? HOGUERA.fuerza * U.fuego.value : HORA.llama) * cerca * (1 + 0.07 * Math.sin(t * 5.1) + 0.05 * Math.sin(t * 8.3 + 1) + 0.04 * Math.sin(t * 13.7));
     });
+    pintar(vivas.map((v) => 1 - v));
   }
 }

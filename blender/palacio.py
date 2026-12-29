@@ -7,7 +7,7 @@ Uso:
   blender --background --python blender/palacio.py -- --salida public/modelos
       [--muestras N] [--mapa LADO] [--blend SALIDA] [--otro 2|3|5]
 
-Genera palacio.glb, palacio-luz.webp (luz indirecta) y cielo.webp.
+Genera palacio.glb, cielo-velo.webp y, de cada momento del día, su palacio-luz (luz indirecta).
 Con --otro N, uno de los otros palacios (src/palacio2.ts, palacio3.ts, palacio5.ts):
 palacioN.glb, sin dibujos, que los toma el juego del nuestro, y palacioN-luz.webp.
 Coordenadas de trabajo: las del juego (Y arriba, norte -Z); se pasan a Blender
@@ -25,13 +25,9 @@ from mathutils import Vector
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
-# Estos tres valores deben coincidir con los de src/escena.ts.
-SOL_DIRECCION = Vector((-18, 12, 33)).normalized()  # del suelo hacia el sol
-SOL_FUERZA = 4.6
-CIELO_FUERZA = 1.5
-MAPA_ESCALA = 1.6  # valor de luz que corresponde al blanco del mapa
-
-SOL_COLOR = (1.0, 0.74, 0.46)
+# La luz de cada momento del día es la misma que usa el juego (src/hora.ts).
+with open(os.path.join(AQUI, "../src/horas.json"), encoding="utf-8") as _f:
+    HORAS = json.load(_f)
 JUNTO_A_PARED = 0.4
 # El nº 3 solo se ve por fuera y casi siempre de lejos: menos caras en lo que se repite.
 LIGERO = "--otro" in sys.argv
@@ -1343,8 +1339,38 @@ def tono_suelo(x, z, r):
 # --- Cielo ------------------------------------------------------------------
 
 
-def cielo(ruta):
-    """Panorama de tarde con cirros y colinas lejanas (mapa equirectangular)."""
+COLINAS = ((7.5, 9, 31), (4.8, 15, 32), (2.6, 26, 33))  # grados de alto, picos y semilla, de la más lejana a la más cercana
+
+
+def cirros(w, h, dy):
+    """Cuánto tapan las nubes, más alargadas cerca del horizonte."""
+    nubes = sum(ruido(w, h, (8 * 2**k, 14 * 2**k), 20 + k) * 0.55**k for k in range(6)) / 2.1
+    return np.clip((nubes - 0.47) * 3.4, 0, 1) * np.clip(dy * 5, 0, 1) * np.clip(1.5 - dy * 1.3, 0, 1)
+
+
+def colina(w, grados, alto, celdas, semilla):
+    linea = sum(ruido(w, 1, (celdas * 2**k, 1), semilla + 10 * k)[0] * 0.5**k for k in range(5)) / 1.9
+    return np.clip((alto * (0.25 + 1.0 * linea) - grados) / 0.22 + 0.5, 0, 1)
+
+
+def velo(ruta):
+    """Lo que no cambia con la hora, para el cielo que pinta el juego (src/hora.ts): nubes en rojo, colinas en verde y cuál, en azul."""
+    w, h = 2048, 1024
+    el = ((np.arange(h) + 0.5) / h - 0.5) * math.pi
+    dy, grados = np.repeat(np.sin(el)[:, None], w, 1), np.degrees(el)[:, None]
+    tapa, cual = np.zeros((h, w)), np.zeros((h, w))
+    for i, (alto, celdas, semilla) in enumerate(COLINAS):
+        m = colina(w, grados, alto, celdas, semilla)
+        cual = np.where(tapa > 0, cual * (1 - m) + i / 2 * m, i / 2)
+        tapa = 1 - (1 - tapa) * (1 - m)
+    img = bpy.data.images.new("velo", w, h)
+    img.pixels.foreach_set(np.stack([cirros(w, h, dy), tapa, cual, np.ones((h, w))], -1).astype(np.float32).ravel())
+    img.filepath_raw, img.file_format = os.path.abspath(ruta), "WEBP"
+    img.save(quality=96)
+
+
+def cielo(ruta, hora):
+    """Panorama con cirros y colinas lejanas (mapa equirectangular)."""
     w, h = 2048, 1024
     u, v = (np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h  # v = 0 abajo
     # Mismo convenio en Blender y en Three.js.
@@ -1352,28 +1378,25 @@ def cielo(ruta):
     el = (v - 0.5) * math.pi
     dx, dz = np.cos(el)[:, None] * np.cos(az), np.cos(el)[:, None] * np.sin(az)
     dy = np.repeat(np.sin(el)[:, None], w, 1)
-    s = SOL_DIRECCION
+    p = {k: np.array(v) for k, v in hora["panorama"].items()}
+    s = Vector(hora["sol"]).normalized()
     cos_sol = dx * s.x + dy * s.y + dz * s.z
     t = np.clip(dy, 0, 1)[..., None]
-    cenit, medio, bajo = np.array([0.13, 0.25, 0.47]), np.array([0.36, 0.48, 0.62]), np.array([0.86, 0.72, 0.55])
+    cenit, medio, bajo = p["cenit"], p["medio"], p["bajo"]
     col = cenit + (medio - cenit) * np.exp(-t * 3.2) + (bajo - medio) * np.exp(-t * 9)
     c = np.clip(cos_sol, 0, 1)[..., None]
-    col = col + np.array([1.0, 0.70, 0.40]) * (0.42 * c**8 + 0.9 * c**90)
-    # Cirros, más alargados cerca del horizonte.
-    nubes = sum(ruido(w, h, (8 * 2**k, 14 * 2**k), 20 + k) * 0.55**k for k in range(6)) / 2.1
-    nubes = np.clip((nubes - 0.47) * 3.4, 0, 1) * np.clip(dy * 5, 0, 1) * np.clip(1.5 - dy * 1.3, 0, 1)
-    col = col + (np.array([1.0, 0.88, 0.74]) * (0.85 + 0.5 * c) - col) * (nubes[..., None] * 0.62)
+    col = col + p["halo"] * (p["ancho"] * c**8 + p["disco"] * c**90)
+    nubes = cirros(w, h, dy)
+    col = col + (p["nubes"] * (0.85 + 0.5 * c) - col) * (nubes[..., None] * p["densas"])
     # Tres cadenas de colinas, más azuladas cuanto más lejos.
     grados = np.degrees(el)[:, None]
-    for alto, celdas, semilla, tinte in ((7.5, 9, 31, (0.46, 0.47, 0.50)), (4.8, 15, 32, (0.31, 0.32, 0.31)), (2.6, 26, 33, (0.19, 0.20, 0.14))):
-        linea = sum(ruido(w, 1, (celdas * 2**k, 1), semilla + 10 * k)[0] * 0.5**k for k in range(5)) / 1.9
-        cresta = alto * (0.25 + 1.0 * linea)
-        mascara = np.clip((cresta - grados) / 0.22 + 0.5, 0, 1)[..., None]
-        bruma = np.clip(1 - grados / alto, 0, 1)[..., None] * 0.30
+    for (alto, celdas, semilla), tinte in zip(COLINAS, p["colinas"]):
+        mascara = colina(w, grados, alto, celdas, semilla)[..., None]
+        bruma = np.clip(1 - grados / alto, 0, 1)[..., None] * p["bruma"]
         color = np.array(tinte) * (1 - bruma) + bajo * 0.92 * bruma
         col = col * (1 - mascara) + color * mascara
     tierra = np.clip(-dy * 25, 0, 1)[..., None]
-    col = col * (1 - tierra) + np.array([0.34, 0.26, 0.17]) * tierra
+    col = col * (1 - tierra) + p["suelo"] * tierra
     return guardar(ruta, col, 90)
 
 
@@ -1414,7 +1437,7 @@ def usar_gpu(escena):
     print("CALCULO procesador")
 
 
-def luz_indirecta(objetos, imagen_cielo, lamparas, lado, muestras):
+def luz_indirecta(objetos, imagen_cielo, lamparas, lado, muestras, hora):
     escena = bpy.context.scene
     escena.render.engine = "CYCLES"
     usar_gpu(escena)
@@ -1429,9 +1452,9 @@ def luz_indirecta(objetos, imagen_cielo, lamparas, lado, muestras):
     tex.image = imagen_cielo
     mundo.node_tree.links.new(tex.outputs["Color"], fondo.inputs["Color"])
     datos = bpy.data.lights.new("sol", "SUN")
-    datos.color, datos.angle = SOL_COLOR, 0.01
+    datos.color, datos.angle = hora["color"], 0.01
     sol = bpy.data.objects.new("sol", datos)
-    d = SOL_DIRECCION
+    d = Vector(hora["sol"]).normalized()
     sol.rotation_euler = Vector((d.x, -d.z, d.y)).to_track_quat("Z", "Y").to_euler()
     escena.collection.objects.link(sol)
     luces = []
@@ -1456,8 +1479,8 @@ def luz_indirecta(objetos, imagen_cielo, lamparas, lado, muestras):
     bpy.context.view_layer.objects.active = objetos[0]
 
     def pasada(sol_, resto, filtro):
-        datos.energy = SOL_FUERZA * sol_
-        fondo.inputs["Strength"].default_value = CIELO_FUERZA * resto
+        datos.energy = hora["fuerza"] * sol_
+        fondo.inputs["Strength"].default_value = hora["cielo"] * resto
         for luz, fuerza, *_ in luces:
             luz.energy = 95 * fuerza * resto
         img.pixels.foreach_set(np.zeros(lado * lado * 4, np.float32))
@@ -1473,10 +1496,13 @@ def luz_indirecta(objetos, imagen_cielo, lamparas, lado, muestras):
             nodo = mat.node_tree.nodes.get("luz")
             if nodo:
                 mat.node_tree.nodes.remove(nodo)
+    for dato in (datos, *(l[0] for l in luces)):
+        bpy.data.lights.remove(dato)
+    bpy.data.images.remove(img)
     return total
 
 
-def revelar(luz):
+def revelar(luz, tinte):
     """Quita el grano y abre las sombras, como hace el ojo al entrar en un salón."""
     valido = (luz.sum(2, keepdims=True) > 0).astype(np.float32)
     suma, peso = luz * valido, valido.copy()
@@ -1486,7 +1512,7 @@ def revelar(luz):
             peso = (np.roll(peso, 1, eje) + 2 * peso + np.roll(peso, -1, eje)) / 4
     lisa = np.where(valido > 0, suma / np.maximum(peso, 1e-6), 0)
     brillo = lisa.mean(2, keepdims=True)
-    gris = lisa * 0.65 + brillo * np.array([1.12, 1.0, 0.84]) * 0.35
+    gris = lisa * 0.65 + brillo * np.array(tinte) * 0.35
     return gris * (1 + 1.9 * np.exp(-brillo / 0.10)) + 0.018 * valido
 
 
@@ -1518,6 +1544,17 @@ def desplegar(objetos):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def hornear_hora(nombre, con_mapa, lamparas, args, mapa, donde_cielo):
+    """El cielo y la luz indirecta de un momento del día. Los de la tarde van sin apellido."""
+    hora = HORAS[nombre]
+    apellido = "" if nombre == "tarde" else f"-{nombre}"
+    imagen_cielo = cielo(os.path.join(donde_cielo, f"cielo{apellido}.webp"), hora)
+    luz = revelar(luz_indirecta(con_mapa, imagen_cielo, lamparas, args.mapa, args.muestras, hora), hora["panorama"]["revela"])
+    llenos = luz[luz.sum(2) > 0]
+    print("LUZ", nombre, "percentiles", np.percentile(llenos, [1, 25, 50, 75, 99, 99.9]).round(3), "ocupado", round(len(llenos) / luz[..., 0].size, 2))
+    guardar(os.path.join(args.salida, f"{mapa}{apellido}.webp"), luz / hora["mapa"], 92)
+
+
 def otro_palacio(plano, mats, args):
     """Uno de los otros palacios, entero. Debajo, un suelo que solo sirve para que rebote la luz."""
     base, fuera, alero, tierra = (o.objeto(mats) for o in construir({**plano, "salon": {"y0": -99}})[:4])
@@ -1529,11 +1566,9 @@ def otro_palacio(plano, mats, args):
     suelo.scale = (ejes["x"][1] - ejes["x"][0] + 140, ejes["z"][1] - ejes["z"][0] + 140, 1)
     suelo.data.materials.append(mats["tierra"].copy())
     lamparas = [(c["x"] + c["dx"] * 0.5, c["y"] - 1.3, c["z"] + c["dz"] * 0.5, CANDIL) for c in plano["candiles"]]
-    imagen_cielo = cielo(os.path.join(bpy.app.tempdir, "cielo.webp"))
-    luz = revelar(luz_indirecta(con_mapa, imagen_cielo, lamparas, args.mapa, args.muestras))
+    for nombre in args.horas:
+        hornear_hora(nombre, con_mapa, lamparas, args, f"palacio{args.otro}-luz", bpy.app.tempdir)
     bpy.data.objects.remove(suelo)
-    print("LUZ ocupado", round(float((luz.sum(2) > 0).mean()), 2))
-    guardar(os.path.join(args.salida, f"palacio{args.otro}-luz.webp"), luz / MAPA_ESCALA, 92)
     exportar((base, fuera, alero, tierra), os.path.join(args.salida, f"palacio{args.otro}.glb"), "NONE")
 
 
@@ -1559,6 +1594,7 @@ def main():
     p.add_argument("--salida", required=True)
     p.add_argument("--muestras", type=int, default=192)
     p.add_argument("--mapa", type=int, default=2048)
+    p.add_argument("--horas", nargs="+", choices=tuple(HORAS), default=[k for k, v in HORAS.items() if v["hornea"]])
     p.add_argument("--blend")
     p.add_argument("--otro", type=int, choices=(2, 3, 5))
     args = p.parse_args(propios)
@@ -1583,20 +1619,17 @@ def main():
         q.scale.x = -1
         bpy.context.scene.collection.objects.link(q)
         reflejo.append(q)
-    imagen_cielo = cielo(os.path.join(args.salida, "cielo.webp"))
     lamparas = [((q["x0"] + q["x1"]) / 2, q["y0"], (q["z0"] + q["z1"]) / 2) for q in plano["piezas"] if q.get("forma") == "lampara"]
     # Las que están junto a una pared alumbran menos: si no, la queman.
     salon = plano["salon"]
     lamparas = [(*q, JUNTO_A_PARED) if min(q[0] - salon["x0"], salon["x1"] - q[0]) < 1 else q for q in lamparas]
     for c in plano["candiles"]:
         lamparas.append((c["x"] + c["dx"] * 0.5, c["y"] - 1.3, c["z"] + c["dz"] * 0.5, CANDIL))
-    luz = luz_indirecta(con_mapa, imagen_cielo, lamparas, args.mapa, args.muestras)
+    velo(os.path.join(args.salida, "cielo-velo.webp"))
+    for nombre in args.horas:
+        hornear_hora(nombre, con_mapa, lamparas, args, "palacio-luz", bpy.app.tempdir)
     for q in reflejo:
         bpy.data.objects.remove(q)
-    luz = revelar(luz)
-    llenos = luz[luz.sum(2) > 0]
-    print("LUZ percentiles", np.percentile(llenos, [1, 25, 50, 75, 99, 99.9]).round(3), "ocupado", round(len(llenos) / luz[..., 0].size, 2))
-    guardar(os.path.join(args.salida, "palacio-luz.webp"), luz / MAPA_ESCALA, 92)
     if args.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args.blend))
     exportar(todo, os.path.join(args.salida, "palacio.glb"))

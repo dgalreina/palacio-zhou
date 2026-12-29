@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { attribute, BRDF_Lambert, cameraPosition, diffuseColor, materialColor, mix, mrt, mx_noise_float, normalView, normalViewGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, time, uniform, uv, vec3, vec4 } from 'three/tsl';
+import { attribute, BRDF_Lambert, cameraPosition, diffuseColor, luminance, materialColor, mix, mrt, mx_noise_float, normalView, normalViewGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, time, uniform, uv, vec3, vec4 } from 'three/tsl';
 import { HOJAS_NORMAL } from './acabado';
-import { SOL_DIRECCION } from './escena';
+import { U } from './hora';
 import { cargarModelo, cargarTextura } from './modelos';
 import { arboles, type Especie } from './plano';
 import { terreno } from './terreno.ts';
@@ -73,9 +73,9 @@ function viento(mece: number, tiembla: number) {
 
 const tinte = (t: Terna) => uniform(new THREE.Vector3(...t));
 
-function hojasDe(especie: Especie, dibujo: THREE.Texture, cielo: THREE.Texture, fuerza: number) {
+function hojasDe(especie: Especie, dibujo: THREE.Texture, cielo: THREE.Texture) {
   const { mece, tiembla, llena, tonos } = FOLLAJE[especie];
-  const material = new MaterialHoja({ side: THREE.DoubleSide, roughness: 0.75, envMap: cielo, envMapIntensity: fuerza, alphaTest: 0.42 });
+  const material = new MaterialHoja({ side: THREE.DoubleSide, roughness: 0.75, envMap: cielo, alphaTest: 0.42 });
   material.alphaToCoverage = true;
   const lee = texture(dibujo, uv());
   // De lejos las hojas se funden con los huecos y la copa clarearía: se compensa.
@@ -85,12 +85,14 @@ function hojasDe(especie: Especie, dibujo: THREE.Texture, cielo: THREE.Texture, 
   const cara = positionView.dFdx().cross(positionView.dFdy()).normalize().dot(positionViewDirection).abs() as unknown as Num;
   const alfa = lee.a.mul(nivel.mul(uniform(llena)).add(1)).clamp().mul(smoothstep(0.06, 0.32, cara));
   const { x: luz, y: tono } = datos();
+  // Con la luna apenas se distinguen los colores.
+  const palido = (c: Vec3) => mix(c, vec3(luminance(c)).mul(vec3(0.85, 1, 1.1)), U.palidez);
   const matiz = mix(tinte(tonos[0]), tinte(tonos[1]), tono.mul(tono)).mul(mx_noise_float(positionWorld.mul(0.35)).mul(0.16).add(1));
-  material.colorNode = vec4(lee.rgb.mul(matiz).mul(luz.mul(0.45).add(0.55)), alfa);
+  material.colorNode = vec4(palido(lee.rgb.mul(matiz) as Vec3).mul(luz.mul(0.45).add(0.55)), alfa);
   material.aoNode = luz;
   // Bajo la copa todo es luz que ha atravesado otras hojas: sin ella, la sombra saldría negra.
-  const haciaSol = positionWorld.sub(cameraPosition).normalize().dot(vec3(...SOL_DIRECCION.toArray())).clamp().pow(2);
-  material.emissiveNode = lee.rgb.mul(matiz).mul(vec3(0.95, 0.72, 0.2)).mul(luz.add(0.15)).mul(haciaSol.mul(0.42).add(0.2));
+  const haciaSol = positionWorld.sub(cameraPosition).normalize().dot(U.luz).clamp().pow(2).mul(U.brilla);
+  material.emissiveNode = lee.rgb.mul(matiz).mul(vec3(0.95, 0.72, 0.2)).mul(U.rebote).mul(luz.add(0.15)).mul(haciaSol.mul(0.42).add(0.2));
   // La normal ya viene suavizada de Blender: no se le da la vuelta por detrás.
   material.normalNode = normalViewGeometry;
   material.mrtNode = mrt({ normal: normalView.mul(HOJAS_NORMAL) });
@@ -98,19 +100,19 @@ function hojasDe(especie: Especie, dibujo: THREE.Texture, cielo: THREE.Texture, 
   return material;
 }
 
-function cortezaDe(original: THREE.MeshStandardMaterial, cielo: THREE.Texture, fuerza: number) {
+function cortezaDe(original: THREE.MeshStandardMaterial, cielo: THREE.Texture) {
   const material = new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(material, original);
   material.name = original.name;
   material.vertexColors = false; // El color guarda otra cosa.
   material.envMap = cielo;
-  material.envMapIntensity = fuerza;
+  material.envMapIntensity = 1;
   if (material.map) material.map.anisotropy = 8;
   const { x: luz } = datos();
   material.colorNode = materialColor.mul(luz.mul(0.5).add(0.5)).mul(mx_noise_float(positionWorld.mul(1.7)).mul(0.22).add(1));
   material.aoNode = luz;
   // Lo que rebota del suelo soleado, más cuanto más abajo.
-  material.emissiveNode = materialColor.mul(vec3(0.34, 0.23, 0.13)).mul(luz.mul(0.7).add(0.3)).mul(positionWorld.y.mul(-0.12).exp());
+  material.emissiveNode = materialColor.mul(vec3(0.34, 0.23, 0.13)).mul(U.rebote).mul(luz.mul(0.7).add(0.3)).mul(positionWorld.y.mul(-0.12).exp());
   material.positionNode = viento(0, 0);
   return material;
 }
@@ -120,20 +122,20 @@ const LEJOS = 42;
 const VARIANTES = [0, 1];
 
 /** Los árboles, cada uno en su sitio de src/plano.ts. Los de fuera de la muralla son de src/ciudad.ts. */
-export async function plantarArboles(cielo: THREE.Texture, fuerza: number) {
+export async function plantarArboles(cielo: THREE.Texture) {
   const [vivero, dibujo] = await Promise.all([cargarModelo('arboles.glb'), cargarTextura('hojas.webp', 'color-transparente')]);
   dibujo.flipY = false;
   dibujo.colorSpace = THREE.SRGBColorSpace;
   dibujo.anisotropy = 4;
   const cortezas = new Map<string, THREE.Material>();
   for (const especie of Object.keys(FOLLAJE) as Especie[]) {
-    const hojas = hojasDe(especie, dibujo, cielo, fuerza);
+    const hojas = hojasDe(especie, dibujo, cielo);
     for (const v of VARIANTES) {
       for (const nombre of [`${especie}-${v}`, `${especie}-${v}-lejos`]) {
         vivero.scene.getObjectByName(nombre)!.traverse((o) => {
           if (!(o instanceof THREE.Mesh)) return;
           const { name } = o.material;
-          if (!cortezas.has(name)) cortezas.set(name, cortezaDe(o.material, cielo, fuerza));
+          if (!cortezas.has(name)) cortezas.set(name, cortezaDe(o.material, cielo));
           o.material = o.name.endsWith('hojas') ? hojas : cortezas.get(name)!;
           o.castShadow = o.receiveShadow = true;
         });

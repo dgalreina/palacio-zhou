@@ -5,7 +5,9 @@
 import { encenderCaja, mandar, mandarFallo } from './caja';
 import { acabar, anotar, avisarPasos, bajado, empezarA, paso as acabaPaso, porDonde } from './registro';
 
-const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'palacio2.glb', 'palacio2-luz.webp', 'palacio3.glb', 'palacio3-luz.webp', 'palacio5.glb', 'palacio5-luz.webp', 'palacio-luz.webp', 'cielo.webp'] as const;
+/** La luz de cada palacio en cada momento del día. La de la tarde no lleva apellido. */
+const LUCES = (['palacio', 'palacio2', 'palacio3', 'palacio5'] as const).flatMap((cual) => [`${cual}-luz.webp`, `${cual}-luz-manana.webp`, `${cual}-luz-atardecer.webp`, `${cual}-luz-noche.webp`] as const);
+const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'cielo-velo.webp', 'palacio2.glb', 'palacio3.glb', 'palacio5.glb', ...LUCES] as const;
 export type Archivo = (typeof MODELOS)[number];
 
 /** Parte de la barra que se lleva la descarga. */

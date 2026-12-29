@@ -2,27 +2,23 @@ import * as THREE from 'three/webgpu';
 import { float, Fn, int, ivec2, Loop, materialColor, mx_noise_float, positionWorld, smoothstep, texture, textureLoad, uniform, vec2 } from 'three/tsl';
 import { plantarArboles } from './arboles';
 import { alta } from './calidad';
+import { crearHogueras } from './hogueras';
+import { Cielo } from './cielo';
 import { crearMontes, crearRio } from './fondo';
 import { crearCampo, crearHierba, vestirTierra } from './campo';
 import { crearCiudad } from './ciudad';
-import { cargarModelo, cargarTextura } from './modelos';
+import { alumbrar, brilla, HORA, LUZ } from './hora';
+import { cargarMapaDeLuz, cargarModelo, cargarTextura } from './modelos';
 import { crearMuralla } from './muralla';
 import { traerPalanquin } from './palanquin';
 import { ALTURA, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
 import { guardarLejana, SombraDelSol } from './sombra';
 import { CAMINO, LLANO, MURALLA, terreno } from './terreno.ts';
 
-// Estos valores deben coincidir con los de blender/palacio.py.
-export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
-/** El sol y cómo se ve desde dentro: el ojo, hecho a la penumbra, no lo aguantaría entero. */
-export const SOL_FUERZA = 4.6;
-export const SOL_DESDE_DENTRO = 2.9;
-const CIELO_FUERZA = 1.5;
 /** Hasta dónde llega la sombra más allá del patio, estando en él. */
 const ORILLA = 11;
 /** Fuera del patio va con ella: metros a la redonda. */
 const RUEDO = 88;
-const MAPA_ESCALA = 1.6;
 
 /** Capa de lo que puede dar sombra al sol. Quien vive bajo techo no está en ella. */
 export const CAPA_SOL = 1;
@@ -41,59 +37,65 @@ const BARRO = new THREE.Color().setRGB(1.12, 1, 0.84);
 const BAJO_EL_ALERO = new THREE.Color().setRGB(1, 0.88, 0.72);
 const REBOTE_DE_MADERA = new THREE.Color().setRGB(1, 0.7, 0.45);
 
-/** Palacio con luz de tarde: sol en tiempo real y rebotes ya calculados. */
-export function crearEscena(): { escena: THREE.Scene; lista: Promise<void> } {
+/** El palacio: sol en tiempo real y rebotes ya calculados. */
+export function crearEscena(): { escena: THREE.Scene; lista: Promise<Cielo> } {
   const escena = new THREE.Scene();
-  escena.fog = new THREE.Fog(0xd9b48c, 45, 640);
+  escena.fog = new THREE.Fog(0xffffff);
   escena.add(...crearSol());
+  ponerBruma(escena);
   return { escena, lista: levantarPalacio(escena) };
 }
 
 /** Los otros palacios de dentro de la muralla: van aparte, para no dibujar los que no se ven. */
 const OTROS = ['palacio2', 'palacio3', 'palacio5'] as const;
 
+/** La niebla de ahora. */
+export function ponerBruma({ fog }: THREE.Scene) {
+  const { color, cerca, lejos } = HORA.niebla;
+  (fog as THREE.Fog).color.fromArray(color);
+  Object.assign(fog as THREE.Fog, { near: cerca, far: lejos });
+}
+
+/** Los mapas de luz de un palacio, de todas las horas. */
+async function cargarLuces(cual: 'palacio' | (typeof OTROS)[number]) {
+  // Comprimidas: entre las cuatro ocupan lo que una sin comprimir.
+  const [tarde, manana, atardecer, noche] = await Promise.all((['', '-manana', '-atardecer', '-noche'] as const).map((h) => cargarMapaDeLuz(`${cual}-luz${h}.webp`)));
+  return alumbrar({ manana, tarde, atardecer, noche });
+}
+
 async function levantarPalacio(escena: THREE.Scene) {
-  const cielos = cargarTextura('cielo.webp').then((cielo) => {
-    cielo.mapping = THREE.EquirectangularReflectionMapping;
-    cielo.colorSpace = THREE.SRGBColorSpace;
-    return cielo;
+  const cielos = cargarTextura('cielo-velo.webp', 'datos').then((velo) => {
+    velo.wrapS = THREE.RepeatWrapping;
+    return new Cielo(velo);
   });
   const [cielo, luz, palacio, otros, arboles, palanquin] = await Promise.all([
     cielos,
-    cargarTextura('palacio-luz.webp'),
+    cargarLuces('palacio'),
     cargarModelo('palacio.glb'),
-    Promise.all(OTROS.map(async (cual) => { const [modelo, suLuz] = await Promise.all([cargarModelo(`${cual}.glb`), cargarTextura(`${cual}-luz.webp`)]); return { cual, modelo: modelo.scene, suLuz }; })),
-    cielos.then((cielo) => plantarArboles(cielo, CIELO_FUERZA)),
-    cielos.then((cielo) => traerPalanquin(cielo, CIELO_FUERZA)),
+    Promise.all(OTROS.map(async (cual) => { const [modelo, suLuz] = await Promise.all([cargarModelo(`${cual}.glb`), cargarLuces(cual)]); return { cual, modelo: modelo.scene, suLuz }; })),
+    cielos.then(({ luz }) => plantarArboles(luz)),
+    cielos.then(({ luz }) => traerPalanquin(luz)),
   ]);
-
-  escena.background = cielo;
-  escena.backgroundIntensity = CIELO_FUERZA;
-
-  for (const mapa of [luz, ...otros.map((o) => o.suLuz)]) {
-    mapa.flipY = false;
-    mapa.colorSpace = THREE.SRGBColorSpace;
-    mapa.channel = 1;
-  }
-  const templado = templar(cielo);
+  escena.backgroundNode = cielo.fondo;
   // Los otros palacios vienen sin dibujos: usan los del nuestro, y así comparten materiales y programas.
   const crudos = new Map<string, THREE.Material>();
   palacio.scene.traverse((o) => o instanceof THREE.Mesh && crudos.set(o.material.name, o.material));
   const copias: Copias = new Map();
-  vestirPalacio(palacio.scene, luz, cielo, templado, copias);
+  vestirPalacio(palacio.scene, luz, cielo, copias);
   for (const { cual, modelo, suLuz } of otros) {
     modelo.name = cual;
     modelo.traverse((o) => {
       if (o instanceof THREE.Mesh) o.material = crudos.get(o.material.name)!;
     });
-    vestirPalacio(modelo, suLuz, cielo, templado, copias);
+    vestirPalacio(modelo, suLuz, cielo, copias);
   }
   // La mitad del este es la del oeste en un espejo.
   const reflejo = espejo(palacio.scene);
   enderezarSuelos(reflejo);
   // El camino pasa justo por el eje y va entero.
   reflejo.getObjectByName('camino')?.removeFromParent();
-  escena.add(palacio.scene, reflejo, ...otros.map((o) => o.modelo), crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(templado, CIELO_FUERZA), crearCiudad(cielo, CIELO_FUERZA), crearRio(cielo, CIELO_FUERZA), crearMontes(), palanquin, arboles);
+  escena.add(palacio.scene, reflejo, ...otros.map((o) => o.modelo), crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(cielo.templado), crearCiudad(cielo.luz), crearRio(cielo.luz), crearMontes(), palanquin, arboles, crearHogueras(cielo.luz));
+  return cielo;
 }
 
 /**
@@ -159,6 +161,13 @@ const bordeVivo = Fn(({ depthTexture, shadowCoord, shadow }: { depthTexture: THR
   return suma.div(total);
 });
 
+/** Lo lejos que se pone el sol: tiene que quedar fuera de la muralla, también rasante. */
+const DISTANCIA = 620;
+/** Lo que puede dar sombra desde fuera de lo que se encuadra: la muralla, con el sol bajo. */
+const ASOMA = 150;
+/** Lo que se aparta la sombra de lo que la da, por cada metro de hondo: así salía bien con el sol a 330 m. */
+const APARTA = { cada: 0.0004, resta: DISTANCIA - 330 };
+
 /** Ajusta la sombra a lo que hay que ver, mirado desde el sol: así no se malgasta detalle. */
 function encuadrarSombra(sol: THREE.DirectionalLight, ella?: THREE.Vector3 | 'todo') {
   const sombra = sol.shadow.camera;
@@ -189,44 +198,61 @@ function encuadrarSombra(sol: THREE.DirectionalLight, ella?: THREE.Vector3 | 'to
   sombra.bottom = caja.min.y;
   sombra.top = caja.max.y;
   // Lo que quede entre el sol y el palacio también da sombra.
-  sombra.near = 1;
+  sombra.near = Math.max(1, -caja.max.z - ASOMA);
   sombra.far = -caja.min.z;
+  sol.shadow.bias = (-APARTA.cada * (sombra.far - APARTA.resta)) / (sombra.far - sombra.near);
   sombra.updateProjectionMatrix();
   medidasSombra.value.set(sombra.right - sombra.left, sombra.top - sombra.bottom, sombra.far - sombra.near);
 }
 
-/** Hace, una sola vez, la sombra de todo el recinto (src/sombra.ts). `dibujar` pinta un fotograma. */
-export function sombraLejana(renderer: THREE.WebGPURenderer, sol: THREE.DirectionalLight, dibujar: () => void) {
+/** Con qué luz se hizo la última sombra lejana. */
+const luzLejana = new THREE.Vector3();
+/** Grados que se mueve el sol antes de rehacerla. */
+const GIRO_LEJANA = 0.6;
+
+/** Hace la sombra de todo el recinto (src/sombra.ts), si el sol se ha movido desde la última. */
+export function sombraLejana(renderer: THREE.WebGPURenderer, sol: THREE.DirectionalLight, escena: THREE.Scene, camara: THREE.Camera) {
   if (!(renderer.backend as unknown as { device?: GPUDevice }).device) return; // En WebGL no hay sombra lejana.
+  if (!brilla || luzLejana.angleTo(LUZ) < THREE.MathUtils.degToRad(GIRO_LEJANA)) return;
+  luzLejana.copy(LUZ);
   encuadrarSombra(sol, 'todo');
-  dibujar();
+  // El palanquín se mueve: su sombra no se puede quedar guardada donde estaba.
+  const andas = escena.getObjectByName('palanquin')!;
+  const { visible } = andas;
+  andas.visible = false;
+  (sol.shadow as unknown as { shadowNode: SombraDelSol }).shadowNode.updateShadow({ renderer, scene: escena, camera: camara });
+  andas.visible = visible;
   guardarLejana(renderer, sol);
-  encuadrarSombra(sol);
+  encuadrarSombra(sol, encuadre);
+}
+
+/** Pone el sol, o la luna, por donde va. Lo fuerte que se ve lo lleva src/main.ts. */
+export function moverSol(sol: THREE.DirectionalLight) {
+  sol.color.fromArray(HORA.color);
+  sol.position.copy(sol.target.position).addScaledVector(LUZ, DISTANCIA);
 }
 
 /** Dónde se encuadró la última vez, si fue fuera del patio. */
 let encuadre: THREE.Vector3 | undefined;
-/** En el patio la sombra es fija y se queda con todo su detalle; por los otros patios va con ella, a saltos. */
+/** En el patio la sombra cubre siempre lo mismo, con todo su detalle; por los otros patios va con ella, a saltos. */
 export function seguirSombra(sol: THREE.DirectionalLight, { x, z }: THREE.Vector3) {
   const { x0, x1, z0, z1 } = RECINTO;
   const margen = encuadre ? -2 : 2;
   const fuera = x < x0 - margen || x > x1 + margen || z < z0 - margen || z > z1 + 4 + margen;
-  if (!fuera && !encuadre) return;
-  if (fuera && encuadre && Math.hypot(x - encuadre.x, z - encuadre.z) < 22) return;
-  encuadre = fuera ? new THREE.Vector3(x, terreno(x, z), z) : undefined;
+  if (!fuera) encuadre = undefined;
+  else if (!encuadre || Math.hypot(x - encuadre.x, z - encuadre.z) >= 22) encuadre = new THREE.Vector3(x, terreno(x, z), z);
   encuadrarSombra(sol, encuadre);
 }
 
 function crearSol() {
-  const sol = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.46), SOL_FUERZA);
+  const sol = new THREE.DirectionalLight(0xffffff, HORA.fuerza * brilla);
   sol.target.position.set(0, 0, (RECINTO.z0 + RECINTO.z1) / 2);
-  sol.position.copy(sol.target.position).addScaledVector(SOL_DIRECCION, 330);
+  moverSol(sol);
   sol.name = 'sol';
   sol.castShadow = true;
   // Visto desde el sol, el palacio es muy largo y bajo: la sombra también.
   sol.shadow.mapSize.set(8192, alta ? 4096 : 2048);
   sol.shadow.normalBias = 0.05;
-  sol.shadow.bias = -0.0004;
   (sol.shadow as unknown as { filterNode: unknown }).filterNode = alta ? bordeVivo : bordeLiso;
   const sombra = sol.shadow.camera;
   sombra.layers.set(CAPA_SOL);
@@ -301,30 +327,10 @@ function variar(original: THREE.MeshStandardMaterial, fuerza: number) {
   return material as unknown as THREE.MeshStandardMaterial;
 }
 
-/** El mismo cielo sin su azul: lo que refleja la laca bajo techo, donde solo hay madera y llamas. */
-function templar(cielo: THREE.Texture) {
-  const lienzo = document.createElement('canvas');
-  [lienzo.width, lienzo.height] = [256, 128];
-  const dibujo = lienzo.getContext('2d')!;
-  dibujo.drawImage(cielo.image as CanvasImageSource, 0, 0, 256, 128);
-  const datos = dibujo.getImageData(0, 0, 256, 128);
-  const { data } = datos;
-  for (let i = 0; i < data.length; i += 4) {
-    const gris = 0.3 * data[i] + 0.6 * data[i + 1] + 0.1 * data[i + 2];
-    data.set([gris, gris * 0.8, gris * 0.6], i);
-  }
-  dibujo.putImageData(datos, 0, 0);
-  const textura = new THREE.CanvasTexture(lienzo);
-  textura.mapping = THREE.EquirectangularReflectionMapping;
-  textura.colorSpace = THREE.SRGBColorSpace;
-  textura.flipY = cielo.flipY;
-  return textura;
-}
-
 /** Un mismo material puede estar al sol y bajo techo: cada grupo usa su copia. */
 type Copias = Map<string, THREE.MeshStandardMaterial>;
 
-function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE.Texture, templado: THREE.Texture, copias: Copias) {
+function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: Cielo, copias: Copias) {
   palacio.traverse((objeto) => {
     if (!(objeto instanceof THREE.Mesh)) return;
     objeto.receiveShadow = true;
@@ -338,14 +344,12 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE
       material = original.clone();
       if (material.map) material.map.anisotropy = 8;
       if (claridad === undefined) {
-        material.lightMap = luz;
-        // Blender guarda luz reflejada (E/π) y Three.js espera la recibida (E).
-        material.lightMapIntensity = MAPA_ESCALA * Math.PI;
+        material.lightMap = luz; // De qué hora, y con cuánta fuerza, lo lleva src/hora.ts.
       } else {
         const bajoTecho = grupo === 'alero' || grupo === 'muebles';
         const lacado = bajoTecho && LACADOS.has(original.name);
-        material.envMap = lacado ? templado : cielo;
-        material.envMapIntensity = CIELO_FUERZA * claridad;
+        material.envMap = lacado ? cielo.templado : cielo.luz;
+        material.envMapIntensity = claridad;
         // Ahí no llega el azul del cielo, solo rebotes de la madera y las llamas.
         if (TEJAS.has(original.name)) material.color.multiply(BARRO);
         if (grupo === 'armadura') material.color.multiply(REBOTE_DE_MADERA);

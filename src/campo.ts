@@ -163,9 +163,9 @@ function mata(azar: () => number) {
 }
 
 /** Matas de hierba seca, que se mecen con el viento. */
-export function crearHierba(cielo: THREE.Texture, fuerza: number) {
+export function crearHierba(cielo: THREE.Texture) {
   const azar = dado(7);
-  const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1, envMap: cielo, envMapIntensity: fuerza });
+  const material = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1, envMap: cielo });
   const altura = attribute('altura', 'float') as unknown as THREE.Node<'float'>;
   const racha = mx_noise_float(vec3(positionWorld.x.mul(0.12).add(time.mul(0.55)), positionWorld.z.mul(0.12), time.mul(0.12)));
   const temblor = time.mul(3.1).add(positionLocal.x.mul(5)).sin().mul(0.25);

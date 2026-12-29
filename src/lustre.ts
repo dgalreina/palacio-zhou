@@ -35,6 +35,12 @@ const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
   cinabrio: alta ? { rugoso: 0.13, fuerza: 0.06 } : { rugoso: 0.35, fuerza: 0.022 },
 };
 
+const pulidas: [pieza: THREE.Mesh, mate: THREE.Material, pulida: THREE.Material][] = [];
+/** Para las fotos que se hacen ya jugando, todo sale como en las primeras: sin sus reflejos, que se verían a sí mismos. */
+export function quitarLustre(quitar: boolean) {
+  for (const [pieza, mate, pulida] of pulidas) pieza.material = quitar ? mate : pulida;
+}
+
 /**
  * Da reflejos a la laca y los metales con las fotos de cada sitio.
  * Hay que llamarla después de hacer las fotos: en ellas no puede salir su propio reflejo.
@@ -50,6 +56,7 @@ export function lustrar(escena: THREE.Scene, fotos: Luces['fotos']) {
     let material = hechos.get(original);
     if (!material) hechos.set(original, (material = pulir(original, pulido, fotos)));
     o.material = material;
+    pulidas.push([o, original, material]);
   });
 }
 
@@ -77,7 +84,9 @@ function pulir(original: THREE.MeshStandardMaterial, { rugoso, fuerza }: { rugos
     mix(cielo, techado, smoothstep(-0.45, 0.05, reflectVector.y)),
     uniform(original.userData.cubierto ? 1 : 0),
   );
-  const reflejo = mix(fuera, mix(foto(fotos.oeste), foto(fotos.este), positionWorld.x.greaterThan(0).select(1, 0)), dentro);
+  const suSitio = mix(fuera, mix(foto(fotos.oeste), foto(fotos.este), positionWorld.x.greaterThan(0).select(1, 0)), dentro).toVar();
+  // Junto al suelo rojo, un metal grande se vería rojo entero: se le quita el color que se pida.
+  const reflejo = mix(suSitio, vec3(luminance(suSitio)).mul(vec3(1.12, 1, 0.82)), uniform((original.userData.neutro as number) ?? 0));
   const rasante = normalView.dot(positionViewDirection).clamp().oneMinus().pow(5);
   if (fuerza === 1) {
     // Metal: todo lo que se ve de él es reflejo, teñido de su color.

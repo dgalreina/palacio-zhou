@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { attribute, mrt, positionLocal, time, vec3, vec4 } from 'three/tsl';
+import { attribute, float, mix, mrt, positionLocal, time, vec2, vec3, vec4 } from 'three/tsl';
 import { dado } from './azar';
 import { trocear } from './trocear';
 import { alta } from './calidad';
-import { SOL_DIRECCION } from './escena';
+import { U } from './hora';
 import { LLANO, MURALLA, RIO, terreno } from './terreno.ts';
 
 // Lo que se ve por encima de la muralla y adonde no se llega: la ciudad en el llano del río, el palacio 6, los almacenes y los
@@ -78,32 +78,44 @@ class Monton {
   }
 }
 
+type Tinte = [number, number, number, number];
+/** Qué es cada velo: cada uno cambia con la hora a su manera. */
+const [SOMBRA, HUMO, VELA] = [0, 1, 2] as const;
+type Clase = 0 | 1 | 2;
+
 /** Lo que es medio transparente: las sombras largas de la tarde, pintadas en el suelo, y el humo. */
 class Velos {
   readonly puntos: number[] = [];
   readonly colores: number[] = [];
   readonly mece: number[] = [];
+  readonly tira: number[] = [];
+  readonly clase: number[] = [];
 
-  cara(puntos: Punto[], tonos: [number, number, number, number][], mece = [0, 0, 0, 0]) {
+  /** `tira`, de las sombras: el alto del bulto, cómo baja el suelo hacia el este y hacia el sur, y lo que se aparta hacia el lado de la sombra. */
+  cara(puntos: Punto[], tonos: Tinte[], clase: Clase, mece = [0, 0, 0, 0], tira: Tinte[] = []) {
     for (let i = 1; i < puntos.length - 1; i++) {
       for (const k of [0, i, i + 1]) {
         this.puntos.push(...puntos[k]);
         this.colores.push(...tonos[k]);
         this.mece.push(mece[k]);
+        this.tira.push(...(tira[k] ?? [0, 0, 0, 0]));
+        this.clase.push(clase);
       }
     }
   }
 
   /** La sombra que echa un bulto de esa altura, que se pierde hacia la punta. */
   sombra(x0: number, x1: number, z0: number, z1: number, alto: number) {
-    const largo = alto / SOL_DIRECCION.y;
-    const [dx, dz] = [-SOL_DIRECCION.x * largo, -SOL_DIRECCION.z * largo];
     const y = (x: number, z: number) => terreno(x, z) + 0.22;
     const p = (x: number, z: number): Punto => [x, y(x, z), z];
-    const [pie, punta]: [number, number, number, number][] = [[0.035, 0.028, 0.03, 0.62], [0.035, 0.028, 0.03, 0.4]];
-    this.cara([p(x0, z0), p(x1, z0), p(x1 + dx, z0 + dz), p(x0 + dx, z0 + dz)], [pie, pie, punta, punta]);
-    // El lado que mira al este.
-    this.cara([p(x1, z1), p(x1 + dx, z1 + dz), p(x1 + dx, z0 + dz), p(x1, z0)], [pie, punta, punta, pie]);
+    const [pie, punta]: Tinte[] = [[0.035, 0.028, 0.03, 0.62], [0.035, 0.028, 0.03, 0.4]];
+    // La punta la estira la gráfica, según por dónde vaya el sol.
+    const estira = (x: number, z: number, medio = 0): Tinte => [alto, (y(x + 5, z) - y(x - 5, z)) / 10, (y(x, z) - y(x, z - 8)) / 8, medio];
+    const quieta = (medio = 0): Tinte => [0, 0, 0, medio];
+    this.cara([p(x0, z0), p(x1, z0), p(x1, z0), p(x0, z0)], [pie, pie, punta, punta], SOMBRA, undefined, [quieta(), quieta(), estira(x1, z0), estira(x0, z0)]);
+    // El costado al que no le da el sol.
+    const [c, m] = [(x0 + x1) / 2, (x1 - x0) / 2];
+    this.cara([p(c, z1), p(c, z1), p(c, z0), p(c, z0)], [pie, punta, punta, pie], SOMBRA, undefined, [quieta(m), estira(c, z1, m), estira(c, z0, m), quieta(m)]);
   }
 
   humo(x: number, y: number, z: number, alto: number) {
@@ -112,12 +124,12 @@ class Velos {
       const t = k / N;
       const ancho = 0.35 + 3.4 * t ** 0.8;
       const cx = x + 7 * t * t + Math.sin(t * 7 + x) * 0.8 * t;
-      const color: [number, number, number, number] = [1.05, 0.9, 0.76, 0.5 * (1 - t) ** 1.3 * Math.min(1, t * 6 + 0.35)];
+      const color: Tinte = [1.05, 0.9, 0.76, 0.5 * (1 - t) ** 1.3 * Math.min(1, t * 6 + 0.35)];
       return { p: [[cx - ancho, y + alto * t, z], [cx, y + alto * t, z], [cx + ancho, y + alto * t, z]] as Punto[], color, borde: [color[0], color[1], color[2], 0] as typeof color, t };
     };
     for (let k = 0; k < N; k++) {
       const [a, b] = [fila(k), fila(k + 1)];
-      for (const i of [0, 1]) this.cara([a.p[i], a.p[i + 1], b.p[i + 1], b.p[i]], [i ? a.color : a.borde, i ? a.borde : a.color, i ? b.borde : b.color, i ? b.color : b.borde], [a.t, a.t, b.t, b.t]);
+      for (const i of [0, 1]) this.cara([a.p[i], a.p[i + 1], b.p[i + 1], b.p[i]], [i ? a.color : a.borde, i ? a.borde : a.color, i ? b.borde : b.color, i ? b.color : b.borde], HUMO, [a.t, a.t, b.t, b.t]);
     }
   }
 }
@@ -140,6 +152,12 @@ function levantarCiudad(m: Monton, velos: Velos, azar: () => number, arbol: (x: 
     hueco(x - 0.6, x + 0.6, 0, 2, 1);
     hueco(x + largo * 0.2, x + largo * 0.2 + 1.1, 1.1, 1.9, -1);
     hueco(x - largo * 0.3, x - largo * 0.3 + 1.1, 1.1, 1.9, -1);
+    // De noche, en unas pocas casas hay un candil encendido.
+    const vela = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+    if (vela < 0.5) {
+      const a = x - largo * 0.3;
+      velos.cara([[a + 1, y + 1.15, z0 - 0.09], [a + 0.1, y + 1.15, z0 - 0.09], [a + 0.1, y + 1.85, z0 - 0.09], [a + 1, y + 1.85, z0 - 0.09]], Array.from({ length: 4 }, (): Tinte => [2.6 * (0.4 + vela * 2), 1.05 * (0.4 + vela * 2), 0.28, 1]), VELA);
+    }
     const sube = 1.5 + azar() * 0.6;
     m.tejado(x0 - 0.6, x1 + 0.6, z0 - 0.7, z1 + 0.7, y + alto - 0.1, sube, azar() < 0.25 ? 2 : 0.15, tono(azar() < 0.62 ? TEJADO : PAJA, 0.8 + azar() * 0.5));
     velos.sombra(x0 - 0.6, x1 + 0.6, z0, z1, alto + sube * 0.8);
@@ -289,7 +307,7 @@ function plantar(azar: () => number, arbol: (x: number, z: number, talla: number
   }
 }
 
-export function crearCiudad(cielo: THREE.Texture, fuerza: number) {
+export function crearCiudad(cielo: THREE.Texture) {
   const azar = dado(31);
   const m = new Monton();
   const velos = new Velos();
@@ -299,21 +317,30 @@ export function crearCiudad(cielo: THREE.Texture, fuerza: number) {
   almacenes(m);
   barcas(m);
   plantar(azar, arbol);
-  const casas = new THREE.Mesh(m.forma(), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 1, envMap: cielo, envMapIntensity: fuerza * 0.7 }));
+  const casas = new THREE.Mesh(m.forma(), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 1, envMap: cielo, envMapIntensity: 0.7 }));
 
   const forma = new THREE.BufferGeometry();
   forma.setAttribute('position', new THREE.Float32BufferAttribute(velos.puntos, 3));
   forma.setAttribute('color', new THREE.Float32BufferAttribute(velos.colores, 4));
   forma.setAttribute('mece', new THREE.Float32BufferAttribute(velos.mece, 1));
+  forma.setAttribute('tira', new THREE.Float32BufferAttribute(velos.tira, 4));
+  forma.setAttribute('clase', new THREE.Float32BufferAttribute(velos.clase, 1));
   const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   material.forceSinglePass = true;
   const color = attribute('color', 'vec4') as unknown as THREE.Node<'vec4'>;
-  material.colorNode = color.rgb;
-  material.opacityNode = color.a;
+  const clase = attribute('clase', 'float') as unknown as THREE.Node<'float'>;
+  const es = (cual: Clase) => clase.sub(cual).abs().lessThan(0.5).select(float(1), float(0));
+  material.colorNode = color.rgb.mul(mix(vec3(1), U.humo, es(HUMO)));
+  material.opacityNode = color.a.mul(es(HUMO).add(es(SOMBRA).mul(U.sombras)).add(es(VELA).mul(U.noche)));
   // Sin relieve: si no, la sombra de contacto ennegrece el humo.
   material.mrtNode = mrt(alta ? { normal: vec4(0), base: vec4(0) } : { normal: vec4(0) });
   const mece = attribute('mece', 'float') as unknown as THREE.Node<'float'>;
-  material.positionNode = positionLocal.add(vec3(time.mul(0.5).add(positionLocal.y.mul(0.35)).add(positionLocal.x.mul(0.05)).sin().mul(mece).mul(1.3), 0, 0));
+  const tira = attribute('tira', 'vec4') as unknown as THREE.Node<'vec4'>;
+  // Con el sol muy bajo no acabarían nunca.
+  const largo = tira.x.div(U.luz.y.max(0.22));
+  const va = vec2(U.luz.x, U.luz.z).mul(largo).negate();
+  const sombra = vec3(va.x.sub(tira.w.mul(U.luz.x.sign())), va.dot(tira.yz), va.y);
+  material.positionNode = positionLocal.add(sombra).add(vec3(time.mul(0.5).add(positionLocal.y.mul(0.35)).add(positionLocal.x.mul(0.05)).sin().mul(mece).mul(1.3), 0, 0));
   const velo = new THREE.Mesh(forma, material);
   const grupo = new THREE.Group();
   grupo.name = 'ciudad';

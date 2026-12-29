@@ -625,6 +625,14 @@ export const rodeo: Pieza[] = [PALANQUIN].map(({ x, z, vara }) => {
   return { forma: 'oculta', x0: x - mx, x1: x + mx, z0: z - vara.largo, z1: z + vara.largo, y0: y - 0.2, y1: y + 1.3, dejaVer: true };
 });
 
+/** Dónde están clavadas las antorchas del patio (src/hogueras.ts). */
+export const HOGUERAS: [x: number, z: number][] = [[-6.6, -4.5], [6.6, -4.5], [-6.6, 25], [6.6, 25]];
+const antorchas = HOGUERAS.map(([x, z]): Pieza => ({ forma: 'oculta', x0: x - 0.24, x1: x + 0.24, z0: z - 0.24, z1: z + 0.24, y0: terreno(x, z) - 0.2, y1: terreno(x, z) + 1.9, dejaVer: true }));
+
+/** La clepsidra, en el salón principal del oeste (src/clepsidra.ts): entre las dos puertas del sur, de cara al salón. */
+export const CLEPSIDRA = { x: CENTRO_SALON.x, y: SALON.y0, z: SALON.z1 - 0.62 } as const;
+const clepsidra: Pieza = { forma: 'oculta', x0: CLEPSIDRA.x - 0.32, x1: CLEPSIDRA.x + 0.32, z0: CLEPSIDRA.z - 0.42, z1: CLEPSIDRA.z + 0.24, y0: CLEPSIDRA.y, y1: CLEPSIDRA.y + 1.4, dejaVer: true };
+
 /** Los dos machones de tierra de cada puerta. */
 export const TORRE = { ancho: 3, medio: 2.1, alto: 5.4 } as const;
 
@@ -647,7 +655,7 @@ const vecinos = [palacio2, palacio3, palacio5];
 const andas = palanquin();
 /** Lo que ocupa el palanquín en su sitio. Al salir, src/andas.ts lo quita de en medio, y al volver lo pone. */
 export const posado: Pieza[] = [...andas, ...rodeo];
-export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...vecinos.flatMap((p) => p.piezas), ...arboles.map(tronco), ...andas, ...muralla()];
+export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...vecinos.flatMap((p) => p.piezas), ...arboles.map(tronco), ...andas, ...antorchas, clepsidra, ...muralla()];
 /** Las escaleras que suben a las terrazas, y las rampas al piso alto, de punta a punta: un paso antes del primer peldaño y otro después del último. */
 const tramos = [mitad, ...vecinos].flatMap((p) =>
   p.escaleras.map(({ eje, sentido, centro, borde, largo, y0, y1 }) => {

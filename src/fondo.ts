@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, float, Fn, mix, mx_noise_float, output, positionWorld, smoothstep, time, transformNormalToView, vec3, vec4 } from 'three/tsl';
+import { attribute, cameraPosition, float, Fn, mix, mrt, mx_noise_float, output, positionLocal, positionWorld, smoothstep, time, transformNormalToView, uv, vec3, vec4 } from 'three/tsl';
 import { dado } from './azar';
+import { alta as realzado } from './calidad';
 import { trocear } from './trocear';
-import { SOL_DIRECCION } from './escena';
+import { U } from './hora';
 import { RIO } from './terreno.ts';
 
 // Lo que cierra el paisaje por el sur: el río Wei y, detrás, los montes Qinling.
@@ -25,8 +26,8 @@ class MaterialAgua extends THREE.MeshStandardNodeMaterial {
 }
 
 /** El agua, ancha y mansa, que refleja el cielo y centellea hacia el sol. */
-export function crearRio(cielo: THREE.Texture, fuerza: number) {
-  const material = new MaterialAgua({ fog: false, envMap: cielo, envMapIntensity: fuerza, metalness: 0 });
+export function crearRio(cielo: THREE.Texture) {
+  const material = new MaterialAgua({ fog: false, envMap: cielo, metalness: 0 });
   const p = positionWorld;
   const lejos = p.sub(cameraPosition).length();
   // El Wei baja cargado de loess: agua ocre, más clara donde es somera.
@@ -43,7 +44,7 @@ export function crearRio(cielo: THREE.Texture, fuerza: number) {
     return transformNormalToView(vec3(0, 1, 0).add(suma).normalize());
   });
   // Con la bruma del campo se perdería de vista: la suya es más clara, como el cielo que refleja.
-  material.outputNode = vec4(mix(output.rgb, vec3(0.86, 0.8, 0.72), smoothstep(140, 620, lejos).mul(0.6)), 1);
+  material.outputNode = vec4(mix(output.rgb, U.rio, smoothstep(140, 620, lejos).mul(0.6)), 1);
   material.normalNode = olas();
   material.roughnessNode = mix(float(0.09), float(0.2), smoothstep(20, 200, lejos));
   const agua = new THREE.Mesh(new THREE.PlaneGeometry(1500, RIO.medio * 2 + 50).rotateX(-Math.PI / 2), material);
@@ -52,6 +53,9 @@ export function crearRio(cielo: THREE.Texture, fuerza: number) {
   return agua;
 }
 
+type Terna3 = [number, number, number];
+/** Donde van la luna y las estrellas: por detrás de todo. */
+const CIELO = 850;
 /** Radio al que se dibujan los montes; como van con la cámara, parecen estar a decenas de kilómetros. */
 const LEJOS = 700;
 const CADENAS = [
@@ -91,12 +95,15 @@ function crestas(semilla: number) {
 /** Los Qinling: tres cadenas de roca que la bruma aclara cuanto más lejos y más abajo. */
 export function crearMontes() {
   const material = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide });
-  const luz = attribute('luz', 'float') as unknown as THREE.Node<'float'>;
+  // El sol viene de detrás y de un lado: solo se encienden las laderas que lo miran.
+  const mira = attribute('mira', 'vec3') as unknown as THREE.Node<'vec3'>;
+  const luz = mira.dot(vec3(U.luz.x.mul(1.6), U.luz.y.mul(0.6), -0.15).normalize()).mul(1.1).add(0.12).clamp();
   const velo = attribute('velo', 'float') as unknown as THREE.Node<'float'>;
-  const roca = mix(vec3(0.065, 0.1, 0.165), vec3(0.36, 0.31, 0.28), luz);
+  const { sombra, luz: soleada, alta, baja } = U.montes;
+  const roca = mix(sombra, soleada, luz);
   // La bruma: azul en lo alto y dorada abajo, donde se junta con la del campo.
   const falda = attribute('falda', 'float') as unknown as THREE.Node<'float'>;
-  material.colorNode = mix(roca, mix(vec3(0.42, 0.5, 0.62), vec3(0.8, 0.68, 0.53), falda), velo);
+  material.colorNode = mix(roca, mix(alta, baja, falda), velo);
   const COLUMNAS = 760;
   const FILAS = 26;
   const montes = new THREE.Group();
@@ -133,17 +140,83 @@ export function crearMontes() {
     forma.setIndex(caras);
     forma.computeVertexNormals();
     const { normal } = forma.attributes;
-    // El sol viene de detrás y de un lado: solo se encienden las laderas que lo miran.
-    const sol = new THREE.Vector3(SOL_DIRECCION.x * 1.6, SOL_DIRECCION.y * 0.6, -0.15).normalize();
-    const luces = puntos.map((_, i) => {
+    const miran = puntos.flatMap((_, i) => {
       const n = new THREE.Vector3().fromBufferAttribute(normal, i);
-      if (n.y < 0) n.negate();
-      return THREE.MathUtils.clamp(n.dot(sol) * 1.1 + 0.12, 0, 1);
+      return [...(n.y < 0 ? n.negate() : n)];
     });
-    forma.setAttribute('luz', new THREE.Float32BufferAttribute(luces, 1));
+    forma.setAttribute('mira', new THREE.Float32BufferAttribute(miran, 3));
     forma.setAttribute('velo', new THREE.Float32BufferAttribute(velos, 1));
     forma.setAttribute('falda', new THREE.Float32BufferAttribute(faldas, 1));
     montes.add(trocear(new THREE.Mesh(forma, material), (x, _, z) => Math.floor(Math.atan2(x, z) / 0.35)));
   });
+  montes.add(...crearEstrellas());
   return montes;
+}
+
+const ESTRELLAS = 1500;
+/** Un poco mayor que la de verdad, que en una pantalla parece un botón. En radianes, el radio. */
+const LUNA = 0.0085;
+
+/** Pone la luna en su sitio. De día no se dibujan ni ella ni las estrellas. */
+export function moverAstros(montes: THREE.Object3D) {
+  const luna = montes.getObjectByName('luna')!;
+  luna.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), U.luna.value);
+  luna.visible = montes.getObjectByName('estrellas')!.visible = U.noche.value > 0.002;
+}
+
+/** Las estrellas y la luna. Van con la cámara, por detrás de los montes. */
+function crearEstrellas() {
+  const azar = dado(19);
+  const puntos: number[] = [];
+  const uvs: number[] = [];
+  const colores: number[] = [];
+  const hacia = new THREE.Vector3();
+  const [lado, alto] = [new THREE.Vector3(), new THREE.Vector3()];
+  /** Un cuadrado que mira al centro, que acaba en `puntos`. El azul del color negativo dice que es la luna. */
+  const poner = (d: THREE.Vector3, radio: number, color: Terna3) => {
+    lado.set(0, 1, 0).cross(d).normalize();
+    alto.copy(d).cross(lado);
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+      const p = d.clone().addScaledVector(lado, a * radio).addScaledVector(alto, b * radio).multiplyScalar(CIELO);
+      puntos.push(...p);
+      uvs.push(a, b);
+      colores.push(...color);
+    }
+  };
+  for (let i = 0; i < ESTRELLAS; i++) {
+    const y = 0.05 + azar() * 0.93;
+    const a = azar() * Math.PI * 2;
+    hacia.set(Math.cos(a) * Math.sqrt(1 - y * y), y, Math.sin(a) * Math.sqrt(1 - y * y));
+    // Muchas apenas se ven y pocas brillan. La luna y la bruma del horizonte las apagan.
+    const brillo = azar() ** 7;
+    const queda = THREE.MathUtils.smoothstep(y, 0.03, 0.3);
+    const luz = (0.1 + 1.3 * brillo) * queda;
+    const calor = azar();
+    poner(hacia, 0.0011 + 0.0011 * brillo, [luz * (0.75 + 0.3 * calor), luz * 0.88, luz * (1.1 - 0.3 * calor)]);
+  }
+  const cerrar = () => {
+    const forma = new THREE.BufferGeometry();
+    forma.setAttribute('position', new THREE.Float32BufferAttribute(puntos.splice(0), 3));
+    forma.setAttribute('uv', new THREE.Float32BufferAttribute(uvs.splice(0), 2));
+    forma.setAttribute('color', new THREE.Float32BufferAttribute(colores.splice(0), 3));
+    return forma;
+  };
+  const estrellas = cerrar();
+  poner(new THREE.Vector3(0, 0, 1), LUNA * 1.25, [1, 1, -1]);
+  const material = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+  material.forceSinglePass = true;
+  const color = attribute('color', 'vec3') as unknown as THREE.Node<'vec3'>;
+  const p = uv();
+  const lejos = p.length();
+  const mares = smoothstep(-0.1, 0.45, mx_noise_float(vec3(p.mul(1.9).add(3.3), 0)).add(mx_noise_float(vec3(p.mul(5), 4)).mul(0.35)));
+  const disco = smoothstep(0.82, 0.78, lejos).mul(mares.mul(-0.45).add(1)).mul(1.5);
+  const junto = smoothstep(0.75, 0.998, positionLocal.normalize().dot(U.luna)).oneMinus();
+  material.colorNode = mix(color.mul(smoothstep(1, 0.1, lejos)).mul(junto), vec3(1, 0.95, 0.84).mul(disco), color.b.lessThan(0).select(float(1), float(0))).mul(U.noche);
+  material.mrtNode = mrt(realzado ? { normal: vec4(0), base: vec4(0) } : { normal: vec4(0) });
+  return [estrellas, cerrar()].map((forma, i) => {
+    const malla = new THREE.Mesh(forma, material);
+    malla.name = i ? 'luna' : 'estrellas';
+    malla.frustumCulled = false;
+    return malla;
+  });
 }

@@ -139,6 +139,56 @@ export class Altavoz {
     }
   }
 
+  /** Un sonido de fondo ya grabado, que se oye de lejos. No mueve la boca de nadie. */
+  async oir(datos: ArrayBuffer, volumen: number) {
+    const { contexto } = this;
+    if (!contexto) return;
+    const fuente = contexto.createBufferSource();
+    fuente.buffer = await contexto.decodeAudioData(datos);
+    const nivel = contexto.createGain();
+    nivel.gain.value = volumen;
+    fuente.connect(nivel).connect(contexto.destination);
+    fuente.start();
+  }
+
+  /** Un golpe corto que resuena en `hercios`. Con `cae`, su nota baja o sube al apagarse. */
+  private golpe(cuando: number, hercios: number, dura: number, volumen: number, cae = 1) {
+    const contexto = this.contexto!;
+    const nota = contexto.createOscillator();
+    nota.frequency.setValueAtTime(hercios, cuando);
+    nota.frequency.exponentialRampToValueAtTime(hercios * cae, cuando + dura);
+    const fuerza = contexto.createGain();
+    fuerza.gain.setValueAtTime(0.0001, cuando);
+    fuerza.gain.exponentialRampToValueAtTime(volumen, cuando + 0.003);
+    fuerza.gain.exponentialRampToValueAtTime(0.0001, cuando + dura);
+    nota.connect(fuerza).connect(contexto.destination);
+    nota.start(cuando);
+    nota.stop(cuando + dura + 0.02);
+  }
+
+  /** Los dos maderos de la ronda de noche (柝), dos golpes huecos, y el eco en los muros. */
+  maderos(volumen: number) {
+    const { contexto } = this;
+    if (contexto?.state !== 'running') return;
+    for (const golpe of [0, 0.62]) {
+      for (const [tarda, queda] of [[0, 1], [0.24, 0.22], [0.51, 0.1]]) {
+        const t = contexto.currentTime + 0.02 + golpe + tarda;
+        // La madera hueca suena en varias notas que no casan entre sí.
+        for (const [hercios, dura, cuanto] of [[610, 0.13, 0.5], [1190, 0.07, 0.28], [1870, 0.035, 0.14]]) this.golpe(t, hercios, dura, cuanto * queda * volumen, 0.94);
+      }
+    }
+  }
+
+  /** Una gota que cae en un cuenco con agua. */
+  gota(volumen: number) {
+    const { contexto } = this;
+    if (contexto?.state !== 'running' || volumen < 0.004) return;
+    const t = contexto.currentTime + 0.01;
+    const hercios = 780 + Math.random() * 260;
+    this.golpe(t, hercios, 0.11, volumen, 1.75);
+    this.golpe(t + 0.035, hercios * 1.5, 0.07, volumen * 0.35, 1.5);
+  }
+
   /** Cómo suena ahora mismo: `fuerza` de 0 a 1 y `redonda` de -1 (una «i») a 1 (una «u»). */
   voz() {
     if (!this.oido || !this.sonando.size) return { fuerza: 0, redonda: 0 };

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, materialColor, mix, mx_noise_float, positionLocal, smoothstep, time, vec3 } from 'three/tsl';
+import { U } from './hora';
 import { cargarModelo } from './modelos';
 
 // El palanquín, que modela blender/palanquin.py. Va aparte del palacio, con su luz en vivo, porque se mueve.
@@ -18,7 +19,7 @@ const TELAS = new Set(['canamo', 'rojo']);
 /** El polvo del camino, que se queda en lo de abajo. */
 const POLVO = vec3(0.36, 0.25, 0.15);
 
-function vestir(original: THREE.MeshStandardMaterial, cielo: THREE.Texture, fuerza: number) {
+function vestir(original: THREE.MeshStandardMaterial, cielo: THREE.Texture) {
   const { color, aspero, laca } = MATERIALES[original.name];
   const material = new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(material, original);
@@ -29,7 +30,7 @@ function vestir(original: THREE.MeshStandardMaterial, cielo: THREE.Texture, fuer
   material.vertexColors = false; // El color guarda otra cosa: la luz del cielo, el tono y el viento.
   material.envMap = cielo;
   // A la laca, sus reflejos se los pone src/lustre.ts.
-  material.envMapIntensity = laca === 'negro' ? fuerza * 0.3 : fuerza;
+  material.envMapIntensity = laca === 'negro' ? 0.3 : 1;
   material.userData.cubierto = original.name === 'negro'; // Bajo el tejadillo no refleja el cielo.
   if (material.map) material.map.anisotropy = 8;
   // Con tope: en un triángulo visto de canto, el dato se desborda y salían destellos.
@@ -43,23 +44,23 @@ function vestir(original: THREE.MeshStandardMaterial, cielo: THREE.Texture, fuer
   if (TELAS.has(original.name)) {
     material.side = THREE.DoubleSide;
     // El cáñamo es ralo: por dentro se ve claro cuando le da el sol, y la tierra soleada lo aviva por abajo.
-    material.emissiveNode = materialColor.mul(vec3(0.3, 0.2, 0.11)).mul(luz.mul(0.7).add(0.3));
+    material.emissiveNode = materialColor.mul(vec3(0.3, 0.2, 0.11)).mul(U.rebote).mul(luz.mul(0.7).add(0.3));
     const brisa = mx_noise_float(vec3(p.x.mul(1.5), p.z.mul(1.5), time.mul(0.35))).add(0.3);
     const onda = p.y.mul(7).add(p.x.mul(5)).add(p.z.mul(5)).sub(time.mul(1.9)).sin();
     const mueve = mece.mul(brisa.mul(0.022).add(onda.mul(0.004)));
     material.positionNode = p.add(vec3(mueve.mul(-0.6), 0, mueve.mul(-1)));
-  } else if (!laca) material.emissiveNode = materialColor.mul(vec3(0.2, 0.14, 0.08)).mul(luz.mul(0.7).add(0.3));
+  } else if (!laca) material.emissiveNode = materialColor.mul(vec3(0.2, 0.14, 0.08)).mul(U.rebote).mul(luz.mul(0.7).add(0.3));
   return material;
 }
 
 /** El palanquín. Dónde está, lo lleva src/andas.ts. */
-export async function traerPalanquin(cielo: THREE.Texture, fuerza: number) {
+export async function traerPalanquin(cielo: THREE.Texture) {
   const { scene } = await cargarModelo('palanquin.glb');
   const hechos = new Map<THREE.Material, THREE.Material>();
   scene.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const original = o.material as THREE.MeshStandardMaterial;
-    if (!hechos.has(original)) hechos.set(original, vestir(original, cielo, fuerza));
+    if (!hechos.has(original)) hechos.set(original, vestir(original, cielo));
     o.material = hechos.get(original)!;
     o.castShadow = o.receiveShadow = true;
   });

@@ -435,7 +435,7 @@ canvas {
 #medidas {
   position: fixed;
   z-index: 5;
-  top: calc(8px + env(safe-area-inset-top));
+  top: calc(116px + env(safe-area-inset-top));
   left: calc(8px + env(safe-area-inset-left));
   max-width: calc(100vw - 80px);
   box-sizing: border-box;
@@ -450,10 +450,6 @@ canvas {
 }
 
 /* Deja sitio al aviso del modo compatible. */
-body:has(> #modo) > #medidas {
-  top: calc(56px + env(safe-area-inset-top));
-}
-
 /* Hablar con un personaje: abajo en el centro, sin estorbar al mando. */
 #hablar {
   position: fixed;
@@ -529,4 +525,74 @@ body:has(> #modo) > #medidas {
 
 .ajustes a {
   color: inherit;
+}
+
+/* El camino del sol: qué momento del día es. No se toca, y deja pasar los dedos. */
+#camino {
+  position: fixed;
+  z-index: 5;
+  top: calc(8px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  width: 118px;
+  color: #f4e6c8;
+  text-align: center;
+  text-shadow: 0 1px 5px rgb(0 0 0 / 0.75);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#camino > svg {
+  display: block;
+  margin: 0 auto;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.65));
+}
+
+#camino > .arco {
+  width: 100%;
+}
+
+#camino > .letras {
+  margin-top: 5px;
+  fill: currentcolor;
+}
+
+#camino > p {
+  margin: 4px -20px 0;
+  font: italic 13px Georgia, serif;
+  white-space: nowrap;
+}
+
+#camino .curva,
+#camino .horizonte {
+  fill: none;
+  stroke: currentcolor;
+  stroke-opacity: 0.55;
+  stroke-width: 1.5;
+}
+
+#camino .horizonte {
+  stroke-opacity: 0.85;
+}
+
+#camino .puntos {
+  fill: currentcolor;
+}
+
+#camino .sol {
+  fill: #d8432b;
+}
+
+#camino .luna {
+  fill: #eef2ff;
+}
+
+#carga:not([hidden]) ~ #camino {
+  display: none;
+}
+
+@media (max-height: 460px) {
+  #camino {
+    width: 96px;
+  }
 }

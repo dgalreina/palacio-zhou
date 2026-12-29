@@ -75,6 +75,24 @@ export async function cargarTextura(nombre: Archivo, uso?: Uso) {
   }
 }
 
+/** Un mapa de luz de blender/palacio.py. Hay uno por palacio y hora: si no se pueden comprimir, se reducen a la mitad para que quepan. */
+export async function cargarMapaDeLuz(nombre: Archivo) {
+  let imagen = await createImageBitmap(await archivo(nombre), { colorSpaceConversion: 'none' });
+  const textura = new THREE.Texture<unknown>(imagen);
+  Object.assign(textura, { name: nombre, flipY: false, colorSpace: THREE.SRGBColorSpace, channel: 1 });
+  if (!(await comprimir([textura], 'color'))) {
+    const mitad = await createImageBitmap(imagen, { resizeWidth: imagen.width / 2, resizeHeight: imagen.height / 2, resizeQuality: 'high' });
+    imagen.close();
+    textura.image = imagen = mitad;
+    textura.needsUpdate = true;
+    return textura;
+  }
+  const { width, height } = imagen;
+  imagen.close();
+  textura.image = { width, height };
+  return textura;
+}
+
 /** Cuando ya está todo descomprimido, los hilos sobran. */
 export function soltarDescompresor() {
   draco.dispose();

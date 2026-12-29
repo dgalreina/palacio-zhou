@@ -59,7 +59,7 @@ export class Ajustes {
       <p>Copia lo que ha tardado cada archivo, cada modelo y cada programa de la gráfica.</p>
       <label>Lo hablado<button id="copiar" type="button">Copiar</button></label>
       <p>Copia las últimas conversaciones y lo que recuerda cada uno. Solo están en este aparato.</p>
-      <p><a href="https://ludicon.com/sparkjs/" target="_blank" rel="noopener">Powered by spark.js⚡️</a></p></div>`;
+      <p><a href="https://ludicon.com/sparkjs/" target="_blank" rel="noopener">Powered by spark.js⚡️</a> · Letra de sello: CNS11643 (全字庫)</p></div>`;
     this.interruptor = this.fondo.querySelector('#medir')!;
     const calidad = this.fondo.querySelector<HTMLInputElement>('#calidad')!;
     calidad.checked = alta;

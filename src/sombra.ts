@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { float, Fn, ivec2, mix, normalWorldGeometry, positionWorld, screenCoordinate, textureLoad, uniform, vec4 } from 'three/tsl';
 
 // La sombra del sol lejos de la protagonista. La de siempre, con todo su detalle, solo cubre donde está ella; esta cubre el
-// recinto entero, más basta, y se hace una vez, en la carga: lo que da sombra allí no se mueve.
+// recinto entero, más basta, y solo se rehace cuando el sol se ha movido un poco: lo que da sombra allí está quieto.
 
 const ANCHO = 4096;
 const ALTO = 1024;
@@ -43,7 +43,7 @@ interface Entradas {
 }
 
 /** Sombra del sol: la de cerca donde alcanza su mapa, y la lejana en el resto. */
-export class SombraDelSol extends (THREE.ShadowNode as unknown as new (luz: THREE.Light, sombra: THREE.LightShadow) => THREE.Node) {
+export class SombraDelSol extends (THREE.ShadowNode as unknown as new (luz: THREE.Light, sombra: THREE.LightShadow) => THREE.Node & { updateShadow(donde: { renderer: THREE.WebGPURenderer; scene: THREE.Scene; camera: THREE.Camera }): void }) {
   setupShadowFilter(_: unknown, { filterFn, depthTexture, shadowCoord, shadow }: Entradas) {
     const { x, y, z } = shadowCoord;
     const cerca = x.greaterThanEqual(0).and(x.lessThanEqual(1)).and(y.greaterThanEqual(0)).and(y.lessThanEqual(1)).and(z.lessThanEqual(1));
@@ -51,21 +51,27 @@ export class SombraDelSol extends (THREE.ShadowNode as unknown as new (luz: THRE
   }
 }
 
-/**
- * Guarda como sombra lejana la que acaba de hacer el sol, que tiene que haberse encuadrado para verlo todo.
- * El navegador sin WebGPU se queda sin ella: allí lo de lejos va al sol, como antes.
- */
-export function guardarLejana(renderer: THREE.WebGPURenderer, sol: THREE.DirectionalLight) {
-  const { map, mapSize, camera, matrix } = sol.shadow;
-  if (!map?.depthTexture || !(renderer.backend as unknown as { device?: GPUDevice }).device) return;
+let lienzo: THREE.QuadMesh | undefined;
+/** Copia el mapa del sol en el nuestro. */
+function crearLienzo({ map, mapSize }: THREE.LightShadow) {
   const [a, b] = [mapSize.x / ANCHO, mapSize.y / ALTO];
   const material = new THREE.NodeMaterial();
   material.name = 'sombra-lejana';
   const esquina = ivec2(screenCoordinate.floor().mul(vec4(a, b, 0, 0).xy) as never);
   // De cada casilla, el punto del medio: ni engorda la sombra ni la adelgaza.
-  material.fragmentNode = vec4((textureLoad(map.depthTexture, esquina.add(ivec2(Math.floor(a / 2), Math.floor(b / 2))) as never) as unknown as THREE.Node<'vec4'>).r, 0, 0, 1);
+  material.fragmentNode = vec4((textureLoad(map!.depthTexture!, esquina.add(ivec2(Math.floor(a / 2), Math.floor(b / 2))) as never) as unknown as THREE.Node<'vec4'>).r, 0, 0, 1);
   material.depthTest = false;
-  const lienzo = new THREE.QuadMesh(material);
+  return new THREE.QuadMesh(material);
+}
+
+/**
+ * Guarda como sombra lejana la que acaba de hacer el sol, que tiene que haberse encuadrado para verlo todo.
+ * El navegador sin WebGPU se queda sin ella: allí lo de lejos va al sol, como antes.
+ */
+export function guardarLejana(renderer: THREE.WebGPURenderer, sol: THREE.DirectionalLight) {
+  const { map, camera, matrix } = sol.shadow;
+  if (!map?.depthTexture || !(renderer.backend as unknown as { device?: GPUDevice }).device) return;
+  lienzo ??= crearLienzo(sol.shadow);
   const antes = renderer.getRenderTarget();
   renderer.setRenderTarget(mapa);
   lienzo.render(renderer);
@@ -74,5 +80,4 @@ export function guardarLejana(renderer: THREE.WebGPURenderer, sol: THREE.Directi
   matriz.value.makeScale(1, -1, 1).setPosition(0, 1, 0).multiply(matrix);
   perdona.value = PERDONA / ((camera as THREE.OrthographicCamera).far - (camera as THREE.OrthographicCamera).near);
   hay.value = 1;
-  material.dispose();
 }

@@ -10,7 +10,10 @@ import { Charlas } from './charla';
 import { abrir, anunciar, avanzar, compatible, fallar, romper } from './carga';
 import { Encuentro } from './encuentro';
 import { iniciarEntrada, leerMando } from './entrada';
-import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, sombraLejana, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
+import { Clepsidra } from './clepsidra';
+import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, moverSol, ponerBruma, seguirSombra, sombraLejana } from './escena';
+import { moverAstros } from './fondo';
+import { brilla, EMPIEZA, HORA, ponerHora } from './hora';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
@@ -21,6 +24,7 @@ import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
+import { Reloj } from './reloj';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
 import { Vida } from './vida';
@@ -35,8 +39,6 @@ if (alta && !aPosta) nitidez.alAhogarse = () => anunciar('Va lento · pasar a ca
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
-/** Exposición al sol y bajo techo: se adapta al entrar, como el ojo. */
-const EXPOSICION = { patio: 0.74, salon: 1.7 };
 document.body.appendChild(renderer.domElement);
 iniciarEntrada(renderer.domElement);
 
@@ -90,6 +92,7 @@ void palacio.then(() => andas.traer(escena.getObjectByName('palanquin')!));
 const salida = new Salida(andas, palanquin, ronda, gente[1], [mozos[0], mozos[1]], tratos[1], [tratos[2], tratos[3]], jugadora.grupo.position, () => [0, 1].map((i) => escena.getObjectByName(`hoja-sur-${i}`)!));
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda, palanquin);
+const reloj = new Reloj(EMPIEZA, charlas.altavoz);
 const rayos = new Rayos(escena);
 const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 
@@ -101,7 +104,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, informe } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -140,18 +143,19 @@ function tandas() {
 
 /** Dibuja una vez todo el palacio, también lo que no se ve, para que nada aparezca tarde ni dé tirones. */
 async function prepararTodo() {
-  await Promise.all([palacio, jugadora.lista, ...todos.map((p) => p.lista)]);
+  const [cielo] = await Promise.all([palacio, jugadora.lista, ...todos.map((p) => p.lista)]);
+  // Antes que nada: src/lustre.ts tiene que pulirla como a los demás muebles.
+  const clepsidra = new Clepsidra(escena.getObjectByName('muebles')!, charlas.altavoz);
+  ponerHora(reloj.minuto);
+  for (const cual of ['entero', 'tibio'] as const) cielo.repintar(renderer, cual);
   soltarDescompresor();
   acabaPaso('abrir modelos', 'luces');
-  const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
-  for (const p of personas) p.visible = false;
   avanzar(0.62, 'Encendiendo las lámparas');
   await respiro();
-  await luces.fotografiar(renderer, respiro);
+  await luces.fotografiar(renderer, personas, respiro);
   acabaPaso('luces', 'materiales');
   avanzar(0.68, 'Tejiendo sedas y puliendo la laca');
   lustrar(escena, luces.fotos);
-  for (const p of personas) p.visible = true;
   escena.traverse((o) => o.layers.enable(CAPA_SOL));
   for (const p of todos) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
   const ocultables: THREE.Object3D[] = [];
@@ -177,16 +181,40 @@ async function prepararTodo() {
     avanzar(0.88 + (0.06 * (i + 1)) / lista.length);
     await respiro();
   }
-  // El palanquín se mueve: su sombra no se puede quedar guardada donde estaba al cargar.
-  andas.visible = false;
-  sombraLejana(renderer, sol, () => acabado.render());
-  andas.visible = true;
+  sombraLejana(renderer, sol, escena, camara.camara);
   acabaPaso('sombras', 'primeros fotogramas');
   avanzar(0.94, 'Abriendo las puertas');
   await respiro();
   for (const o of ocultables) o.frustumCulled = true;
+  return { cielo, clepsidra };
 }
-await prepararTodo();
+const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
+const { cielo, clepsidra } = await prepararTodo();
+
+/** Lo que refleja la luz de la hora y no puede rehacerse entero en cada fotograma: un poco cada vez, por turno. Una vuelta son unos siete segundos. */
+const RETOQUES = [
+  () => cielo.repintar(renderer, 'entero'),
+  () => cielo.repintar(renderer, 'tibio'),
+  ...(['patio', 'aqui'] as const).flatMap((sitio) => [0, 1, 2, 3, 4, 5].map((cara) => () => luces.retocar(renderer, personas, sitio, cara))),
+];
+const CADA = 0.5;
+if (import.meta.env.DEV) Object.assign((window as unknown as { juego: object }).juego, { ponerseAlDia: () => { sombraLejana(renderer, sol, escena, camara.camara); for (const r of RETOQUES) r(); } });
+let retoque = 0;
+let paraRetocar = 0;
+/** El día avanza: mueve el sol y cambia la luz. */
+function pasarHora(dt: number) {
+  reloj.actualizar(dt);
+  ponerHora(reloj.minuto);
+  moverSol(sol);
+  ponerBruma(escena);
+  moverAstros(montes);
+  clepsidra.actualizar(reloj.minuto, jugadora.grupo.position, dt);
+  if ((paraRetocar -= dt) > 0) return;
+  paraRetocar = CADA;
+  // Los dos a la vez, no: cada uno en su fotograma.
+  if (retoque % 2) sombraLejana(renderer, sol, escena, camara.camara);
+  RETOQUES[retoque++ % RETOQUES.length]();
+}
 const montes = escena.getObjectByName('montes')!;
 
 /**
@@ -212,19 +240,20 @@ let cargando = true;
 
 const vista = new THREE.Frustum();
 const proyeccion = new THREE.Matrix4();
-const reloj = new THREE.Timer();
+const cronometro = new THREE.Timer();
 renderer.setAnimationLoop(() => {
-  reloj.update();
+  cronometro.update();
   // Tope para que una pausa larga (pestaña oculta) no provoque un salto.
-  const dt = Math.min(reloj.getDelta(), 0.1);
+  const dt = Math.min(cronometro.getDelta(), 0.1);
   leerMando(dt);
   if (!cargando) {
-    nitidez.medir(reloj.getDelta());
+    nitidez.medir(cronometro.getDelta());
     charlas.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);
     encuentro.actualizar(dt);
     for (const v of vidas) v.actualizar(dt, jugadora);
     palanquin.actualizar(dt, jugadora);
     salida.actualizar(dt);
+    pasarHora(dt);
   }
   // Mientras él anda no hay cara a cara: la cámara la sigue a ella.
   const enCara = charlas.enCara;
@@ -244,9 +273,11 @@ renderer.setAnimationLoop(() => {
   // Si ella está bajo techo y la cámara al sol, el ojo la mira a ella. Y al norte del palacio nunca da el sol.
   const ella = 0.7 * THREE.MathUtils.clamp((1 - claridadEn(jugadora.grupo.position)) / 0.55, 0, 1);
   const umbria = 0.5 * THREE.MathUtils.smoothstep(-camara.camara.position.z, 49, 54);
-  const pedida = THREE.MathUtils.lerp(EXPOSICION.patio, EXPOSICION.salon, Math.max(sombra, ella, umbria));
+  // Exposición al sol y bajo techo: se adapta al entrar, como el ojo.
+  const { patio, salon } = HORA.exposicion;
+  const pedida = THREE.MathUtils.lerp(patio, salon, Math.max(sombra, ella, umbria));
   renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, pedida, 2.5, dt);
-  sol.intensity = THREE.MathUtils.damp(sol.intensity, THREE.MathUtils.lerp(SOL_FUERZA, SOL_DESDE_DENTRO, sombra), 2.5, dt);
+  sol.intensity = THREE.MathUtils.damp(sol.intensity, THREE.MathUtils.lerp(HORA.fuerza, HORA.dentro, sombra) * brilla, 2.5, dt);
   jugadora.mostrar(camara.cercania > 0.9);
   luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
   rayos.actualizar(camara.camara.position);
@@ -255,6 +286,6 @@ renderer.setAnimationLoop(() => {
   seguirSombra(sol, jugadora.grupo.position);
   montes.position.set(camara.camara.position.x, camara.camara.position.y - 2, camara.camara.position.z);
   acabado.render();
-  ajustes.actualizar(reloj.getDelta()); // Después de dibujar, que es cuando se sabe cuánto se ha dibujado.
+  ajustes.actualizar(cronometro.getDelta()); // Después de dibujar, que es cuando se sabe cuánto se ha dibujado.
   if (cargando) abrirPuertas();
 });

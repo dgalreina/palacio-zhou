@@ -5,7 +5,7 @@ import { temporalDenoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
 import { alta } from './calidad';
-import { SOL_DIRECCION } from './escena';
+import { U } from './hora';
 import { SALON } from './plano';
 
 // Lo que solo se hace en calidad alta: la luz que rebota de unas cosas a otras y los reflejos de lo que hay delante.
@@ -90,14 +90,14 @@ export function realzar(pase: THREE.PassNode, camara: THREE.PerspectiveCamera, c
   }
 
   if (con('aire')) {
-    // El aire de la tarde: cuanto más lejos y más hacia el sol, más dorado.
+    // El aire: cuanto más lejos y más hacia el sol, más dorado.
     const lejos = getViewPosition(screenUV, profundidad.r, uniform(camara.projectionMatrixInverse));
     const mundo = uniform(camara.matrixWorld).mul(vec4(lejos, 0)).xyz;
     const metros = mundo.length().min(AIRE_LEJOS);
-    const contra = mundo.normalize().dot(vec3(...SOL_DIRECCION.toArray())).clamp();
-    const brillo = contra.pow(3).mul(0.16).add(contra.pow(24).mul(0.5));
+    const contra = mundo.normalize().dot(U.luz).clamp();
+    const brillo = contra.pow(3).mul(0.16).add(contra.pow(24).mul(0.5)).mul(U.brilla);
     const denso = metros.sub(4).max(0).mul(-0.011).exp().oneMinus();
-    color = color.mul(denso.mul(contra.pow(2)).mul(0.25).oneMinus()).add(vec3(1, 0.68, 0.36).mul(brillo).mul(denso));
+    color = color.mul(denso.mul(contra.pow(2)).mul(0.25).oneMinus()).add(U.aire.mul(brillo).mul(denso));
   }
   return color;
 }
