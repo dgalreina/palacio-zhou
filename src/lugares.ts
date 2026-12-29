@@ -79,8 +79,6 @@ export interface Parada extends Lugar {
   segundos: number;
 }
 
-/** El ciprés que hay a la derecha de quien se va, junto a la puerta del sur: detrás de él se pierde de vista. */
-export const CIPRES = arboles.find((a) => a.especie === 'cipres' && a.z > 50 && a.x < 0)!;
 const puesto = personajes.find((p) => p.quien === 'shen')!;
 const parada = (segundos: number, l: Lugar): Parada => ({ ...l, segundos });
 const enSuPuesto = (id: string, segundos: number) =>
@@ -98,7 +96,7 @@ export const RONDA: Parada[] = [
   parada(75, lugar('ronda-balcon', 'el balcón del piso alto', 'ver desde lo alto que todo marcha en el patio y, de paso, mirar un momento la ciudad y el río', CX, arriba, V(9.6), SUR)),
   parada(60, lugar('ronda-norte', 'la sala abierta del norte, detrás del salón', 'ver si hay goteras o corrientes de aire, que es la parte más fría de la casa', -32.5, abajo, V(28.6), NORTE)),
   enSuPuesto('puesto-tarde', 90),
-  parada(0, lugar('cipres', 'la puerta del sur, junto a la muralla', 'volver a casa: has terminado la jornada', CIPRES.x - 0.1, terreno(CIPRES.x - 0.1, CIPRES.z + 2.6), CIPRES.z + 2.6, SUR)),
+  parada(0, lugar('palanquin', 'el palanquín, a la entrada', 'pedir a los porteadores que te lleven a casa: has terminado la jornada', PALANQUIN.x - 0.25, terreno(PALANQUIN.x - 0.25, PALANQUIN.z + 3.5), PALANQUIN.z + 3.5, NORTE)),
 ];
 
 /** Un sitio de los que esperan con el palanquín, y lo que puede hacer allí cada uno. */

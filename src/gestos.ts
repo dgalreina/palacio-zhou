@@ -59,6 +59,23 @@ const enJarras = (lado: 'Left' | 'Right'): Alcance => ({ lado, desde: 'Hips', a:
 const enRodilla = (lado: 'Left' | 'Right'): Alcance => ({ lado, desde: 'Leg', a: [-0.03, 0.125, 0.11], codo: [0.6, 0, -1], dedos: [-0.35, -0.75, 0.55], palma: [-0.1, -0.55, -0.8] });
 const ATRAS: Brazo = { brazo: [-26, 6], antebrazo: [-6, -44] };
 
+/** Lo que llevan dos porteadores: hasta que lo levantan están agachados, con las manos en las varas. */
+export interface Carga {
+  /** De 0 a 1, lo cogido que lo tiene y lo alto que está. */
+  cuanto: number;
+  alto: number;
+  /** Por dónde coge cada vara, en el palacio, y hacia dónde van. */
+  izquierda: THREE.Vector3;
+  derecha: THREE.Vector3;
+  rumbo: number;
+}
+/** Agachado para coger las varas: lo que baja, y grados que echa la espalda y levanta la cabeza. */
+const COGE = { agacha: 1.2, espalda: 86, cabeza: -72, hombros: 16 } as const;
+/** Grados que le tira el peso de los hombros. */
+const PESA = 6;
+/** De la muñeca a la vara: lo que sube y lo que queda por fuera. */
+const PUNO = [0.084, 0.02] as const;
+
 export const POSTURAS = {
   jarras: { alza: [enJarras('Left'), enJarras('Right')] },
   /** Una mano en la cadera. */
@@ -82,6 +99,7 @@ export type Gesto = keyof typeof POSTURAS;
 /** Lo que hacen los brazos y la espalda de quien espera de pie sin nada que hacer: se suma a su reposo. */
 export class Gestos {
   private actual?: Gesto;
+  carga?: Carga;
   private resta = 0;
   private reloj = 0;
   /** Del giro de la cabeza, lo que ya trae de serie. */
@@ -115,7 +133,13 @@ export class Gestos {
   get agachado() {
     let k = 0;
     for (const [gesto, peso] of this.pesos) k += ((POSTURAS[gesto] as Postura).agacha ?? 0) * smoothstep(peso, 0, 1);
+    if (this.carga) k = Math.max(k, COGE.agacha * this.carga.cuanto * this.inclinado);
     return k;
+  }
+
+  /** Lo que le falta para ponerse derecho con la carga. */
+  private get inclinado() {
+    return 1 - (this.carga?.alto ?? 1);
   }
 
   /** Antes de las piernas: qué toca ahora. */
@@ -134,6 +158,17 @@ export class Gestos {
 
   /** Después de las piernas y de volver la cabeza: la mano que va a ella. */
   alcanzar() {
+    if (this.carga) {
+      const { cuanto, rumbo } = this.carga;
+      const k = smoothstep(cuanto, 0, 1);
+      for (const lado of ['Left', 'Right'] as const) {
+        const s = lado === 'Left' ? 1 : -1;
+        const vara = lado === 'Left' ? this.carga.izquierda : this.carga.derecha;
+        const muneca = vara.clone().add(v1.set(s * PUNO[1] * Math.cos(rumbo), PUNO[0], -s * PUNO[1] * Math.sin(rumbo)));
+        this.huesos.cerrarMano(lado, 0.7 * smoothstep(cuanto, 0.45, 1));
+        this.llevar({ lado, a: [0, 0, 0], codo: [0.35, 0, -1], dedos: [0.1, -1, 0.12], palma: [-1, -0.12, 0] }, 0, k, 0, muneca);
+      }
+    }
     for (const [gesto, peso] of this.pesos) {
       const p = POSTURAS[gesto] as Postura;
       const [k, agachado] = [smoothstep(peso, 0, 1), !!p.agacha];
@@ -141,7 +176,7 @@ export class Gestos {
     }
   }
 
-  private llevar({ lado, desde, a: sitio, codo: hacia, yemas, dedos, palma, mano: giroMano, recoge }: Alcance, frota: number, k: number, salva: number) {
+  private llevar({ lado, desde, a: sitio, codo: hacia, yemas, dedos, palma, mano: giroMano, recoge }: Alcance, frota: number, k: number, salva: number, fijo?: THREE.Vector3) {
     const s = lado === 'Left' ? 1 : -1;
     const [brazo, antebrazo, mano] = ['Arm', 'ForeArm', 'Hand'].map((n) => this.huesos.get(lado + n)!) as [THREE.Object3D, THREE.Object3D, THREE.Object3D];
     const suyos = [brazo, antebrazo, mano];
@@ -154,7 +189,8 @@ export class Gestos {
     const rodea = desde === 'Leg' ? Math.sin(Math.PI * k) : 0;
     v1.set(s * (sitio[0] + frota + 0.16 * rodea), sitio[1], sitio[2] + 0.1 * rodea + SALVA * salva).multiplyScalar(desde ? this.talla : 1);
     v1.applyQuaternion(yemas ? cabeza.getWorldQuaternion(q1).multiply(this.derecha) : this.cuerpo.quaternion);
-    en(meta, origen).add(v1);
+    if (fijo) meta.copy(fijo);
+    else en(meta, origen).add(v1);
     const orientar = () => {
       if (!dedos || !palma) return;
       const [indice, menique, medio] = ['Index1', 'Pinky1', 'Middle1'].map((n) => this.huesos.get(`${lado}Hand${n}`)!) as [THREE.Object3D, THREE.Object3D, THREE.Object3D];
@@ -238,6 +274,14 @@ export class Gestos {
 
   /** Después de las piernas. */
   aplicar() {
+    if (this.carga) {
+      const k = smoothstep(this.carga.cuanto, 0, 1) * this.inclinado;
+      for (const [hueso, parte] of [['Spine', 0.35], ['Spine1', 0.4], ['Spine2', 0.25]] as const) this.huesos.girar(hueso, LADO, (COGE.espalda * k + 2) * parte);
+      for (const hueso of ['Neck', 'Head']) this.huesos.girar(hueso, LADO, (COGE.cabeza / 2) * k);
+      const caen = PESA * smoothstep(this.carga.cuanto, 0, 1) * this.carga.alto + COGE.hombros * k;
+      this.huesos.girar('LeftShoulder', FRENTE, -caen);
+      this.huesos.girar('RightShoulder', FRENTE, caen);
+    }
     for (const [gesto, peso] of this.pesos) {
       const p = POSTURAS[gesto] as Postura;
       const k = smoothstep(peso, 0, 1);

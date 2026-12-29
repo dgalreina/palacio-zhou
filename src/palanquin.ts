@@ -1,10 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { attribute, materialColor, mix, mx_noise_float, positionLocal, smoothstep, time, vec3 } from 'three/tsl';
 import { cargarModelo } from './modelos';
-import { PALANQUIN } from './plano';
-import { terreno } from './terreno.ts';
 
-// El palanquín, que modela blender/palanquin.py. Va aparte del palacio, con su luz en vivo, porque se moverá.
+// El palanquín, que modela blender/palanquin.py. Va aparte del palacio, con su luz en vivo, porque se mueve.
 
 /** Color de cada material (el de las telas tiñe su dibujo) y lo áspero que es. */
 const MATERIALES: Record<string, { color: [number, number, number]; aspero: number; laca?: string }> = {
@@ -54,7 +52,7 @@ function vestir(original: THREE.MeshStandardMaterial, cielo: THREE.Texture, fuer
   return material;
 }
 
-/** El palanquín, posado en su sitio. */
+/** El palanquín. Dónde está, lo lleva src/andas.ts. */
 export async function traerPalanquin(cielo: THREE.Texture, fuerza: number) {
   const { scene } = await cargarModelo('palanquin.glb');
   const hechos = new Map<THREE.Material, THREE.Material>();
@@ -66,11 +64,5 @@ export async function traerPalanquin(cielo: THREE.Texture, fuerza: number) {
     o.castShadow = o.receiveShadow = true;
   });
   scene.name = 'palanquin';
-  const { x, z, vara } = PALANQUIN;
-  // Se apoya en las puntas de las varas: el patio no es del todo llano.
-  const [sur, norte] = [terreno(x, z + vara.largo), terreno(x, z - vara.largo)];
-  const [este, oeste] = [terreno(x + vara.x, z), terreno(x - vara.x, z)];
-  scene.position.set(x, (sur + norte) / 2 - 0.004, z);
-  scene.rotation.set(Math.atan2(norte - sur, 2 * vara.largo), 0, Math.atan2(este - oeste, 2 * vara.x));
   return scene;
 }

@@ -38,6 +38,8 @@ export class Caminante {
   /** Cambia con cada orden: así una ruta que llega tarde se descarta. */
   private orden = 0;
   private buscando = false;
+  /** Este fotograma ya lo han movido. */
+  private llevado = false;
 
   constructor(
     private readonly cuerpo: THREE.Object3D,
@@ -87,6 +89,23 @@ export class Caminante {
     this.ocupar();
   }
 
+  /** Lo lleva otro: en este fotograma, a ese sitio y vuelto hacia allí. `pisa`: por su pie. */
+  mover(dt: number, { x, y, z }: Punto, giro: number, pisa = true) {
+    if (this.andando) this.parar();
+    const hecho = Math.hypot(x - this.pie.x, z - this.pie.z);
+    const gira = vuelta(giro - this.cuerpo.rotation.y);
+    const [rapidez, tuerce] = pisa && dt > 0 && hecho < 1 ? [hecho / dt, gira / dt] : [0, 0];
+    this.rapidez = damp(this.rapidez, rapidez, 12, dt);
+    this.giro = damp(this.giro, clamp(tuerce, -2, 2), 8, dt);
+    this.escalera = this.cuesta = 0;
+    Object.assign(this.pie, { x, y, z });
+    this.cuerpo.position.set(x, y, z);
+    this.cuerpo.rotation.y += gira;
+    this.mira = undefined;
+    this.llevado = true;
+    this.ocupar();
+  }
+
   /** Se queda donde está; con `giro`, se vuelve hacia allí. */
   parar(giro?: number) {
     this.orden++;
@@ -102,6 +121,10 @@ export class Caminante {
 
   /** `ella` es quien puede estar en medio. */
   actualizar(dt: number, ella: Punto) {
+    if (this.llevado) {
+      this.llevado = false;
+      return;
+    }
     const destino = this.camino[0];
     const antes = { ...this.pie };
     let quiere = 0;

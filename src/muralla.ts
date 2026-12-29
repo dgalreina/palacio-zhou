@@ -17,6 +17,8 @@ const TEJA = 0.082;
 /** Lo que se estrecha el muro hacia arriba, y lo que vuela su tejadillo. */
 const TALUD = 0.32;
 const VUELO = 0.28;
+/** Metros del centro de la puerta al eje sobre el que gira cada hoja: abierta, no se mete en el marco. */
+const GOZNE = PUERTA - 0.26;
 /** Tramos en que se parte, para no dibujar los que no se ven. */
 const TRAMO = 95;
 
@@ -159,7 +161,7 @@ function lomo(obra: Obra, a: Punto, b: Punto, grueso = 0.13) {
 }
 
 /** Una puerta: dos machones de tierra, dos hojas de tablones con herrajes y, encima, un tejado a cuatro aguas. */
-function puerta(obra: Obra, z: number) {
+function puerta(obra: Obra, z: number, hojas: readonly Obra[]) {
   const y = terreno(0, z);
   const { ancho, medio, alto } = TORRE;
   const s = PASO.tapial;
@@ -173,15 +175,17 @@ function puerta(obra: Obra, z: number) {
       const largo = Math.hypot((bx - ax) * mx, (bw - aw) * medio) / s;
       obra.cara('tapial', [p(ax, aw, 0), p(bx, bw, 0), p(bx, bw, 1), p(ax, aw, 1)], [[0, -0.6 / s], [largo, -0.6 / s], [largo, alto / s], [0, alto / s]], [(ax + bx) / 2, 0.05, (aw + bw) / 2]);
     }
-    // El marco y una hoja, cerrada.
+    // El marco y una hoja, cerrada, medida desde su gozne.
+    const hoja = hojas[lado > 0 ? 0 : 1]!;
+    const [gx, gy] = [lado * GOZNE, terreno(0, z)];
     obra.caja('madera', [lado * PUERTA - 0.16, lado * PUERTA + 0.16], [y - 0.3, y + 4.2], [z - 0.3, z + 0.3]);
     const tablas = 5;
     for (let k = 0; k < tablas; k++) {
       const w = (PUERTA - 0.16) / tablas;
       const x = lado * (k + 0.5) * w;
-      obra.caja('laca', [x - w / 2 + 0.008, x + w / 2 - 0.008], [y - 0.1, y + 3.75], [z - 0.07, z + 0.07]);
+      hoja.caja('laca', [x - w / 2 + 0.008 - gx, x + w / 2 - 0.008 - gx], [y - 0.1 - gy, y + 3.75 - gy], [-0.07, 0.07]);
     }
-    for (const h of [0.55, 1.85, 3.15]) obra.caja('bronce', [Math.min(0, lado * (PUERTA - 0.16)) + (lado > 0 ? 0.02 : 0), Math.max(0, lado * (PUERTA - 0.16)) - (lado < 0 ? 0.02 : 0)], [y + h - 0.06, y + h + 0.06], [z - 0.095, z + 0.095]);
+    for (const h of [0.55, 1.85, 3.15]) hoja.caja('bronce', [Math.min(0, lado * (PUERTA - 0.16)) + (lado > 0 ? 0.02 : 0) - gx, Math.max(0, lado * (PUERTA - 0.16)) - (lado < 0 ? 0.02 : 0) - gx], [y + h - 0.06 - gy, y + h + 0.06 - gy], [-0.095, 0.095]);
   }
   obra.caja('madera', [-PUERTA - 0.5, PUERTA + 0.5], [y + 3.75, y + 4.2], [z - 0.34, z + 0.34]);
   obra.caja('madera', [-PUERTA - 0.1, PUERTA + 0.1], [y + 4.2, y + alto], [z - 0.1, z + 0.1]);
@@ -245,8 +249,16 @@ export function crearMuralla(palacio: THREE.Object3D) {
   }
   for (const z of [z0, z1]) {
     const obra = new Obra();
-    puerta(obra, z);
+    const hojas = [new Obra(), new Obra()];
+    puerta(obra, z, hojas);
     grupo.add(...obra.mallas(materiales, luz));
+    hojas.forEach((suya, i) => {
+      const hoja = new THREE.Group();
+      hoja.name = `hoja-${z > 0 ? 'sur' : 'norte'}-${i}`;
+      hoja.position.set(i ? -GOZNE : GOZNE, terreno(0, z), z);
+      hoja.add(...suya.mallas(materiales, luz));
+      grupo.add(hoja);
+    });
   }
   return grupo;
 }

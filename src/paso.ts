@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { attribute, positionLocal } from 'three/tsl';
 import { PASEO } from './andar';
-import { Empuje, Faldon } from './empuje';
+import { type Empuje, Faldon } from './empuje';
 import { ALTO, FRENTE, LADO, type Huesos } from './huesos';
+import { Tunica } from './sentarse';
 
 /** Metros que avanza con dos pasos, al ritmo de `PASEO`. */
 const ZANCADA = 1.02;
@@ -334,7 +335,7 @@ export class Paso {
   private alto?: number;
   private subiendo = 0;
   private readonly huellas: readonly [Huella, Huella];
-  private readonly tela: Empuje;
+  readonly tela: Empuje;
   private readonly faldon?: Faldon;
   /** De 0 a 1, lo que descansa en su porte, parado. */
   private posa = 0;
@@ -366,7 +367,7 @@ export class Paso {
     this.canillaRecta = caida(rodilla, pie);
     this.talla = alta[1] / SHEN.cadera[1];
     if (pierna.aire) this.faldon = new Faldon(alta, alta[1] * FAJA, this.muslo);
-    this.tela = this.faldon ?? new Empuje(0.24, 0.85, alta[1], amplia);
+    this.tela = this.faldon ?? new Tunica(0.24, 0.85, alta[1], amplia);
     this.escala = huesos.get('Hips')!.parent!.getWorldScale(new THREE.Vector3()).y / cuerpo.getWorldScale(new THREE.Vector3()).y;
     this.huellas = [new Huella(suelo), new Huella(suelo)];
     const cadera = huesos.esqueleto.bones.findIndex((b) => /Hips$/.test(b.name));

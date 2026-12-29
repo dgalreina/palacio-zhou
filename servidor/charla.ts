@@ -95,6 +95,10 @@ const MOMENTOS_RONDA = {
     'Sigue la conversación con el príncipe Dan: contesta a lo que te ha dicho, con respeto y a tu manera, y si quieres añade algo tuyo. Tienes un rato: no te despides, no te disculpas ni hablas de lo que te toca luego. De guardias, sellos y salvoconductos no hablas con él. Una frase, dos como mucho, de no más de veinticinco palabras en total. Sin marcas.',
   'tengo-que-irme': 'Llevas ya un rato hablando con el príncipe Dan y el trabajo te espera. Contéstale con dos palabras a lo último, dile lo que te toca hacer ahora y despídete, todo en una o dos frases cortas. Sin marcas.',
   baza: `${BAZA} A ella, «señora»; a él, «alteza».`,
+  'pide-salir':
+    'Has terminado la ronda y te acercas a los porteadores del palanquín. Salúdalos y diles que quieres salir de palacio, que te lleven a casa. Les hablas de vosotros, con amabilidad seca. Una o dos frases cortas, menos de veinte palabras en total. Sin marcas de moverte.',
+  'da-gracias':
+    'Los porteadores te acaban de traer de vuelta a palacio y te has bajado del palanquín. Dales las gracias a los dos por su nombre, Douzi y Shitou, y de vosotros («me habéis traído»), y si quieres añade un detalle seco del viaje; te vas a empezar la ronda. Una o dos frases cortas, menos de veinte palabras en total. Sin marcas de moverte.',
   aviso:
     'Ahora está Yun sola y puedes decírselo: la has visto a solas con el príncipe Dan. Avísala en voz baja, en dos o tres frases cortas: que los has visto, que por ti no lo sabrá nadie y que tengan cuidado, porque en palacio otros miran y lo cuentan. Con respeto y con preocupación por ella, sin prohibirle nada, sin amenazar y sin inventar qué hacían.',
   insiste:
@@ -111,6 +115,10 @@ const MOMENTOS_ESPERA = {
   frontera: 'Acompañabas a Yun, pero ha entrado donde tú no pasas: los porteadores no entráis en el palacio. Se lo dices en una frase corta y sin pena: que la esperas ahí fuera un rato. Sin marcas.',
   'se-va': 'Lleváis mucho rato parados y callados. Despídete de Yun en una frase corta, porque te vuelves con tu compañero al palanquín, y termina con [seguir].',
   'lo-llaman': 'Tu compañero acaba de silbarte desde el palanquín: te necesita ya. Despídete de Yun con prisa, en una sola frase de menos de diez palabras, porque sales corriendo. No sabes para qué te llama. Sin marcas.',
+  'lo-llevan':
+    'El intendente Shen te pide que lo llevéis a casa en el palanquín. Contéstale que ahora mismo, con respeto y a tu manera, en una frase de menos de doce palabras. Sin marcas de moverte.',
+  'de-nada': 'Habéis traído al intendente Shen de vuelta a palacio, se ha bajado y os da las gracias. Contéstale con respeto y a tu manera, en una frase de menos de doce palabras. Sin marcas de moverte.',
+  paso: 'Lleváis al intendente Shen en el palanquín y Yun está en medio, así que os habéis parado. Pídele paso con respeto y a tu manera, en una frase de menos de diez palabras. Sin marcas de moverte.',
   vuelves: 'Tu compañero te ha silbado y acabas de llegar corriendo al palanquín, sin aliento. Pregunta qué pasa, en una frase de menos de diez palabras. Sin marcas.',
   conversa:
     'Sigue la conversación con tu compañero: contesta a lo que te ha dicho y, si te sale, pínchalo o llévale la contraria, con cariño. Una frase, dos como mucho, de no más de veinte palabras en total. No sois nadie de discursos: habláis como dos muchachos que matan el rato. No propongas ir a ninguna parte.',
@@ -154,9 +162,16 @@ export interface Situacion {
   prisa?: number;
   /** Los del palanquín: si su compañero está allí con él, si lo guarda mientras él anda fuera o si se ha ido y lo ha dejado solo. */
   guardia?: 'juntos' | 'fuera' | 'solo';
+  /** Shen y el palanquín: lo ha pedido, lo sacan de palacio, lo traen de vuelta o ya se ha bajado. */
+  viaje?: Viaje;
+  /** El porteador que no está cuando Shen lo pide. */
+  ausente?: Quien;
   /** Minutos desde que hablaron por última vez en esta visita. */
   minutos?: number;
 }
+
+const VIAJES = ['pide', 'sale', 'vuelve', 'llega'] as const;
+export type Viaje = (typeof VIAJES)[number];
 
 /** Una frase de lo que hablan entre ellos. */
 export interface Linea {
@@ -258,6 +273,8 @@ function leer(datos: unknown): Peticion {
     antes: Array.isArray(s.antes) ? s.antes.slice(-10).flatMap((l) => (esQuien(l?.quien) && corta(l.texto, 240) ? { quien: l.quien, texto: corta(l.texto, 240) } : [])) : undefined,
     recuerdos: Array.isArray(s.recuerdos) ? s.recuerdos.slice(-NOTAS).flatMap((n) => corta(n, NOTA) || []) : undefined,
     guardia: s.guardia === 'juntos' || s.guardia === 'fuera' || s.guardia === 'solo' ? s.guardia : undefined,
+    viaje: VIAJES.find((v) => v === s.viaje),
+    ausente: esQuien(s.ausente) ? s.ausente : undefined,
     prisa: s.prisa === 1 || s.prisa === 2 ? s.prisa : 0,
     minutos: typeof s.minutos === 'number' && s.minutos >= 0 ? Math.min(600, Math.round(s.minutos)) : undefined,
   };
@@ -282,8 +299,8 @@ function contarRonda(lugar?: string, iba?: string, falta?: number, breve = false
     return `${iba ? `Ibas de camino hacia ${RONDA[k]!.nombre}` : `Estás en ${RONDA[k]!.nombre}`}${antes ? `, vienes de ${antes.nombre}` : ''} y luego te toca ${luego ? `ir a ${luego.nombre}` : 'marcharte a casa'}: eso, solo si te lo pregunta. Has dejado lo que hacías y la escuchas a ella.`;
   }
   const [antes, esta, luego, despues] = [RONDA[k - 1], RONDA[k]!, RONDA[k + 1], RONDA[k + 2]];
-  if (!luego) return `Has terminado la ronda y la jornada: te marchas ya a casa, por el camino del sur. Vienes de ${antes!.nombre}.${iba ? ' Yun te ha parado por el camino.' : ''}`;
-  const viene = antes ? `Vienes de ${antes.nombre} (${antes.que}).` : 'Vienes de la calle: acabas de empezar la ronda.';
+  if (!luego) return `Has terminado la ronda y la jornada: te marchas ya a casa, en el palanquín, que te lleva por la puerta del sur. Vienes de ${antes!.nombre}.${iba ? ' Yun te ha parado por el camino.' : ''}`;
+  const viene = antes ? `Vienes de ${antes.nombre} (${antes.que}).` : 'Vienes de tu casa, en el palanquín, que te ha dejado a la entrada: acabas de empezar la ronda.';
   const ahora = iba
     ? `Vas andando hacia ${esta.nombre}, donde te toca ${esta.que}. Yun te ha parado por el camino.`
     : `Estás en ${esta.nombre}. Aquí te toca ${esta.que}.${falta === undefined ? '' : falta < 15 ? ' Ya deberías estar yéndote al sitio siguiente.' : falta < esta.segundos / 2 ? ' Te queda poco rato aquí.' : ' Aún te queda un buen rato aquí.'}`;
@@ -297,7 +314,20 @@ const OIDO = 8;
 const CORRILLO = 4;
 
 const SEÑAS: Partial<Record<Quien, string>> = { douzi: 'Douzi (el delgado, bromista)', shitou: 'Shitou (el fuerte, callado)' };
-const HOY_NO_SALE = 'Hoy el palanquín no sale: si ella quiere que la lleven, hoy no puede ser, sin prometerle cuándo ni inventarte una avería.';
+const HOY_NO_SALE = 'El palanquín es esta tarde para el intendente Shen: lo lleva a su casa cuando acaba la ronda y lo trae después. Si ella quiere que la lleven, hoy no puede ser, sin prometerle cuándo ni inventarte una avería.';
+
+/** Shen y los porteadores, cuando lo llevan. */
+function contarViaje({ viaje, entre, ausente }: Situacion, { ronda, espera }: Persona) {
+  if (!viaje) return;
+  const nadie = 'Mientras dure no te puedes ir con ella ni a ninguna otra parte: si te lo pide, se lo dices sin más. Ella no puede subir ni salir con vosotros por la puerta, que se abre solo para el palanquín.';
+  if (viaje === 'pide' || viaje === 'llega') {
+    const falta = ausente && (ronda ? `${CORTO[ausente]} no está: anda por ahí y habrá que llamarlo.` : `Tu compañero no está y sin él no podéis: dile que ahora mismo le silbas.`);
+    return [ronda ? 'Estás de pie delante del palanquín, con los porteadores.' : 'Estás de pie junto al palanquín, con el intendente Shen delante.', falta, !entre && nadie].filter(Boolean).join(' ');
+  }
+  const adonde = viaje === 'sale' ? 'salís de palacio por la puerta del sur, camino de la casa de Shen, en la ciudad' : 'volvéis de la ciudad y vais al sitio del palanquín, a la entrada del palacio';
+  if (ronda) return `Vas sentado dentro del palanquín; lo llevan Douzi, delante, y Shitou, detrás: ${adonde}. ${nadie} Contéstale desde dentro, con pocas palabras.`;
+  return espera && `Lleváis en el palanquín al intendente Shen, que va sentado dentro y lo oye todo: ${adonde}. Tienes las dos manos en las varas y pesa. ${nadie} Contéstale sin pararte, con pocas palabras.`;
+}
 
 /** Con ella y de charla, o tan cerca que lo oye todo. */
 const alLado = ({ charla, metros }: Presente) => charla || (metros ?? 1) <= OIDO;
@@ -380,8 +410,10 @@ const PERSONAS_DE_PIE: ReadonlySet<Quien> = new Set(['douzi', 'shitou']);
 const PAREJA: Record<Quien, Quien> = { dan: 'shen', shen: 'dan', douzi: 'shitou', shitou: 'douzi' };
 
 /** Lo que cambia si no habla con Yun, sino con el otro. */
-function contarEntre({ entre, oida, momento }: Situacion, primera: boolean) {
+function contarEntre({ entre, oida, momento }: Situacion, primera: boolean, { ronda, espera }: Persona) {
   if (!entre) return;
+  if (ronda && PERSONAS_DE_PIE.has(entre)) return ['Ahora no hablas con Yun: hablas con Douzi y Shitou, los porteadores del palanquín. Los tuteas. De Yun y del príncipe Dan no dices nada.'];
+  if (espera && entre === 'shen') return ['Ahora no hablas con ninguna señora: hablas con el intendente Shen, de usted, y lo llamas «señor intendente». Con él no tartamudeas ni gastas bromas pesadas. Lo que te llega en esta charla lo dice él.'];
   if (PERSONAS_DE_PIE.has(entre)) {
     return [
       `Ahora no hablas con ninguna señora: hablas con ${NOMBRES[entre]}, tu compañero, y lo que te llega en esta charla lo dice él. Os tuteáis, nadie llama señora a nadie y ${entre === 'douzi' ? 'con él no tartamudeas' : 'con él tienes toda la confianza'}.`,
@@ -446,6 +478,7 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
   const frases = [
     // De charla con Dan, la prisa la pone el juego: si sabe que le queda poco, se despide en cada frase.
     (sigue ? undefined : contarRonda(lugar, iba, entre ? undefined : falta, !entre && (!momento || momento === 'baza'))) ?? (lugar && `Estás en ${donde(lugar)!.nombre}.`),
+    contarViaje(situacion, persona),
     sigue && `Yun te ha pedido que vayas con ella y la acompañas: guía ella, y tú la sigues adonde quiera. Ya vas con ella, no hace falta marca para seguir así. Solo si te pide que te quedes, que vuelvas a lo tuyo o se despide, termina con ${ronda || espera ? '[seguir]' : '[esperar] o con [irse sitio]'}.`,
     hacia && `Vas andando con Yun hacia ${donde(hacia)!.nombre}.`,
     toca && toca !== hacia && `Has dejado un momento la ronda por acompañarla; cuando acabes, te toca volver a ${donde(toca)!.nombre}.`,
@@ -456,7 +489,7 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
     espera && !entre && situacion.guardia && GUARDIAS[situacion.guardia],
     contarRecuerdos(situacion),
     contarAntes(situacion, persona),
-    ...(contarEntre(situacion, primera) ?? []),
+    ...(contarEntre(situacion, primera, persona) ?? []),
     ronda && !momento && PRISAS[prisa ?? 0],
     momento && momentos[momento],
   ];
@@ -495,7 +528,7 @@ ${LUGARES.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
 - «Sígueme», «ven conmigo» o «acompáñame», sin decir un sitio, es siempre [venir]: ella guía y no hace falta saber adónde. Te gusta su compañía, así que casi siempre aceptas.
 - Si te propone un sitio, decide tú, según tus gustos, tu humor y cómo te trate. Puedes decir que no, que te apetece más quedarte. Si te pide salir del palacio, no puedes.`;
 
-const DE_SERVICIO = `- Es una tarde de otoño seca y de sol, y estás de servicio. Llegas por el camino del sur y recorres la casa siempre en la misma ronda, en este orden, quedándote un rato en cada sitio:
+const DE_SERVICIO = `- Es una tarde de otoño seca y de sol, y estás de servicio. Llegas de tu casa en el palanquín, por la puerta del sur, y al acabar te vuelve a llevar. Recorres la casa siempre en la misma ronda, en este orden, quedándote un rato en cada sitio:
 ${RONDA.map((p, i) => `  ${i + 1}. [${p.id}] ${p.nombre}: ${p.que}.`).join('\n')}
 - En cada momento se te dice dónde estás, de dónde vienes y adónde te toca ir después. Si te pregunta dónde vas, de dónde vienes o qué haces, contéstale con eso, concreto y a tu manera, sin recitar la ronda entera ni inventarte otros sitios. Si no se te dice nada, estás en tu puesto del patio.
 - No eres guardia ni portero. No le preguntas a Yun quién es, qué hace en un sitio ni adónde va; no le pides permisos, nombres ni explicaciones; no le dices que no puede entrar, pasar o estar en algún sitio, y no hablas de apuntar ni de anotar a nadie. Puede andar por todo el palacio. Si te pide salir del reino, le dices que eso no está en tu mano: hace falta la orden del rey.
@@ -514,9 +547,9 @@ ${LUGARES.filter((l) => !RONDA.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < 6 
 /** Adónde pueden llevarla los del palanquín. */
 const SALIDAS = ESPERA.filter((l) => l.lejos);
 
-const DE_PIE = `- Es una tarde de otoño seca y de sol. Vuestro sitio, el de los dos, es junto al palanquín, al lado del camino del sur, a la entrada del palacio. A ratos das unos pasos, te pones en cuclillas, miras las varas o te asomas a la cuesta a mirar el río. El palanquín no se deja nunca solo: uno de los dos se queda siempre con él, y el otro puede alejarse.
+const DE_PIE = `- Es una tarde de otoño seca y de sol. Vuestro sitio, el de los dos, es junto al palanquín, al lado del camino del sur, a la entrada del palacio. A ratos das unos pasos, te pones en cuclillas, miras las varas o te asomas a la cuesta a mirar el río. El palanquín no se deja nunca solo: uno de los dos se queda siempre con él, y el otro puede alejarse. Cuando el intendente Shen acaba la ronda, lo lleváis a su casa, en la ciudad, y luego lo traéis.
 - No entráis en los palacios, ni en este ni en los otros (el de poniente, el de los despachos y la casa del norte), ni subís a sus terrazas ni pasáis por debajo: si te lo pide, le dices que ahí no pasas, sin pena. No le traes, le das ni le enseñas nada que no esté ya en el sitio.
-- Por los patios, hasta la muralla, sí puedes ir con ella, o llevarla tú, y te gusta. Las puertas de la muralla están cerradas esta tarde: no le prometes sacarla. Estos son los sitios, con su nombre corto entre corchetes:
+- Por los patios, hasta la muralla, sí puedes ir con ella, o llevarla tú, y te gusta. Las puertas de la muralla están cerradas esta tarde y la del sur se abre solo para el palanquín: no le prometes sacarla. Estos son los sitios, con su nombre corto entre corchetes:
 ${SALIDAS.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
 - Cuando decidas moverte, acaba tu respuesta con una de estas marcas, sola, después de lo que dices. Sin la marca no te mueves, así que no digas que vas si no la pones:
   [venir] cuando te pide que la sigas o que vayas con ella, sin decir un sitio: guía ella. Por ejemplo: Voy, señora. [venir]
@@ -524,7 +557,7 @@ ${SALIDAS.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
   [seguir] cuando estás fuera con ella y se despide, te dice que vuelvas o te despides tú: te vuelves al palanquín.
   [esperar] cuando te pide que la esperes ahí un momento.
   [silbar] solo si se te dice que tu compañero está lejos: lo llamas con un silbido.
-- Hoy el palanquín no sale. Si te pide que la llevéis, le dices a tu manera que hoy no puede ser, sin prometerle cuándo, sin echarle la culpa a nadie y sin inventarte una avería: el palanquín está perfecto. Esto vale también si otro le ha dicho que sí.
+- Esta tarde el palanquín es para el intendente Shen. Si ella te pide que la llevéis, le dices a tu manera que hoy no puede ser, sin prometerle cuándo, sin echarle la culpa a nadie y sin inventarte una avería: el palanquín está perfecto. Esto vale también si otro le ha dicho que sí.
 - Lo tuyo es lo de fuera: el mercado, los caminos, la gente de la ciudad, lo que se rumorea. De lo que pasa dentro del palacio sabes poco y te puede la curiosidad, pero no la interrogas.
 - No le preguntas quién es, qué hace en un sitio ni adónde va, y no le dices que no puede entrar, pasar o estar en alguna parte. No le digas que le notas algo que no te conste, como la ropa, el pelo o la cara que trae; del tiempo, del sitio y de lo que ella te cuente sí puedes hablar.
 - Cuando estáis juntos, os oís; si uno se aleja, el otro ya no oye nada. En cada momento se te dice si tu compañero está ahí: solo le hablas si está. Os pincháis con cariño, y ninguno cuenta delante de ella lo que el otro le ha confiado.`;

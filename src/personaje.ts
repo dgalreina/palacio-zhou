@@ -5,7 +5,7 @@ import { Caminante } from './caminante';
 import { alturaSuelo } from './colisiones';
 import { Expresion, type Animo } from './expresion';
 import { Figura } from './figura';
-import { Gestos } from './gestos';
+import { Gestos, type Carga } from './gestos';
 import { Huesos, LADO } from './huesos';
 import { AL_SOL } from './lugares';
 import { Mangas } from './mangas';
@@ -19,6 +19,7 @@ import { cargarModelo, cargarTextura } from './modelos';
 import { medir } from './registro';
 import { Parpadeo } from './parpadeo';
 import { AIRES, medirPierna, Paso } from './paso';
+import { Sentarse } from './sentarse';
 import { PROPIAS, Rostro } from './semblante';
 import type { Puesto } from './plano';
 import type { Rutas } from './rutas';
@@ -67,6 +68,12 @@ export class Personaje {
   private vista?: THREE.Frustum;
   /** Si la ha visto: la sigue con la mirada. Si no, va mirando a su aire. */
   atiende = false;
+  /** Lo que lleva cogido con las dos manos. */
+  carga?: Carga;
+  /** De 0 a 1, lo sentado que está, y los grados que se echa hacia delante. */
+  asiento = 0;
+  echa = 0;
+  private sentarse?: Sentarse;
   /** Otra cosa que mirar, antes que a ella. */
   mira?: THREE.Vector3;
   private venia = { grados: 0, resta: 0 };
@@ -130,6 +137,7 @@ export class Personaje {
       this.mangas = new Mangas(scene, this.huesos);
     }
     else this.andar = new Andar(scene, this.huesos);
+    if (separadas && this.andar instanceof Paso) this.sentarse = new Sentarse(this.huesos, this.grupo, this.andar.tela);
     if (separadas) this.brazos = new Brazos(scene, this.huesos, separadas);
     else this.manos = new Manos(scene, this.huesos, this.grupo);
     this.parpadeo = new Parpadeo(scene);
@@ -186,9 +194,11 @@ export class Personaje {
     this.mezclador.update(dt);
     this.huesos?.guardar();
     const { rapidez, giro, cuesta, escalera } = this.caminante;
+    if (this.gestos) this.gestos.carga = this.carga;
     this.gestos?.avanzar(dt);
     if (this.andar instanceof Paso) this.andar.actualizar(dt, rapidez, giro, escalera, this.gestos?.agachado);
     else this.andar?.actualizar(dt, rapidez, giro, cuesta);
+    this.sentarse?.aplicar(this.asiento, this.echa);
     this.gestos?.aplicar();
     this.manos?.inclinar(dt);
     this.brazos?.actualizar(dt);

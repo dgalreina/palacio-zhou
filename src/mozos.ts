@@ -118,6 +118,8 @@ class Mozo {
   contagio?: Semblante;
   private visto?: Semblante;
   private hastaPillar = 0;
+  /** Lo necesita el intendente: vuelve a su sitio y no se mueve de él, o ya lo lleva src/salida.ts. */
+  encargo?: 'viene' | 'carga';
   /** Va a su sitio y aún no ha llegado. */
   private deCamino = false;
 
@@ -194,6 +196,7 @@ class Mozo {
     this.hastaVenia -= dt;
     this.resta -= dt;
     const haciaElla = Math.atan2(ella.x - x, ella.z - z);
+    if (this.encargo === 'carga') return;
 
     if (this.silba > 0) {
       this.silba -= dt;
@@ -224,6 +227,7 @@ class Mozo {
       return;
     }
     if (caminante.andando) return;
+    if (this.encargo && !this.sitio.de) return this.volver();
     if (this.deCamino) {
       // Si lo pararon a medias, sigue adonde iba.
       if (Math.hypot(this.sitio.x - x, this.sitio.z - z) > 1) return this.ir(this.sitio);
@@ -231,7 +235,7 @@ class Mozo {
       this.resta = entre(this.genio.aguanta);
       this.hacerAlgo(lejos);
     } else caminante.mirar(this.sitio.giro);
-    if (this.resta > 0) return;
+    if (this.resta > 0 || this.encargo) return;
     this.resta = entre(this.genio.aguanta);
     // Con ella cerca no la deja con la palabra en la boca.
     if (Math.random() < this.genio.anda && !(this.presente && lejos < SE_LEVANTA)) this.irA(compañero);
@@ -239,7 +243,7 @@ class Mozo {
   }
 
   private hacerAlgo(lejos: number) {
-    if (this.presente && lejos < SE_LEVANTA) return;
+    if (this.encargo || this.presente && lejos < SE_LEVANTA) return;
     const suyos = this.sitio.gestos.filter((g) => this.genio.gusta.includes(g));
     const gesto = Math.random() < 0.15 ? undefined : alAzar(suyos.length && Math.random() < 0.7 ? suyos : this.sitio.gestos);
     this.persona.gestos?.hacer(gesto);
@@ -261,6 +265,11 @@ class Mozo {
     void this.persona.caminante.ir(sitio, sitio.giro);
   }
 
+  /** De pie en su sitio. */
+  get formado() {
+    return !!this.sitio.de && !this.trato && !this.corriendo && this.silba <= 0 && !this.deCamino && !this.persona.caminante.andando;
+  }
+
   /** Al palanquín, a su sitio. */
   volver() {
     this.trato = undefined;
@@ -269,6 +278,7 @@ class Mozo {
 
   /** Lo que ha decidido mientras hablaba con ella. Irse, solo si el otro se queda. */
   hacer(hace: string, compañero: Mozo) {
+    if (this.encargo) return;
     const [que, id] = hace.split(' ');
     if (que === 'seguir') {
       if (this.trato) this.volver();
@@ -467,6 +477,33 @@ export class Mozos {
     return this.dos.map((m) => m.resumen).join(' · ') + (this.dos[0].charlando ? ' (de charla)' : '');
   }
 
+  /** Lo que les ha pedido el intendente: que estén los dos, o que carguen con él. */
+  set encargo(que: 'viene' | 'carga' | undefined) {
+    for (const m of this.dos) {
+      m.encargo = que;
+      m.persona.gestos?.hacer();
+    }
+  }
+
+  /** Quién no está con el palanquín. */
+  get ausente() {
+    return this.dos.find((m) => !m.guarda)?.quien;
+  }
+
+  /** Los dos, de pie y en su sitio. */
+  get formados() {
+    return this.dos.every((m) => m.formado);
+  }
+
+  /** Quien no haya llegado, que vaya ya. */
+  formar() {
+    for (const m of this.dos) if (!m.formado) m.volver();
+  }
+
+  puesto(i: number) {
+    return ESPERA.find((s) => s.de === this.dos[i]!.quien)!;
+  }
+
   /** Hace falta en el palanquín quien esté lejos: porque ella lo pide o porque alguien quiere que lo lleven. Lo llama el que lo guarda. */
   llamar() {
     const guarda = this.dos.find((m) => m.guarda);
@@ -547,6 +584,7 @@ export class Mozos {
     this.sinTrato = hablan || cerca < CORRO ? 0 : this.sinTrato + dt;
     if (this.sinTrato > REENCUENTRO) this.reencuentro = true;
     this.hastaCharla -= dt;
+    if (douzi.encargo) return;
     if (this.hastaCharla <= 0 && this.apetece(cerca)) void this.conversar();
     if (this.reencuentro) this.saludar();
   }
@@ -578,7 +616,7 @@ export class Mozos {
     const empieza = Math.random() < 0.7 ? 0 : 1;
     const lineas: Linea[] = [];
     const cuantas = Math.round(entre(FRASES));
-    const sigue = () => !this.dos.some((m) => m.charla.conversando) && this.separados < AL_LADO + 1.5;
+    const sigue = () => !this.dos[0].encargo && !this.dos.some((m) => m.charla.conversando) && this.separados < AL_LADO + 1.5;
     const pensar = (m: Mozo, otro: Mozo) => m.charla.pensar('conversa', turnosDe(m.quien, lineas), { entre: otro.quien, mudo: Math.min(this.lejos(m), this.lejos(otro)) > SE_OYE, oida: this.laNotan });
     this.hastaCharla = Infinity;
     try {

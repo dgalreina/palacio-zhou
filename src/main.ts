@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { crearAcabado } from './acabado';
 import { Ajustes } from './ajustes';
+import { Andas } from './andas';
+import { Salida } from './salida';
 import { podarArboles } from './arboles';
 import { alta, aPosta, elegirCalidad, movil, noPudo, renunciar, vigilarCalidad } from './calidad';
 import { CamaraOrbital } from './camara';
@@ -82,6 +84,10 @@ jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
 const encuentro = new Encuentro(charlas, gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas, mozos);
 const palanquin = new Mozos(charlas, mozos, tratos.slice(gente.length), gente.map((persona, i) => ({ quien: personajes[i].quien, persona })), jugadora.grupo.position, piezas, ronda, tratos[1], gente[1]);
+const andas = new Andas([mozos[0], mozos[1]]);
+bloques.push(andas.bloque);
+void palacio.then(() => andas.traer(escena.getObjectByName('palanquin')!));
+const salida = new Salida(andas, palanquin, ronda, gente[1], [mozos[0], mozos[1]], tratos[1], [tratos[2], tratos[3]], jugadora.grupo.position, () => [0, 1].map((i) => escena.getObjectByName(`hoja-sur-${i}`)!));
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda, palanquin);
 const rayos = new Rayos(escena);
@@ -95,7 +101,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, charlas, charla: tratos[0], vida, ronda, encuentro, informe } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, informe } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -171,7 +177,10 @@ async function prepararTodo() {
     avanzar(0.88 + (0.06 * (i + 1)) / lista.length);
     await respiro();
   }
+  // El palanquín se mueve: su sombra no se puede quedar guardada donde estaba al cargar.
+  andas.visible = false;
   sombraLejana(renderer, sol, () => acabado.render());
+  andas.visible = true;
   acabaPaso('sombras', 'primeros fotogramas');
   avanzar(0.94, 'Abriendo las puertas');
   await respiro();
@@ -215,10 +224,11 @@ renderer.setAnimationLoop(() => {
     encuentro.actualizar(dt);
     for (const v of vidas) v.actualizar(dt, jugadora);
     palanquin.actualizar(dt, jugadora);
+    salida.actualizar(dt);
   }
   // Mientras él anda no hay cara a cara: la cámara la sigue a ella.
   const enCara = charlas.enCara;
-  const interlocutor = enCara && !todos[tratos.indexOf(enCara)].caminante.andando ? enCara.sitio : undefined;
+  const interlocutor = enCara && !(salida.enMarcha && enCara !== tratos[0]) && !todos[tratos.indexOf(enCara)].caminante.andando ? enCara.sitio : undefined;
   jugadora.actualizar(camara.giro, dt, interlocutor);
   camara.actualizar(jugadora.grupo.position, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
   camara.camara.updateMatrixWorld();

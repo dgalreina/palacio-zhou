@@ -644,7 +644,10 @@ const muralla = (): Pieza[] => {
 /** Los otros palacios de dentro de la muralla. */
 const vecinos = [palacio2, palacio3, palacio5];
 
-export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...vecinos.flatMap((p) => p.piezas), ...arboles.map(tronco), ...palanquin(), ...muralla()];
+const andas = palanquin();
+/** Lo que ocupa el palanquín en su sitio. Al salir, src/andas.ts lo quita de en medio, y al volver lo pone. */
+export const posado: Pieza[] = [...andas, ...rodeo];
+export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...vecinos.flatMap((p) => p.piezas), ...arboles.map(tronco), ...andas, ...muralla()];
 /** Las escaleras que suben a las terrazas, y las rampas al piso alto, de punta a punta: un paso antes del primer peldaño y otro después del último. */
 const tramos = [mitad, ...vecinos].flatMap((p) =>
   p.escaleras.map(({ eje, sentido, centro, borde, largo, y0, y1 }) => {
