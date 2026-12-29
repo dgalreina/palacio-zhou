@@ -47,11 +47,10 @@ let desdeActual = 0;
 
 /** Un renglón en la lista, con lo que ha tardado si se sabe. */
 export function anotar(texto: string, s?: number) {
-  if (total) return;
   const renglon = `${coma(ahora()).padStart(6)}  ${texto}${s === undefined ? '' : ` · ${coma(s)} s`}`;
   renglones.push(renglon);
   sinMandar.push(renglon);
-  $('registro').textContent = renglones.slice(-RENGLONES).join('\n');
+  if (!total) $('registro').textContent = renglones.slice(-RENGLONES).join('\n');
 }
 
 /** Acaba un paso y empieza otro. */

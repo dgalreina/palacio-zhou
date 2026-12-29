@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { uniform, float, attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { con, HOJAS_NORMAL } from './acabado';
 import { arrugar } from './arrugas';
+import { aDistancia } from './ligero';
 import type { Ambiente } from './luz';
 import { MaterialPelo, MaterialPiel } from './vivo';
 
@@ -305,6 +306,7 @@ export class Figura {
   /** Pelos sueltos semitransparentes: solo se aprecian de cerca. */
   private readonly puntas: THREE.Object3D[] = [];
   private readonly mechones: THREE.Object3D[] = [];
+  private readonly piezas = new Set<THREE.BufferGeometry>();
   /** La melena del príncipe cuelga sin nada debajo: de lejos no se puede quitar. */
   private suelta = false;
   /** Hasta dónde se dibuja cada zapato de ella, izquierdo y derecho. */
@@ -332,6 +334,7 @@ export class Figura {
           if (material.name in DETRAS) retirar(material, DETRAS[material.name]!);
           if (maquillada && material.name === 'zapato') material.maskNode = positionLocal.y.lessThan(mix(this.zapatos[1]!.alto, this.zapatos[0]!.alto, step(0, positionGeometry.x)));
           material.envNode = ambiente.nodo;
+          material.forceSinglePass = true; // Por delante y por detrás de una vez: si no, lo transparente se prepara y se dibuja dos.
           hechos.set(original, material);
         }
         o.material = material;
@@ -352,6 +355,7 @@ export class Figura {
       }
     });
     for (const malla of pelo) this.suavizar(malla);
+    modelo.traverse((o) => o instanceof THREE.Mesh && this.piezas.add(o.geometry));
     if (maquillada) for (const z of this.zapatos) modelo.traverse((o) => {
       if (o.name.endsWith(`${z.lado}Foot`)) z.tobillo = o;
       if (o.name.endsWith(`${z.lado}ToeBase`)) z.punta = o;
@@ -386,6 +390,7 @@ export class Figura {
 
   /** Quita lo que a esa distancia no se nota. */
   detallar(distancia: number) {
+    for (const g of this.piezas) aDistancia(g, distancia);
     for (const malla of this.puntas) malla.visible = distancia < DISTANCIA_PUNTAS;
     for (const malla of this.mechones) malla.visible = this.suelta || distancia < DISTANCIA_MECHONES;
   }

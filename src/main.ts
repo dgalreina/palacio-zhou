@@ -5,12 +5,14 @@ import { podarArboles } from './arboles';
 import { alta, aPosta, elegirCalidad, movil, noPudo, renunciar, vigilarCalidad } from './calidad';
 import { CamaraOrbital } from './camara';
 import { paso } from './campo';
+import { mandarFallo } from './caja';
 import { Charlas } from './charla';
 import { abrir, anunciar, avanzar, compatible, fallar, romper } from './carga';
 import { Encuentro } from './encuentro';
 import { iniciarEntrada, leerMando } from './entrada';
 import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
+import { aligerar } from './ligero';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
 import { cargarCon, soltarDescompresor } from './modelos';
@@ -18,7 +20,7 @@ import { Mozos } from './mozos';
 import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
-import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
+import { anotar, contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
@@ -63,7 +65,9 @@ const { escena, lista: palacio } = crearEscena();
 const sol = escena.getObjectByName('sol') as THREE.DirectionalLight;
 const luces = new Luces(escena);
 const rutas = new Rutas([...piezas, ...rodeo]);
-const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
+/** Dan está arriba, en el salón: llega cuando ya se juega. */
+const dan = new Personaje(personajes[0], luces, rutas, !compatible);
+const gente = [dan, ...personajes.slice(1).map((puesto) => new Personaje(puesto, luces, rutas))];
 /** Los del palanquín. */
 const mozos = porteadores.map((puesto) => new Personaje(puesto, luces, rutas));
 const todos = [...gente, ...mozos];
@@ -96,7 +100,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, charlas, charla: tratos[0], vida, ronda, encuentro, informe } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, charlas, charla: tratos[0], vida, ronda, encuentro, informe, listos: () => ligeros } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -136,7 +140,7 @@ function tandas() {
 /** Dibuja una vez todo el palacio, también lo que no se ve, para que nada aparezca tarde ni dé tirones. */
 async function prepararTodo() {
   await Promise.all([palacio, jugadora.lista, ...todos.map((p) => p.lista)]);
-  soltarDescompresor();
+  if (!dan.ausente) soltarDescompresor();
   acabaPaso('abrir modelos', 'luces');
   const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
   for (const p of personas) p.visible = false;
@@ -177,6 +181,57 @@ async function prepararTodo() {
   for (const o of ocultables) o.frustumCulled = true;
 }
 await prepararTodo();
+
+/** Lo que la gráfica prepara mientras se juega. */
+const enCamino = new Set<Promise<unknown>>();
+/**
+ * Con el juego en marcha, lo nuevo no se dibuja hasta que la gráfica tiene listo su programa, en vez de parar la imagen para
+ * esperarlo. Three.js ya sabe hacerlo con los materiales; con las sombras hay que pedírselo.
+ */
+function sinParar() {
+  const { _pipelines: programas } = renderer as unknown as { _pipelines: { getForRender(que: unknown, promesas?: Promise<unknown>[] | null): unknown } };
+  const pedir = programas.getForRender;
+  programas.getForRender = (que, promesas = null) => {
+    if (promesas) return pedir.call(programas, que, promesas);
+    const suyas: Promise<unknown>[] = [];
+    const programa = pedir.call(programas, que, suyas);
+    for (const p of suyas) enCamino.add(p.finally(() => enCamino.delete(p)));
+    return programa;
+  };
+}
+
+/** Se calculan una vez para cada uno. */
+async function versionesLigeras(de: Personaje[]) {
+  const listas = (renderer as unknown as { _attributes: { delete(lista: THREE.BufferAttribute): void } })._attributes;
+  await medir('Versiones ligeras', () => aligerar(de.map((p) => p.grupo), (lista) => listas.delete(lista)));
+}
+
+/** El peor fotograma mientras llega Dan, y cuántos se han notado. */
+let tirones: { peor: number; cuantos: number } | undefined;
+
+async function traerADan() {
+  sinParar();
+  tirones = { peor: 0, cuantos: 0 };
+  await medir('Traer a Dan', async () => {
+    await dan.traer();
+    soltarDescompresor();
+    dan.grupo.visible = true;
+    const materiales = acabado.preparar(() => {}, dan.grupo);
+    dan.grupo.visible = false;
+    await materiales;
+    // Un par de fotogramas para que pida también sus sombras.
+    dan.calienta = true;
+    for (let i = 0; i < 3; i++) await respiro();
+    dan.calienta = false;
+    while (enCamino.size) await Promise.all(enCamino);
+  });
+  anotar(`Dan ya está · ${tirones.cuantos} tirones, el peor`, tirones.peor);
+  tirones = undefined;
+  danListo = true;
+}
+let danListo = false;
+/** Ya no queda nada por traer. */
+let ligeros = false;
 const montes = escena.getObjectByName('montes')!;
 
 /**
@@ -195,10 +250,19 @@ function abrirPuertas() {
   avanzar(0.94 + 0.015 * seguidas);
   if (seguidas < FLUIDAS && ahora - empieza < ESPERA_MAXIMA) return;
   abrir();
+  // Primero las versiones ligeras de los que ya están: así va más suelto mientras llega él.
+  void versionesLigeras(todos.filter((p) => p !== dan || !dan.ausente))
+    .then(() => (dan.ausente ? traerADan() : undefined))
+    .then(() => versionesLigeras([dan]))
+    .then(() => (ligeros = true))
+    .catch((error) => mandarFallo(error)); // Sin ellas, o sin él, se puede jugar.
   if (noPudo) anunciar('La calidad alta era demasiado para este aparato · vuelve la normal', () => {}, 8);
   cargando = false;
 }
 let cargando = true;
+
+/** Un fotograma más largo que esto se nota, en segundos. */
+const TIRON = 0.2;
 
 const vista = new THREE.Frustum();
 const proyeccion = new THREE.Matrix4();
@@ -207,12 +271,17 @@ renderer.setAnimationLoop(() => {
   reloj.update();
   // Tope para que una pausa larga (pestaña oculta) no provoque un salto.
   const dt = Math.min(reloj.getDelta(), 0.1);
+  if (tirones && !document.hidden) {
+    tirones.peor = Math.max(tirones.peor, reloj.getDelta());
+    if (reloj.getDelta() > TIRON) tirones.cuantos++;
+  }
+  if (danListo && dan.ausente) dan.llegar(jugadora.grupo.position);
   leerMando(dt);
   if (!cargando) {
     nitidez.medir(reloj.getDelta());
     charlas.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);
     encuentro.actualizar(dt);
-    for (const v of vidas) v.actualizar(dt, jugadora);
+    for (const v of vidas) if (v !== vida || !dan.ausente) v.actualizar(dt, jugadora);
     palanquin.actualizar(dt, jugadora);
   }
   // Mientras él anda no hay cara a cara: la cámara la sigue a ella.
