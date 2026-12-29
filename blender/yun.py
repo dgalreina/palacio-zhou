@@ -179,6 +179,7 @@ def rematar(cuerpo, rig):
         if k > 0 and abs(w.co.x) < 0.16:
             w.co = w.co.lerp(antes.find_nearest(w.co)[0], float(k))
     cuerpo.data.update()
+    ajuar.despegar_cuello(cuerpo)
     medidas = rostro.Medidas(cuerpo)
     alas.pegar_orejas(cuerpo, medidas.ojo)
     casco = alas.peinar(cuerpo, rig, base.NACIMIENTO)

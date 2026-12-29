@@ -12,6 +12,8 @@ const ANDAR = 2.2;
 const DEPRISA = 6.2;
 /** A la que se animó la carrera: más deprisa, la zancada se acelera con ella. */
 const CARRERA = 4.5;
+/** La del paso con que se animó el andar. */
+const PASEO = 1.65;
 const RADIO = 0.3;
 const GRAVEDAD = 12;
 
@@ -31,6 +33,10 @@ export class Jugadora {
   private readonly ambiente: Ambiente;
   private mezclador?: THREE.AnimationMixer;
   private readonly acciones = new Map<string, THREE.AnimationAction>();
+  /** Lo que pesan andar (sobre el reposo) y correr (sobre andar), y por dónde va el paso, de 0 a 1: el mismo en los dos, o al mezclarlos las piernas se anulan. */
+  private anda = 0;
+  private corre = 0;
+  private fase = 0;
   private caida = 0;
   private readonly velocidad = new THREE.Vector3();
   private readonly pedida = new THREE.Vector3();
@@ -105,25 +111,31 @@ export class Jugadora {
     }
     for (const colgante of this.colgantes) colgante.actualizar(dt);
     this.arrastre?.actualizar();
+    this.figura?.pisar();
     this.parpadeo?.actualizar(dt);
   }
 
   /** Mezcla reposo, andar y correr según la velocidad. */
   private animar(dt: number) {
     if (!this.mezclador) return;
-    const { clamp, smoothstep } = THREE.MathUtils;
+    const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
     const rapidez = this.velocidad.length();
-    const andar = smoothstep(rapidez, 0, ANDAR * 0.7);
-    const correr = smoothstep(rapidez, ANDAR, DEPRISA);
+    if (this.anda < 0.03) this.fase = 0; // Arranca con los pies juntos.
+    // Más despacio que la velocidad: si no, los brazos pasan de recogidos a la carrera en un tirón.
+    const andar = (this.anda = damp(this.anda, smoothstep(rapidez, 0, ANDAR * 0.7), 9, dt));
+    const correr = (this.corre = damp(this.corre, smoothstep(rapidez, ANDAR, DEPRISA), 7, dt));
     this.acciones.get('Reposo')?.setEffectiveWeight(1 - andar);
-    this.acciones
-      .get('Andar')
-      ?.setEffectiveWeight(andar * (1 - correr))
-      .setEffectiveTimeScale(clamp(rapidez / ANDAR, 0.5, 1.3));
-    this.acciones
-      .get('Correr')
-      ?.setEffectiveWeight(andar * correr)
-      .setEffectiveTimeScale(clamp(rapidez / CARRERA, 0.8, 1.3));
+    const pasos = [
+      { accion: this.acciones.get('Andar'), peso: andar * (1 - correr), ritmo: clamp(rapidez / PASEO, 0.5, 1.3) },
+      { accion: this.acciones.get('Correr'), peso: andar * correr, ritmo: clamp(rapidez / CARRERA, 0.8, 1.3) },
+    ] as const;
+    const [a, c] = pasos.map(({ accion, ritmo }) => (accion ? ritmo / accion.getClip().duration : 0)) as [number, number];
+    this.fase = (this.fase + dt * lerp(a, c, correr)) % 1;
+    for (const { accion, peso } of pasos) {
+      if (!accion) continue;
+      accion.setEffectiveWeight(peso).setEffectiveTimeScale(0);
+      accion.time = this.fase * accion.getClip().duration;
+    }
     this.mezclador.update(dt);
   }
 

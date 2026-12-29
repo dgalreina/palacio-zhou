@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { uniform, float, attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { con, HOJAS_NORMAL } from './acabado';
 import { arrugar } from './arrugas';
 import type { Ambiente } from './luz';
@@ -158,6 +158,9 @@ function velar(gasa: THREE.MeshStandardNodeMaterial) {
 const DETRAS: Record<string, number> = { falda: 0.045, gasa: 0.034, hilo: 0.0325, lazo: 0.025 };
 /** El bajo tapa los zapatos desde aquí: por encima no se dibujan, que al levantar el talón atravesarían la tela. */
 const ALTO_ZAPATO = 0.065;
+/** Con el pie en el aire no se dibuja nada: quedaba una rodaja de suela flotando. Alturas del tobillo y de la punta, en metros. */
+const TOBILLO_ALTO = [0.13, 0.17] as const;
+const PUNTA_ALTA = [0.095, 0.125] as const;
 
 /** Aleja la tela a lo largo de la mirada: se ve en el mismo sitio y solo cambia quién tapa a quién. */
 function retirar(material: THREE.MeshStandardNodeMaterial, metros: number) {
@@ -292,6 +295,8 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
   return nuevo;
 }
 
+const sitio = new THREE.Vector3();
+
 /** Materiales de una persona, iluminados por el sitio donde está. */
 export class Figura {
   /** Pelos sueltos semitransparentes: solo se aprecian de cerca. */
@@ -299,8 +304,10 @@ export class Figura {
   private readonly mechones: THREE.Object3D[] = [];
   /** La melena del príncipe cuelga sin nada debajo: de lejos no se puede quitar. */
   private suelta = false;
+  /** Hasta dónde se dibuja cada zapato de ella, izquierdo y derecho. */
+  private readonly zapatos = ['Left', 'Right'].map((lado) => ({ lado, alto: uniform(ALTO_ZAPATO), tobillo: undefined as THREE.Object3D | undefined, punta: undefined as THREE.Object3D | undefined }));
 
-  constructor(modelo: THREE.Object3D, ambiente: Ambiente, maquillada = false, pliegues?: THREE.Texture) {
+  constructor(private readonly modelo: THREE.Object3D, ambiente: Ambiente, maquillada = false, pliegues?: THREE.Texture) {
     const pelo: THREE.Mesh[] = [];
     let negro = maquillada;
     modelo.traverse((o) => (negro ||= o instanceof THREE.Mesh && CURTIDA.test((o.material as THREE.Material).name)));
@@ -320,7 +327,7 @@ export class Figura {
           } else if (original.name === 'melena' && original.normalMap) material = peinar(original, negro, negro && !maquillada);
           else material = programable(original, maquillada, negro);
           if (material.name in DETRAS) retirar(material, DETRAS[material.name]!);
-          if (maquillada && material.name === 'zapato') material.maskNode = positionLocal.y.lessThan(ALTO_ZAPATO);
+          if (maquillada && material.name === 'zapato') material.maskNode = positionLocal.y.lessThan(mix(this.zapatos[1]!.alto, this.zapatos[0]!.alto, step(0, positionGeometry.x)));
           material.envNode = ambiente.nodo;
           hechos.set(original, material);
         }
@@ -342,6 +349,18 @@ export class Figura {
       }
     });
     for (const malla of pelo) this.suavizar(malla);
+    if (maquillada) for (const z of this.zapatos) modelo.traverse((o) => {
+      if (o.name.endsWith(`${z.lado}Foot`)) z.tobillo = o;
+      if (o.name.endsWith(`${z.lado}ToeBase`)) z.punta = o;
+    });
+  }
+
+  /** Tras cada paso: esconde el zapato que va por el aire. */
+  pisar() {
+    const alza = (hueso: THREE.Object3D, [de, a]: readonly [number, number]) => THREE.MathUtils.smoothstep(this.modelo.worldToLocal(hueso.getWorldPosition(sitio)).y, de, a);
+    for (const { alto, tobillo, punta } of this.zapatos) {
+      if (tobillo && punta) alto.value = ALTO_ZAPATO * (1 - alza(tobillo, TOBILLO_ALTO)) * (1 - alza(punta, PUNTA_ALTA));
+    }
   }
 
   /**
