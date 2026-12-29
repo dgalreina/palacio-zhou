@@ -116,7 +116,7 @@ function cerrar(g: THREE.BufferGeometry, { x0, alto, bajo }: Ojo, fondo: number,
 
 /** Hace que alguien parpadee: mide sus párpados una vez y luego los mueve a ratos. */
 export class Parpadeo {
-  private readonly mallas: { formas: number[]; cual: number }[] = [];
+  private readonly mallas: { malla: THREE.Mesh; cual: number }[] = [];
   private espera = randFloat(1, 4);
   private marcha = Infinity;
   /** De 0 a 1, lo cerrados que los lleva por la cara que pone; en negativo, muy abiertos. */
@@ -142,7 +142,7 @@ export class Parpadeo {
       formas.push(forma);
       malla.geometry.morphTargetsRelative = true;
       malla.updateMorphTargets();
-      this.mallas.push({ formas: malla.morphTargetInfluences!, cual: formas.length - 1 });
+      this.mallas.push({ malla, cual: formas.length - 1 });
     }
   }
 
@@ -156,6 +156,7 @@ export class Parpadeo {
     }
     const t = this.marcha;
     const cierra = t < BAJA ? smoothstep(t, 0, BAJA) : 1 - smoothstep(t, BAJA + CERRADO, BAJA + CERRADO + SUBE);
-    for (const { formas, cual } of this.mallas) formas[cual] = this.entorna + (1 - this.entorna) * cierra;
+    // La lista se pide cada vez: al sumarle las expresiones (src/semblante.ts), la malla estrena otra.
+    for (const { malla, cual } of this.mallas) malla.morphTargetInfluences![cual] = this.entorna + (1 - this.entorna) * cierra;
   }
 }

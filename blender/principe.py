@@ -60,11 +60,11 @@ RASGOS = {
 }
 LADOS = {"eye-scale-incr": 0.65, "eye-corner2-up": 0.15, "cheek-bones-incr": 0.35, "cheek-volume-decr": 0.20, "ear-scale-incr": 0.15,
          "upperarm-scale-horiz-decr": 0.4, "upperarm-scale-depth-decr": 0.3, "upperarm-shoulder-muscle-decr": 0.8}
-TONO = (214, 172, 148)
+TONO = (207, 167, 151)
 PIEL = "young_asian_male"
 ALTURA = 1.80
 
-APERTURA, SEPARA = (0.0133, 0.0052, 0.0031, 0.0042), 0.0034  # Ojos rasgados, de rabillo alto (ver rostro.APERTURA).
+APERTURA, SEPARA = (0.0133, 0.0052, 0.0036, 0.0042), 0.0034  # Ojos rasgados, de rabillo alto (ver rostro.APERTURA).
 VOLUMENES = (("o", 0.050, -0.021, 0.016, 0.011, 0.0013), ("b", 0.048, 0.010, 0.013, 0.017, -0.0012), ("m", 0.045, 0.024, 0.014, 0.016, 0.0013),
              ("m", 0.000, 0.008, 0.014, 0.011, 0.0010))  # Pómulo, mejilla, mandíbula y mentón (ver retrato.modelar).
 
@@ -72,15 +72,18 @@ VOLUMENES = (("o", 0.050, -0.021, 0.016, 0.011, 0.0013), ("b", 0.048, 0.010, 0.0
 class Barba(barba.Joven):
     """Bigote ralo y perilla corta: los pelos ya vienen pintados en la piel del retrato; estos les dan cuerpo de perfil."""
 
-    color = (0.075, 0.048, 0.037)
-    cuantos = (0, 900)
-    grueso = 0.25
-    tramos = 3
+    color = (0.050, 0.037, 0.031)
+    cuantos = (0, 1150)
+    mira_fuera = True
+    grueso = 0.34
+    tramos = 4
+    pelos, gordo = 3, 4.0
+    riza = 1.0
     largo_bigote = (0.0038, 0.0062)
     largo_perilla = (0.0022, 0.0085)
     ancho_perilla = 0.0280
-    junta = 0.22
-    hondo = 0.022
+    junta = 0.05
+    hondo = 0.034
     rugosidad = 0.75
 
     @staticmethod
@@ -91,7 +94,9 @@ class Barba(barba.Joven):
     @staticmethod
     def menton(A, alto, labio):
         s = rostro.suave
-        return s(0.0260, 0.0120, A + 0.45 * np.clip(alto - 0.006, 0, 1)) * s(0.0200, 0.0070, alto) * (alto > -0.004)
+        perilla = s(0.0260, 0.0120, A + 0.45 * np.clip(alto - 0.006, 0, 1)) * s(0.0200, 0.0070, alto) * (alto > -0.004)
+        baja = labio - alto  # Y el mechón de debajo del labio, que se afina hacia abajo.
+        return np.maximum(perilla, 0.8 * s(0.0095, 0.0015, A + 0.55 * np.clip(baja - 0.0115, 0, 1)) * s(0.0100, 0.0120, baja) * s(0.0215, 0.0160, baja))
 
     @staticmethod
     def acorta(x, alto):
@@ -117,9 +122,16 @@ def poner_cara(cuerpo, rig, suyo):
     rostro.afinar_malla(cuerpo)
     serie = np.array([w.co[:] for w in cuerpo.data.vertices])
     pestañas = next(o for o in bpy.data.objects if "eyelash" in o.name)
+
+    def ralas(p):  # Las de serie, en un ojo rasgado, se juntan en una raya negra como de lápiz.
+        p[:, :3] = p[:, :3] * 0.6 + np.array((0.075, 0.055, 0.048), np.float32)
+        p[:, 3] *= 0.8
+        return p
+
+    cortesano.retocar(pestañas, ralas)
     rostro.encuencar([cuerpo, pestañas], rostro.Medidas(cuerpo))
     parpados = rostro.Medidas(cuerpo).parpados()
-    rostro.ojos(rig, separa=SEPARA, tinte=(0.95, 0.85), hunde=rostro.HUNDE_OJO, castaño=True)
+    rostro.ojos(rig, separa=SEPARA, tinte=(0.95, 0.85), hunde=rostro.HUNDE_OJO, castaño="hondo")
     rostro.rasgar_ojos([cuerpo, pestañas], rostro.Medidas(cuerpo), parpados, APERTURA, SEPARA)
     retrato.modelar(cuerpo, rostro.Medidas(cuerpo), VOLUMENES)
     rostro.esconder_pestañas(pestañas, rostro.Medidas(cuerpo))
@@ -648,7 +660,7 @@ def main():
     centro = poner_cara(cuerpo, rig, suyo)
     medidas, casco = cabeza(cuerpo, rig, suyo, centro)
     encuellar(cuerpo, prendas)
-    coleta.cabellera(rig, centro, casco, tocado.Orejas(cuerpo, medidas.ojo), tras, suyo)
+    coleta.cabellera(rig, centro, casco, tocado.Orejas(cuerpo, medidas.ojo), tras, suyo, medidas.ojo)
     aligerar_todo(cuerpo, medidas)
     rig.data.pose_position = "POSE"
     bpy.context.view_layer.update()

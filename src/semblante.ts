@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, texture, uniform } from 'three/tsl';
+import { abs, attribute, exp, float, mix, positionGeometry, smoothstep as paso, texture, uniform, vec2, vec3 } from 'three/tsl';
 import type { Semblante } from '../servidor/charla';
 import { medidasCara } from './boca';
 
@@ -28,7 +28,7 @@ export const CARAS_ANIMO: Record<Semblante, Cara> = {
   // Contento, el entrecejo se abre: los retratos lo traen algo arrugado y sin eso parecían enfadados hasta riéndose.
   alegre: { sonrie: 0.85, cejas: 0.35, frunce: -0.55, entorna: 0.14, ladea: 2 },
   risa: { sonrie: 1.25, cejas: 0.45, frunce: -0.6, entorna: 0.42, boca: 0.42, baja: -4, ladea: 3 },
-  sorpresa: { cejas: 1.7, frunce: -0.7, entorna: -0.26, boca: 0.62, redonda: 0.95, baja: -3 },
+  sorpresa: { cejas: 1.7, frunce: -0.7, entorna: -0.1, boca: 0.62, redonda: 0.95, baja: -3 },
   pena: { arquea: 1.1, apena: 0.85, entorna: 0.24, baja: 6, ladea: 2 },
   preocupado: { arquea: 0.8, frunce: 0.4, apena: 0.35, aprieta: 0.3, baja: 2 },
   enfado: { frunce: 1.1, aprieta: 0.65, apena: 0.35, entorna: 0.16, baja: 3 },
@@ -36,14 +36,30 @@ export const CARAS_ANIMO: Record<Semblante, Cara> = {
   verguenza: { sonrie: 0.6, aprieta: 0.6, arquea: 0.7, frunce: -0.35, entorna: 0.46, baja: 10, aparta: -9, ladea: 3 },
 };
 
+/**
+ * Las de Dan. Sus cejas ya nacen caídas hacia la nariz: con las de todos parecía enfadado hasta contento, así que para
+ * alegrarse o apenarse abre antes el entrecejo. Y es contenido: sonríe con los ojos más que con la boca.
+ */
+const CARAS_DAN: Partial<Record<Semblante, Cara>> = {
+  alegre: { sonrie: 0.95, cejas: 0.65, frunce: -0.65, entorna: 0.2, boca: 0.12, ladea: 3 },
+  risa: { sonrie: 1.25, cejas: 0.75, frunce: -0.7, entorna: 0.34, boca: 0.42, baja: -4, ladea: 4 },
+  sorpresa: { cejas: 1.55, frunce: -0.75, entorna: -0.06, boca: 0.45, redonda: 0.5, baja: -3 },
+  pena: { arquea: 1.75, frunce: -0.3, apena: 1.25, entorna: 0.24, baja: 7, ladea: 4 },
+  preocupado: { arquea: 1.45, frunce: 0.4, apena: 0.6, aprieta: 0.4, baja: 3 },
+  enfado: { frunce: 1.45, aprieta: 0.9, apena: 0.7, entorna: 0.14, baja: 4 },
+};
+export const PROPIAS: Record<string, Partial<Record<Semblante, Cara>>> = { principe: CARAS_DAN };
+
 /** Cuántas veces a la mitad se reduce el dibujo de la piel para borrarle una arruga. */
 const BORRA = 4.5;
 /** Lo que se adelanta el bigote por cada metro que se mueve: si no, al sonreír asomaba la piel entre los pelos. */
 const PEINA = 0.45;
+/** Dónde está la comisura, desde el centro. */
+const COMISURA = 0.0205;
 const campana = (d: number, ancho: number) => Math.exp(-((d / ancho) ** 2));
 
-/** Lo que arrastra cada rasgo a un punto de la cara, en metros: `x`, desde el centro; `b`, sobre la línea de los labios; `c`, sobre las cejas. */
-function arrastre(x: number, b: number, c: number): Record<Rasgo, readonly [number, number, number]> {
+/** Lo que arrastra cada rasgo a un punto de la cara, en metros: `x`, desde el centro; `b`, sobre la línea de los labios; `c`, sobre las cejas. `franca`: la sonrisa le estira la boca y le sube las mejillas y el párpado de abajo, y la ceja se mueve entera, sin engordar. */
+function arrastre(x: number, b: number, c: number, franca = false): Record<Rasgo, readonly [number, number, number]> {
   const s = x < 0 ? -1 : 1;
   const a = Math.abs(x);
   const centro = smoothstep(a, 0, 0.012);
@@ -51,11 +67,22 @@ function arrastre(x: number, b: number, c: number): Record<Rasgo, readonly [numb
   const comisura = campana(Math.hypot(a - 0.0215, b * 0.9), 0.0135);
   const pomulo = campana(Math.hypot(a - 0.037, (b - 0.0235) * 1.05), 0.0135);
   const labios = campana(a, 0.024) * campana(b, 0.011);
-  const sonrisa = [s * (0.0048 * comisura + 0.001 * pomulo), 0.0054 * comisura + 0.0026 * pomulo, -0.0026 * comisura + 0.0026 * pomulo - 0.0012 * labios] as const;
+  const corto = [s * (0.0048 * comisura + 0.001 * pomulo), 0.0054 * comisura + 0.0026 * pomulo, -0.0026 * comisura + 0.0026 * pomulo - 0.0012 * labios] as const;
+  const boca = campana(b, 0.0125) * campana(Math.max(0, a - COMISURA), 0.0135);
+  const mejilla = campana(Math.hypot(a - 0.038, (b - 0.027) * 0.95), 0.0155);
+  const ojera = campana(a - 0.032, 0.0135) * campana(c + 0.0335, 0.0055);
+  const tira = Math.min(1, a / COMISURA);
+  const larga = [
+    s * (0.0056 * tira * boca + 0.0012 * mejilla),
+    0.0066 * tira ** 1.6 * boca - 0.0008 * Math.sign(b) * smoothstep(Math.abs(b), 0.001, 0.006) * labios + 0.0034 * mejilla + 0.0012 * ojera,
+    -0.0024 * tira ** 2 * boca - 0.0012 * labios + 0.0034 * mejilla + 0.0008 * ojera,
+  ] as const;
+  const sonrisa = franca ? larga : corto;
+  if (franca) c = Math.sign(c) * Math.max(0, Math.abs(c) - 0.0045);
   const derecha = smoothstep(-x, -0.006, 0.012);
   // La punta de dentro de la ceja y la ceja entera, con la frente que va detrás.
   const dentro = campana(a - 0.0125, 0.0115) * campana(c, c > 0 ? 0.017 : 0.0095);
-  const toda = campana(a - 0.029, 0.021) * campana(c, c > 0 ? 0.018 : 0.0135);
+  const toda = campana(a - 0.029, 0.021) * campana(c, c > 0 ? 0.018 : franca ? 0.0075 : 0.0135); // Más abajo tiraría del párpado.
   const cola = campana(a - 0.043, 0.014) * campana(c, c > 0 ? 0.015 : 0.009);
   return {
     sonrie: sonrisa,
@@ -79,12 +106,16 @@ export class Rostro {
   private readonly desde: number;
   /** De 0 a 1, lo que se le alisa el entrecejo. */
   private readonly liso = uniform(0);
+  /** De 0 a 1, lo que se le marcan el pliegue de la nariz a la boca y las dos rayas del entrecejo. */
+  private readonly surcos = uniform(new THREE.Vector2());
   private readonly pose = Object.fromEntries(CANALES.map((c) => [c, 0])) as Record<(typeof CANALES)[number], number>;
 
   constructor(
     modelo: THREE.Object3D,
     /** Lo que se le nota: 1 es lo normal. */
     private readonly viveza = 1,
+    /** Las caras que pone a su manera. */
+    private readonly suyas?: Partial<Record<Semblante, Cara>>,
   ) {
     const { cuerpo, barba, cara, ceja } = medidasCara(modelo)!;
     const entrecejo = new Float32Array(cuerpo.geometry.attributes.position!.count);
@@ -98,7 +129,7 @@ export class Rostro {
         if (y < 1.57 || y > 1.74 || z < 0.075) continue;
         // Hacia las sienes se apaga: que no tire de las orejas.
         const k = smoothstep(z, 0.075, 0.11);
-        const suyo = arrastre(x, y - 1.6095, y - ceja);
+        const suyo = arrastre(x, y - 1.6095, y - ceja, !!suyas);
         if (malla === cuerpo) entrecejo[i] = k * smoothstep(0.0115 - Math.abs(x), 0, 0.005) * campana(y - ceja - 0.004, 0.0135);
         RASGOS.forEach((r, f) => formas[f]!.set([(suyo[r][0] * k) / cara.estrecha, suyo[r][1] * k, (suyo[r][2] + (malla === cuerpo ? 0 : PEINA * Math.hypot(...suyo[r]))) * k], i * 3));
       }
@@ -111,6 +142,7 @@ export class Rostro {
     const cuanto = this.liso.mul(attribute<'float'>('entrecejo', 'float'));
     const [nitido, suave] = [texture(material.map!), texture(material.map!).bias(float(BORRA))];
     material.colorNode = (material.colorNode as THREE.Node<'vec4'>).add(suave.sub(nitido).mul(cuanto));
+    if (suyas) material.colorNode = (material.colorNode as THREE.Node<'vec4'>).mul(surcar(cara, ceja, this.surcos));
     for (const malla of mallas) malla.updateMorphTargets();
     this.formas = mallas.map((malla) => malla.morphTargetInfluences!);
   }
@@ -131,11 +163,30 @@ export class Rostro {
 
   /** `habla`: lo que se le abre la boca al hablar. Entonces no la aprieta. `hablando`: la boca la lleva la voz, y la cara la deja casi libre. */
   actualizar(dt: number, habla: number, hablando: boolean) {
-    const cara = CARAS_ANIMO[this.semblante];
+    const cara = this.suyas?.[this.semblante] ?? CARAS_ANIMO[this.semblante];
     for (const c of CANALES) this.pose[c] = damp(this.pose[c], (cara[c] ?? 0) * this.viveza * (hablando && /boca|redonda/.test(c) ? 0.2 : 1), /baja|ladea|aparta/.test(c) ? 3.2 : 6.5, dt);
     this.liso.value = THREE.MathUtils.clamp(-1.8 * this.pose.frunce, 0, 1);
+    this.surcos.value.set(THREE.MathUtils.clamp(this.pose.sonrie, 0, 1.5), THREE.MathUtils.clamp(this.pose.frunce * 0.6, 0, 1.2));
     for (const formas of this.formas) RASGOS.forEach((r, f) => (formas[this.desde + f] = this.pose[r] * (r === 'aprieta' ? 1 - Math.min(1, habla * 3) : 1)));
   }
+}
+
+/** Los pliegues que hace la piel con el gesto, más finos que su malla: se oscurecen punto a punto y se mueven con ella. */
+function surcar(cara: { sube: number; estrecha: number }, ceja: number, cuanto: THREE.Node<'vec2'>) {
+  const a = abs(positionGeometry.x.mul(cara.estrecha));
+  const y = positionGeometry.y.add(cara.sube);
+  const raya = (d: THREE.Node<'float'>, ancho: number) => exp(d.div(ancho).pow(2).negate());
+  // De la aleta de la nariz a un lado de la comisura, algo curvo.
+  const t = y.sub(1.6095 + 0.027).div(-0.029);
+  const sitio = mix(float(0.0165), float(0.0315), t).add(t.mul(t.oneMinus()).mul(0.008));
+  const d = a.sub(sitio);
+  // Nítido por el lado de la mejilla y difuminado hacia el labio.
+  const nariz = mix(raya(d, 0.0034), raya(d, 0.0016), paso(-0.0003, 0.0003, d)).mul(paso(-0.05, 0.22, t)).mul(paso(1.08, 0.6, t));
+  const c = y.sub(ceja);
+  const entrecejo = raya(a.sub(0.0062).sub(c.mul(0.12)), 0.0011).mul(raya(c.sub(0.003), 0.0075));
+  const sombra = vec2(nariz, entrecejo).mul(cuanto);
+  const delante = paso(0.075, 0.1, positionGeometry.z);
+  return mix(vec3(1), vec3(0.62, 0.45, 0.38), sombra.x.mul(0.26).add(sombra.y.mul(0.55)).mul(delante).clamp(0, 1));
 }
 
 /** Con la piel movida, la luz tiene que dar en ella de otra manera: sin esto, la sonrisa parecía pintada. */

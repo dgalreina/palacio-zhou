@@ -32,6 +32,9 @@ class Joven:
     hondo = 1.0  # Cuánto se puede alejar de la boca hacia el cuello, en metros.
     rugosidad = 0.62
     tramos = TRAMOS  # En cuántos trozos se dobla cada pelo.
+    pelos, gordo = 13, 1.0  # Cuántos pelos lleva dibujados cada mechón y lo gordos que son.
+    mira_fuera = False  # Cada pelo, de cara hacia donde mira su piel: de perfil, los de canto hacían bloques negros.
+    riza = 0.0  # Lo que cada pelo de la perilla va a su aire: se tuerce hacia un lado y se curva.
 
     @staticmethod
     def guia(W):
@@ -66,7 +69,7 @@ def densidad(X, Z, medidas, corte=Joven):
     return mejor, corte.menton(A, alto, medidas.boca - medidas.barbilla)
 
 
-def _textura(azar, color):
+def _textura(azar, color, pelos=13, gordo=1.0):
     """Mechones de una docena de pelos, de la raíz (arriba) a la punta, que se van juntando y acaban en aguja."""
     lado, alto = 128, 512
     alfa, tono = np.zeros((alto, lado * MECHONES), np.float32), np.ones((alto, lado * MECHONES), np.float32)
@@ -74,11 +77,11 @@ def _textura(azar, color):
     x = np.arange(lado)[None, :] / lado
     for m in range(MECHONES):
         zona = np.s_[:, m * lado:(m + 1) * lado]
-        for _ in range(13):
+        for _ in range(pelos):
             nace, acaba = azar.uniform(0.14, 0.86), azar.uniform(0.62, 1.0)
             sale = azar.uniform(0, 0.14)
             eje = 0.5 + (nace - 0.5) * (1 - 0.72 * t**1.3) + azar.normal(0, 0.035) * np.sin(3 * t + azar.uniform(0, 6))
-            ancho = 0.034 * azar.uniform(0.75, 1.2) * np.clip((acaba - t) / (0.65 * acaba), 0, 1) ** 0.7
+            ancho = 0.034 * gordo * azar.uniform(0.75, 1.2) * np.clip((acaba - t) / (0.65 * acaba), 0, 1) ** 0.7
             pelo = _suave(1.0, 0.25, np.abs(x - eje) / np.maximum(ancho, 1e-4)) * _suave(sale, sale + 0.12, t) * (t < acaba)
             encima = pelo > alfa[zona]
             tono[zona] = np.where(encima, azar.uniform(0.75, 1.25), tono[zona])
@@ -153,10 +156,14 @@ def crecer(cuerpo, rig, medidas, corte=Joven):
         # Unos de frente y otros algo de canto: si no, de perfil no tendría cuerpo.
         gira = np.clip(azar.normal(0, 0.6), -1.2, 1.2)
         lado = Vector((-np.cos(gira), np.sin(gira), 0))
+        if corte.mira_fuera:
+            gira += np.arctan2(n.x, -n.y)
+            lado = Vector((-np.cos(gira), -np.sin(gira), 0))
+        tuerce, curva = (corte.riza * (azar.normal(0, 0.45) + 25 * x), corte.riza * azar.normal(0, 0.75)) if corte.riza else (0, 0)
         puntos = []
         for k in range(corte.tramos + 1):
             t = k / corte.tramos
-            q = p + Vector((-corte.junta * x * t**1.2 + onda * t * t, 0, -largo * t)) + fuera * (0.0003 + largo * vuelo * t * (1.3 - t))
+            q = p + Vector((largo * (tuerce * t + curva * t * t), 0, 0)) + Vector((-corte.junta * x * t**1.2 + onda * t * t, 0, -largo * t)) + fuera * (0.0003 + largo * vuelo * t * (1.3 - t))
             # Mientras haya piel delante, por encima de ella.
             piel, base = en_piel(q.x, q.z)
             if piel is not None and piel.y < q.y + 0.0003 and piel.z > medidas.barbilla - 0.004:
@@ -178,7 +185,7 @@ def crecer(cuerpo, rig, medidas, corte=Joven):
     for r in raices:
         w = cuerpo.data.vertices[arbol.find(r)[1]]
         pesos.append({nombres[g.group][len(v.H):]: g.weight for g in w.groups if g.group in nombres and g.weight > 0.01})
-    mat = v.material("barba", v.imagen("barba", *_textura(azar, corte.color)), corte.rugosidad, alfa=True)
+    mat = v.material("barba", v.imagen("barba", *_textura(azar, corte.color, corte.pelos, corte.gordo)), corte.rugosidad, alfa=True)
     objeto = v.crear("pelo-barba", rig, vertices, caras, uvs, [mat], [0] * len(caras), pesos)
     capa = objeto.data.color_attributes.new("mechon", "FLOAT_COLOR", "POINT")
     capa.data.foreach_set("color", np.array(colores, np.float32).ravel())

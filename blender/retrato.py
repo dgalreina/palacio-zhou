@@ -168,6 +168,22 @@ def pintar(retrato, tono, aclara=0.75, frente=0.0, pelo=False, viva=0.0):
 
         if viva:
             cara.color[:] = avivar(cara.color.copy(), media, np.random.default_rng(8), viva, pecas=420)
+            # Las sombras de la foto vienen anaranjadas y el juego las suma a las suyas: al tono de la piel. Y el pelo de cejas y barba, ceniza. Los labios no.
+            c, alto_ = cara.color, cara.Z - medidas.ojo.z
+            l = c.mean(-1)
+            no_labio = suave(0.60, 0.50, (c[..., 0] - c[..., 1]) / np.maximum(c[..., 0], 0.02))
+            parpado = suave(0.016, 0.012, np.abs(alto_))
+            k = (0.65 * suave(0.95, 0.60, l / media.mean()) * no_labio)[..., None]
+            c = c * (1 - k) + l[..., None] * media / media.mean() * k
+            k = (0.70 * suave(0.78, 0.45, l / media.mean()) * no_labio * (1 - parpado) * np.maximum(suave(0.0, 0.004, alto_), suave(medidas.nariz, medidas.nariz - 0.004, cara.Z)))[..., None]
+            # El mechón de debajo del labio ya trae la sombra del labio, y el juego pone otra.
+            bajo = suave(0.017, 0.009, cara.A) * suave(medidas.boca - 0.007, medidas.boca - 0.011, cara.Z) * suave(medidas.boca - 0.026, medidas.boca - 0.019, cara.Z)
+            c = c * (1 + 0.9 * bajo * suave(0.75, 0.35, l / media.mean()))[..., None]
+            # Las pestañas de la foto se estiran sobre el borde del párpado de arriba y hacían una raya negra, como de lápiz.
+            borde = suave(0.0175, 0.0140, np.abs(cara.A - medidas.ojo.x)) * suave(0.0, 0.0015, alto_) * suave(0.0105, 0.0080, alto_) * suave(0.55, 0.20, l / media.mean())
+            c = c * (1 - borde[..., None]) + borde[..., None] * np.maximum(l, 0.05)[..., None] * 2.1 * np.array((1.28, 0.92, 0.80), np.float32)
+            l = c.mean(-1)
+            cara.color[:] = c * (1 - k) + 1.12 * l[..., None] * np.array((1.38, 0.88, 0.76), np.float32) * k
         fino = luz - _borrar(luz, 0.0012)
         cara.relieve += np.clip(fino * 2.2, -0.35, 0.35) * dentro
         xb, linea = medidas.linea_boca()

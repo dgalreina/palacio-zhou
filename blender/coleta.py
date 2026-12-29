@@ -238,6 +238,8 @@ def capa(rig, centro, suyo, medidas, malla, orejas, ancho=2048, alto=1024):
     luz = color.mean(-1)
     grande = borra(luz, 60)
     color = np.clip(color * ((np.median(luz) / np.clip(grande, 0.02, 1)) ** (0.45 * (1 - 0.8 * raiz[..., 0])))[..., None], 0.004, 1).astype(np.float32)
+    # Lo que mira al suelo, bajo el tupé y en la nuca, el juego ya lo oscurece: con la sombra de la foto encima salía casi negro.
+    color = np.clip(color * (1 + 0.55 * s(0.30, -0.45, Nf[..., 2]))[..., None], 0.004, 1).astype(np.float32)
     fino = np.clip((luz - borra(luz, 3)) / np.maximum(borra(luz, 12), 0.02), -0.6, 0.6)
     pende = (np.roll(fino, -1, 1) - np.roll(fino, 1, 1), np.roll(fino, -1, 0) - np.roll(fino, 1, 0))
     normal = np.dstack([-0.9 * pende[0], -0.9 * pende[1], np.ones_like(fino)])
@@ -262,10 +264,15 @@ def capa(rig, centro, suyo, medidas, malla, orejas, ancho=2048, alto=1024):
     return [[Vector(p) for p in fila] for fila in P]
 
 
-def cabellera(rig, centro, casco, orejas, tras, suyo):
+def cabellera(rig, centro, casco, orejas, tras, suyo, ojo):
     """`tras(x, z)`: por dónde va la espalda, ya vestida."""
     azar = np.random.default_rng(11)
-    mat = material_melena(*textura_mechones(azar, CENIZA, 0.28))
+    rgb, alfa, relieve = textura_mechones(azar, CENIZA, 0.10)
+    # Hebras claras y oscuras, como en lo peinado: con todas iguales la coleta parecía de otro pelo, liso y rojizo.
+    claro = rgb.mean(2, keepdims=True)
+    medio = np.concatenate([np.full((1, claro.shape[1] // len(TIRAS), 1), claro[:, k * claro.shape[1] // len(TIRAS):(k + 1) * claro.shape[1] // len(TIRAS)].mean()) for k in range(len(TIRAS))], 1)
+    rgb = (rgb * np.clip(claro / medio, 0.3, 2.2) ** 1.1).astype(np.float32)
+    mat = material_melena(rgb, alfa, relieve)
     mat.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.30
     alto, vuelta = len(casco), len(casco[0])
     vertices, caras, uvs, colores, reparto, normales = [], [], [], [], [], []
@@ -344,6 +351,30 @@ def cabellera(rig, centro, casco, orejas, tras, suyo):
             recogido(j, azar.uniform(0.024, 0.044), 5, azar.uniform(0.0002, 0.0009), azar.uniform(0.55, 0.95), sale, azar.uniform(0.1, 0.5), math.copysign(1.6, a) * v.suave(0.03, 0.35, abs(a)) + azar.normal(0, 0.8), 0.12, 9, azar.uniform(0.22, 0.45), azar.uniform(0, 0.0010), False)
         puestos += 1
 
+    # La patilla, pelo a pelo donde la foto de lado la tiene: solo pintada salía borrosa.
+    foto, en, _ = enfoques(suyo)[1]
+    claro = tono_piel(suyo).mean()
+    hechos = 0
+    for _ in range(9000):
+        if hechos >= 520:
+            break
+        s, y, z = azar.choice((-1, 1)), azar.uniform(0.035, 0.068), azar.uniform(-0.056, 0.012)  # Más atrás, lo oscuro es la sombra del lóbulo.
+        px = en(np.zeros(1), np.array([y]), np.array([z]))
+        if retrato._leer(foto, px[:, 0], px[:, 1]).mean() > 0.42 * claro:
+            continue
+        largo, cae, guia = azar.uniform(0.006, 0.012), azar.normal(0.10, 0.16), []
+        curva = azar.normal(0, 0.42)
+        for i in range(6):
+            t = i / 5
+            toca = orejas.craneo.ray_cast(Vector((s * 0.2, ojo.y + y + largo * (cae * t + curva * t * t), ojo.z + z - largo * t)), Vector((-s, 0, 0)), 0.2)
+            if not toca[0] or orejas.en(toca[0], 0.002) > 0.05:
+                break
+            guia.append(toca[0] + toca[1].normalized() * (1 if toca[1].x * s > 0 else -1) * (0.0002 + 0.0006 * t))
+        if len(guia) == 6:
+            tira(guia, lambda t: 0.00028 * (1 - 0.5 * t), 5, azar.uniform(0.60, 1.25), lambda t: 1.0, 0.12, True, 0)
+            hechos += 1
+    print("PATILLA", hechos)
+
     # --- 2 y 3. Lo que cae por la espalda.
     cadenas(rig, tras)
     debajo = v.arbol(bpy.data.objects["pelo-capa"])
@@ -385,15 +416,16 @@ def cabellera(rig, centro, casco, orejas, tras, suyo):
     caida = lambda t: 0.80 + 0.22 * v.suave(0, 0.12, t) - 0.10 * v.suave(0.18, 0.34, t) + 0.04 * math.sin(9 * t)
     fina = lambda gordo: (lambda t: gordo * (0.5 + 0.5 * v.suave(0, 0.15, t)) * (1 - 0.6 * v.suave(0.45, 1, t)))
     abanico = lambda k: vuelta * (0.5 + 0.120 * k)
+    # La capa de dentro es la que se ve de frente, a los lados del cuello: con el tono de fondo salía negra.
     for capa, (cuantas, separa) in enumerate(((70, 0.0005), (96, 0.0025), (110, 0.0045), (110, 0.0065), (100, 0.0085))):
         for k in range(cuantas):
             q = 2 * (k + azar.uniform(0.1, 0.9)) / cuantas - 1
             guia = desde_mono(abanico(q), 1.085 + azar.uniform(-0.04, 0.05) + 0.05 * q * q, separa * (1 - 0.75 * abs(q) ** 3) + azar.uniform(-0.0004, 0.001), azar.uniform(0.001, 0.004), 0.45 * abs(q) ** 2 * azar.random())
-            tira(guia, fina(azar.uniform(0.0050, 0.0075) if capa < 1 else azar.uniform(0.0020, 0.0042)), elige(FONDO if capa < 1 else (4, 5, 5)), (0.80 if capa < 1 else 0.86 + 0.02 * capa) * tono(0.025), caida, 0.96 if capa < 1 else azar.uniform(0.28, 0.45))
-    for k in range(620):  # Hebras finas por encima.
+            tira(guia, fina(azar.uniform(0.0050, 0.0075) if capa < 1 else azar.uniform(0.0020, 0.0042)), elige(FONDO if capa < 1 else (4, 5, 5)), (1.45 if capa < 1 else 0.90 + 0.03 * capa) * tono(0.17), caida, 0.96 if capa < 1 else azar.uniform(0.28, 0.45))
+    for k in range(1150):  # Hebras finas por encima, unas claras y otras oscuras: son las que se ven.
         q = azar.uniform(-1, 1)
-        guia = desde_mono(abanico(q), azar.uniform(1.04, 1.30), azar.uniform(0.0085, 0.0115), azar.uniform(0.001, 0.006), azar.uniform(0, 0.25), 17)
-        tira(guia, fina(azar.uniform(0.0006, 0.0014)), 5, azar.uniform(0.75, 1.4), caida, 0.14)
+        guia = desde_mono(abanico(q), azar.uniform(1.04, 1.30), azar.uniform(0.0085, 0.0115), azar.uniform(0.001, 0.006), azar.uniform(0, 0.25), 14)
+        tira(guia, fina(azar.uniform(0.0005, 0.0012)), 5, 0.98 * tono(0.36), caida, 0.12)
 
     objeto = v.crear("pelo-tiras", rig, vertices, caras, uvs, [mat], [0] * len(caras), reparto)
     objeto.data.color_attributes.new("mechon", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.array(colores, np.float32).ravel())

@@ -129,7 +129,7 @@ IRIS = 0.0067
 
 
 def textura_ojo(tinte=(1, 1), castaño=False):
-    """Ojo de frente: blanco con sombra del párpado, iris con fibras y un reflejo. `castaño`: iris menor y más claro, con la pupila a la vista."""
+    """Ojo de frente: blanco con sombra del párpado, iris con fibras y un reflejo. `castaño`: iris menor y más claro, con la pupila a la vista; «hondo», más parejo y sin aclararse por abajo, que al sol salía naranja."""
     n = 1024
     eje = ((np.arange(n) + 0.5) / n * 2 - 1) * RADIO_OJO[0]
     X, Z = np.meshgrid(eje, eje)
@@ -143,13 +143,16 @@ def textura_ojo(tinte=(1, 1), castaño=False):
         img[:] = img * (1 - m) + lineal(*rgb) * m
 
     capa(0.75 * suave(0.0085, 0.0155, np.abs(X)), 196, 128, 120)  # Rosado hacia los lagrimales.
-    q = r / (0.88 * IRIS if castaño else IRIS)
+    hondo = castaño == "hondo"
+    q = r / ((0.91 if hondo else 0.88) * IRIS if castaño else IRIS)
     fibras = sum(np.sin(ang * k + azar.uniform(0, 6)) for k in (23, 37, 58, 91)) / 4
     fondo, fibra, claro = ((44, 27, 19), (104, 66, 42), (146, 98, 62)) if castaño else ((34, 20, 17), (60, 37, 29), (104, 68, 50))
+    if hondo:
+        fondo, fibra, claro = (36, 25, 21), (80, 54, 43), (98, 69, 56)
     capa(suave(1.05, 0.90 if castaño else 0.95, q), *fondo)
     capa(suave(0.98, 0.72, q) * suave(0.30, 0.52, q) * (0.60 + 0.30 * fibras), *fibra)
     # Por abajo el iris se aclara: es lo que le da profundidad.
-    capa(0.55 * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), *claro)
+    capa((0.35 if hondo else 0.55) * suave(0.92, 0.70, q) * suave(0.36, 0.55, q) * suave(0.1, -0.9, Z / IRIS), *claro)
     capa(suave(0.46, 0.38, q), 5, 4, 5)
     capa((0.62 if castaño else 0.78) * suave(-0.0012, 0.0052, Z), 40, 22, 22)  # Sombra del párpado de arriba.
     img *= np.where(q < 1.02, *tinte)[..., None].astype(np.float32)
@@ -567,7 +570,7 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
         raiz = (1 if bajo_pelo else 0 if fotos else v.suave(orilla, 0, lejos)) if w.co.z > medidas.nariz else 0
         if patillas:
             raiz = max(raiz, patillas(w.co))
-        calido = v.suave(medidas.barbilla + 0.01, medidas.barbilla - 0.03, w.co.z)
+        calido = 0 if despeja else v.suave(medidas.barbilla + 0.01, medidas.barbilla - 0.03, w.co.z)  # Con cuello a la vista salía anaranjado.
         # Lo que queda detrás de los labios, a oscuras.
         dentro = abs(w.co.x) < medidas.semiboca and abs(w.co.z - medidas.boca) < 0.012
         dentro = dentro and 0.0045 < w.co.y - medidas.fondo(w.co.x, w.co.z) < 0.115  # Y no la nuca.
@@ -670,7 +673,7 @@ def hornear(cuerpo, medidas, tono, raices, eje_pelo, color_pelo, pintar=pintar, 
         fuerza = nodo("ShaderNodeMix", [(0, cuanto), (2, fuerza), (3, suyos.outputs[2])], data_type="FLOAT").outputs[0]
     if despeja:
         fuerza = cuenta("MULTIPLY", fuerza, cuenta("SUBTRACT", 1.0, cuenta("MULTIPLY", raiz, despeja)))
-    color = mezcla(fuerza, color, mezcla(oclusion.outputs["AO"], (0.30, 0.10, 0.075, 1), (1, 1, 1, 1)), "MULTIPLY")
+    color = mezcla(fuerza, color, mezcla(oclusion.outputs["AO"], (0.32, 0.20, 0.17, 1) if despeja else (0.30, 0.10, 0.075, 1), (1, 1, 1, 1)), "MULTIPLY")
 
     color = mezcla(marca.outputs["Alpha"], color, (0.030, 0.004, 0.005, 1))
 

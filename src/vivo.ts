@@ -74,6 +74,7 @@ class LuzPelo extends THREE.PhysicalLightingModel {
     private readonly hebras: number,
     private readonly lustre: number,
     private readonly vuelta: number,
+    private readonly alSol: Vec3,
   ) {
     super();
   }
@@ -83,7 +84,7 @@ class LuzPelo extends THREE.PhysicalLightingModel {
     // El pelo es un cilindro: refleja la luz en una banda atravesada a la hebra, no en una mancha.
     // Si la malla trae su tangente, corre suave por ella; si no, cada triángulo da la suya.
     const hebra = bitangentView as unknown as Vec3;
-    const color = diffuseColor.rgb;
+    const color = diffuseColor.rgb.mul(this.alSol) as Vec3;
     const medio = direccion.add(positionViewDirection).normalize();
     const banda = (corre: THREE.Node<'float'>, cierra: number) => {
       const eje = hebra.add(normalView.mul(corre)).normalize();
@@ -130,8 +131,10 @@ export class MaterialPelo extends THREE.MeshStandardNodeMaterial {
   lustre = 1;
   /** Cuánto da la vuelta la luz hacia la parte en sombra. */
   vuelta = 0.3;
+  /** Lo que cambia su color a la luz directa: si se aclara para la sombra, al sol hay que deshacerlo. */
+  alSol: Vec3 = vec3(1);
 
   override setupLightingModel() {
-    return new LuzPelo(this.hebras, this.lustre, this.vuelta);
+    return new LuzPelo(this.hebras, this.lustre, this.vuelta, this.alSol);
   }
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { float, attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { con, HOJAS_NORMAL } from './acabado';
 import { arrugar } from './arrugas';
 import type { Ambiente } from './luz';
@@ -11,6 +11,11 @@ const HEBRAS_NEGRO = 24;
 const LUSTRE_NEGRO = 0.55;
 /** Y el de él, castaño oscuro. */
 const HEBRAS_CASTANO = 7;
+/** El color que gana, por dentro, el pelo castaño que cuelga: algo más claro y cálido. */
+const TRASLUZ = [1.75, 1.42, 1.2] as const;
+/** El tono de esas tiras de dentro y lo que les llega del sol, que la cabeza y el cuello tapan en parte. */
+const TINTE_DENTRO = 1.3;
+const SOL_DENTRO = 0.6;
 /** Más lejos basta el pelo liso que hay debajo de los mechones. */
 const DISTANCIA_MECHONES = 14;
 /** Repeticiones de la trama en la textura de la ropa: hilos de medio milímetro. */
@@ -183,10 +188,28 @@ function peinar(material: THREE.MeshStandardMaterial, negro: boolean, canoso: bo
   pelo.name = material.name;
   if (pelo instanceof MaterialPelo) {
     if (negro) ennegrecer(pelo);
-    else pelo.hebras = HEBRAS_CASTANO;
+    else {
+      // Como lo peinado (`pelo-capa`): si no, la coleta salía rubia al sol y negra a la sombra.
+      pelo.hebras = HEBRAS_CASTANO;
+      pelo.lustre = 0.45;
+      pelo.vuelta = 0.22;
+    }
   }
   const normal = normalMap(texture(material.normalMap!), vec2(material.normalScale.x, material.normalScale.y)).mul(faceDirection);
   pelo.normalNode = vec3(normal.xy, normal.z.abs());
+  if (!negro && material.map) {
+    // Vista de frente, de la coleta se ve la cara de dentro, a la sombra de la cabeza: el pelo claro deja pasar algo de luz, y sin ella salía negra.
+    const dentro = smoothstep(0.25, -0.35, normalViewGeometry.z);
+    const mapa = texture(material.map);
+    pelo.vertexColors = false;
+    // Y las tiras de dentro se igualan de tono: donde se cruzan se veía el corte, y al sol parecían tablones.
+    const tinte = mix(attribute<'vec4'>('color').rgb, vec3(TINTE_DENTRO), dentro.mul(0.85));
+    const dibujo = mix(mapa.rgb, texture(material.map).bias(float(3)).rgb, dentro.mul(0.35));
+    const aclara = mix(vec3(1), vec3(...TRASLUZ), dentro);
+    pelo.colorNode = vec4(dibujo.mul(tinte).mul(aclara), mapa.a);
+    if (pelo instanceof MaterialPelo) pelo.alSol = vec3(mix(float(1), float(SOL_DENTRO), dentro)).div(aclara);
+    pelo.mrtNode = mrt({ normal: normalView.mul(HOJAS_NORMAL) }); // Entre tira y tira, la sombra de contacto hacía manchas.
+  }
   if (canoso && material.map) {
     // Una cana es más fina que un píxel: de lejos saldría a puntitos blancos y se funde en el tono medio del pelo.
     const lejos = smoothstep(1, 2.4, positionView.z.negate()).mul(0.93);
