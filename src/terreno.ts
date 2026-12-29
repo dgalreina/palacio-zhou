@@ -62,6 +62,10 @@ const alRio = (x: number, z: number) => Math.abs(z - curso(x) - 1.2 * Math.sin(x
 /** Lo que se aparta del patio. */
 export const lejosDelPatio = (x: number, z: number) => Math.hypot(Math.max(0, Math.abs(x) - PATIO.x), Math.max(0, z - PATIO.z1, PATIO.z0 - z));
 
+/** Donde se levanta el palacio 3: ahí la tierra está allanada y barrida. */
+export const SOLAR = { x0: -206, x1: -88, z0: -29, z1: 29 } as const;
+const alSolar = (x: number, z: number) => Math.hypot(Math.max(0, SOLAR.x0 - x, x - SOLAR.x1), Math.max(0, SOLAR.z0 - z, z - SOLAR.z1));
+
 /** Alrededor del patio: los otros patios, la cuesta y, pasada la muralla, la ladera y el llano. */
 function campo(x: number, z: number) {
   const lado = Math.abs(x);
@@ -69,7 +73,7 @@ function campo(x: number, z: number) {
   // El loess se desmorona en entrantes y salientes; por el camino baja derecho.
   const muerde = (6 * Math.sin(x * 0.021) + 4 * Math.sin(x * 0.073 + 1) + 2 * Math.sin(x * 0.19)) * suave(5, 22, lado);
   const ladera = LADERA.baja * suave(LADERA.desde + Math.max(0, muerde) * 0.6, LADERA.hasta + muerde, z);
-  const ondula = 0.13 * ondas(x, z) * suave(0, 10, lejosDelPatio(x, z)) * suave(2.5, 8, lado);
+  const ondula = 0.13 * ondas(x, z) * suave(0, 10, lejosDelPatio(x, z)) * suave(2.5, 8, lado) * suave(0, 8, alSolar(x, z));
   const lomas = z < MURALLA.z0 ? 2.5 * (ondas(x * 0.12, z * 0.12) + 0.35) * suave(MURALLA.z0 - 25, MURALLA.z0 - 180, z) : 0;
   return ondula + lomas - cuesta - ladera - RIO.hondo * suave(RIO.medio + 6, RIO.medio - 5, alRio(x, z));
 }
@@ -86,7 +90,7 @@ export function hierba(x: number, z: number) {
   const { x0, x1, z0, z1 } = MURALLA;
   const muro = Math.min(x - x0, x1 - x, z - z0, z1 - z);
   const patios = 0.45 * suave(0, 16, lejosDelPatio(x, z)) + 0.35 * suave(30, 52, z);
-  return Math.max(suave(15, 2, muro), patios) * suave(2, 4.5, Math.abs(x));
+  return Math.max(suave(15, 2, muro), patios) * suave(2, 4.5, Math.abs(x)) * suave(0, 5, alSolar(x, z));
 }
 
 /** De la muralla no se sale: la detiene el muro, y esto es por si acaso. */

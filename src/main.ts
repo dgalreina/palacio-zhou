@@ -8,7 +8,7 @@ import { Charlas } from './charla';
 import { abrir, anunciar, avanzar, compatible, fallar, romper } from './carga';
 import { Encuentro } from './encuentro';
 import { iniciarEntrada, leerMando } from './entrada';
-import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
+import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, seguirSombra, sombraLejana, SOL_DESDE_DENTRO, SOL_FUERZA } from './escena';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
@@ -171,6 +171,7 @@ async function prepararTodo() {
     avanzar(0.88 + (0.06 * (i + 1)) / lista.length);
     await respiro();
   }
+  sombraLejana(renderer, sol, () => acabado.render());
   acabaPaso('sombras', 'primeros fotogramas');
   avanzar(0.94, 'Abriendo las puertas');
   await respiro();

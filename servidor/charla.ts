@@ -515,7 +515,7 @@ ${LUGARES.filter((l) => !RONDA.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < 6 
 const SALIDAS = ESPERA.filter((l) => l.lejos);
 
 const DE_PIE = `- Es una tarde de otoño seca y de sol. Vuestro sitio, el de los dos, es junto al palanquín, al lado del camino del sur, a la entrada del palacio. A ratos das unos pasos, te pones en cuclillas, miras las varas o te asomas a la cuesta a mirar el río. El palanquín no se deja nunca solo: uno de los dos se queda siempre con él, y el otro puede alejarse.
-- No entráis en el palacio, ni subís a la terraza ni pasáis por debajo: si te lo pide, le dices que ahí no pasas, sin pena. No le traes, le das ni le enseñas nada que no esté ya en el sitio.
+- No entráis en los palacios, ni en este ni en el de poniente, ni subís a sus terrazas ni pasáis por debajo: si te lo pide, le dices que ahí no pasas, sin pena. No le traes, le das ni le enseñas nada que no esté ya en el sitio.
 - Por los patios, hasta la muralla, sí puedes ir con ella, o llevarla tú, y te gusta. Las puertas de la muralla están cerradas esta tarde: no le prometes sacarla. Estos son los sitios, con su nombre corto entre corchetes:
 ${SALIDAS.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
 - Cuando decidas moverte, acaba tu respuesta con una de estas marcas, sola, después de lo que dices. Sin la marca no te mueves, así que no digas que vas si no la pones:

@@ -1,6 +1,7 @@
 // Vuelca a JSON la mitad oeste de src/plano.ts para que la lea blender/palacio.py.
 import { writeFileSync } from 'node:fs';
 import { mitad, RECINTO, SALON } from '../src/plano.ts';
+import { palacio3 } from '../src/palacio3.ts';
 import { CAMINO, hierba, hondura, terreno } from '../src/terreno.ts';
 
 /** De `a` a `b` en pasos de más o menos `paso`. */
@@ -13,4 +14,5 @@ const tramos = linea(RECINTO.z0, RECINTO.z1, 0.5);
 const camino = { ...CAMINO, zs: tramos, y: tramos.map((z) => -hondura(z)) };
 
 writeFileSync(new URL('./plano.json', import.meta.url), JSON.stringify({ ...mitad, salon: SALON, recinto: { ...RECINTO, x1: 0 }, patio, camino }, null, 1));
+writeFileSync(new URL('./plano3.json', import.meta.url), JSON.stringify(palacio3, null, 1));
 console.log(`${mitad.piezas.length} piezas, ${mitad.tejados.length} tejados, ${mitad.faldones.length} faldones`);

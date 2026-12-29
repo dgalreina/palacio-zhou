@@ -1,6 +1,10 @@
 import type { Quien } from '../servidor/personas';
-import type { Bloque } from './colisiones';
 import { CAMINO, MURALLA, PATIO, PUERTA, terreno } from './terreno.ts';
+import { palacio3 } from './palacio3.ts';
+import { alero, baranda, bloque, bronce, columna, cubierta, escalinata, fachada, GROSOR, hilera, muro, nueva, planta, PRETIL, suelo, tramo, trazar, viga, X, Z } from './trazado.ts';
+import type { Alero, Forma, Pieza, Planta, Puerta, Punto, Rango, Remate } from './trazado.ts';
+
+export type * from './trazado.ts';
 
 // Plano del palacio nº 1 de Xianyang (Qin), según la reconstrucción de Yang Hongxun, en metros.
 // Son dos mitades en espejo unidas por un puente: aquí se describe la del oeste, que es la excavada.
@@ -9,164 +13,16 @@ import { CAMINO, MURALLA, PATIO, PUERTA, terreno } from './terreno.ts';
 // frente. En el juego, este es +X, norte es -Z y el eje de simetría es x = 0.
 // Aquí están las colisiones; blender/palacio.py viste estas mismas medidas.
 
-type Rango = [number, number];
-type Punto = [number, number];
-
 /** Distancia del borde oeste de la terraza al eje de simetría. */
 const EJE = 62.8;
 const FRENTE = -17;
-const X = (u: number) => u - EJE;
-const Z = (v: number) => FRENTE - v;
 
-export type Forma =
-  | 'columna'
-  | 'ding'
-  | 'lampara'
-  | 'peldano'
-  | 'baranda'
-  | 'muro'
-  | 'dintel'
-  | 'techo'
-  | 'estrado'
-  | 'asiento'
-  | 'biombo'
-  | 'dosel'
-  | 'estera'
-  | 'mesa'
-  | 'hu'
-  | 'campanas'
-  | 'citara'
-  | 'zocalo'
-  /** Solo estorba: lo que se ve de ella lo ponen las fachadas, los suelos y los tejados. */
-  | 'oculta';
-
-export interface Pieza extends Bloque {
-  forma: Forma;
-}
-
-export interface Planta {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-}
-
-/** Tejado a cuatro aguas; `apoyo` son los muros que lo sostienen y `losa`, lo que mide el techo de debajo. */
-export interface Tejado extends Planta {
-  y: number;
-  alto: number;
-  losa: number;
-  apoyo: Planta;
-  /** Si por dentro se ve la armadura, lo que abarca. */
-  abierto?: Planta;
-}
-
-/** Rampa entre dos paredes: sube de `pie` a `alto`, sigue llana hasta `fondo` y sale por unos escalones hacia +X. */
-export interface Rampa {
-  x0: number;
-  x1: number;
-  entrada: number;
-  pie: number;
-  alto: number;
-  fondo: number;
-  y0: number;
-  y1: number;
-  techo: Rango;
-  escalones: { z1: number; huella: number; alza: number; cuantos: number };
-}
-
-/** Cómo acaba un faldón: en una esquina que sale, en una que entra, cortado a plomo o contra una pared. */
-type Remate = 'esquina' | 'valle' | 'recto' | 'pared';
-
-/** Faldón de teja que baja de la línea `cima` al alero `borde`. */
-export interface Faldon {
-  borde: [Punto, Punto];
-  cima: [Punto, Punto];
-  dentro: Punto;
-  remates: [Remate, Remate];
-  y: number;
-  alto: number;
-  /** Se ve por debajo, desde los porches: lleva sus pares. */
-  visto?: boolean;
-  /** Dónde acaba el techo plano y se ve el tejado por dentro: ahí se cierra con un tablero. */
-  cortes?: number[];
-}
-
-/** Dos paños de seda recogidos a los lados de una puerta; `cara` es la de la pared y `fuera`, hacia dónde mira. */
-export interface Cortina {
-  centro: number;
-  ancho: number;
-  cara: number;
-  fuera: 1 | -1;
-  y: number;
-  alto: number;
-}
-
-/** Pared encalada con postes; `fuera` es hacia dónde mira a través de su eje. */
-export interface Fachada {
-  eje: 'x' | 'z';
-  desde: number;
-  hasta: number;
-  cara: number;
-  fuera: 1 | -1;
-  suelo: number;
-  techo: number;
-  /** Centro de cada puerta cerrada, a lo largo del eje. */
-  puertas: number[];
-}
-
-export interface Viga {
-  eje: 'x' | 'z';
-  desde: number;
-  hasta: number;
-  cara: number;
-  y0: number;
-  y1: number;
-  /** Dónde lleva un forro de bronce: sobre cada columna. */
-  herrajes: number[];
-}
-
-export interface Suelo extends Planta {
-  material: 'madera' | 'piso' | 'losas' | 'ladrillo' | 'cantos' | 'cinabrio';
-  y: number;
-}
-
-/** Escalinata que baja por `eje` hacia `sentido`; `borde` es el filo al que llega. */
-export interface Escalera {
-  eje: 'x' | 'z';
-  sentido: 1 | -1;
-  centro: number;
-  medio: number;
-  borde: number;
-  largo: number;
-  y0: number;
-  y1: number;
-  /** Con machones al pie: solo la grande, en las cortas no cabrían. */
-  machones: boolean;
-}
-
-interface Hueco {
-  centro: number;
-  ancho: number;
-}
-
-/** Vano por el que entra el sol, en un muro que corre a lo largo de `eje`; `alero`, hasta dónde sale el techo. */
-export interface Puerta extends Hueco {
-  eje: 'x' | 'z';
-  cara: number;
-  y: number;
-  alto: number;
-  alero: { hasta: number; y: number };
-}
-
-/** Candil de bronce en una pared; `dx` y `dz` dicen hacia dónde sale de ella. */
-export interface Candil {
-  x: number;
-  y: number;
-  z: number;
-  dx: number;
-  dz: number;
-}
+/** Lo que mide la mitad oeste; blender/palacio.py la construye y el juego le añade su reflejo. */
+export const mitad = nueva();
+trazar(mitad, -EJE, FRENTE);
+const { techado } = mitad;
+/** Vanos por los que entra el sol. */
+const sol: Puerta[] = [];
 
 /** Dónde está cada personaje. `giro` en radianes: 0 mira al sur (+Z). */
 export interface Puesto {
@@ -178,28 +34,6 @@ export interface Puesto {
   z: number;
   giro: number;
 }
-
-/** Lo que mide la mitad oeste; blender/palacio.py la construye y el juego le añade su reflejo. */
-export const mitad = {
-  piezas: [] as Pieza[],
-  cortinas: [] as Cortina[],
-  doseles: [] as Pieza[],
-  tejados: [] as Tejado[],
-  faldones: [] as Faldon[],
-  fachadas: [] as Fachada[],
-  vigas: [] as Viga[],
-  suelos: [] as Suelo[],
-  escaleras: [] as Escalera[],
-  rampas: [] as Rampa[],
-  candiles: [] as Candil[],
-};
-const sol: Puerta[] = [];
-/** Lo que queda a cubierto, para saber cuánta luz del cielo llega. */
-const techado: (Planta & { y: number })[] = [];
-
-const HUELLA = 0.35;
-const PRETIL = 0.32;
-const GROSOR = 0.5;
 
 // --- Alturas y contornos -------------------------------------------------------
 
@@ -221,8 +55,6 @@ const PUENTE: Rango = [13.7, 16.5];
 const SALON_FUERA = { u0: 18.25, u1: 32.65, v0: 10.6, v1: 23.6 };
 const CUARTOS = { u0: 3.7, u1: 10.6, v1: 31.8 };
 const CUARTO_ESTE = { u0: 33.1, u1: 43.8, v0: 7.8, v1: 13.8 };
-
-const planta = ([u0, u1]: Rango, [v0, v1]: Rango): Planta => ({ x0: X(u0), x1: X(u1), z0: Z(v1), z1: Z(v0) });
 
 /** El salón principal por dentro. */
 export const SALON = {
@@ -261,206 +93,8 @@ export const porteadores: Puesto[] = [
   { quien: 'shitou', modelo: 'shitou', x: 2.9, y: terreno(2.9, 10.4), z: 10.4, giro: -0.6 },
 ];
 
-// --- Piezas sueltas --------------------------------------------------------------
-
-function bloque(forma: Forma, u: Rango, [y0, y1]: Rango, v: Rango, dejaVer = false) {
-  mitad.piezas.push({ forma, ...planta(u, v), y0, y1, ...(dejaVer && { dejaVer }) });
-}
-
-function suelo(material: Suelo['material'], u: Rango, v: Rango, y: number) {
-  mitad.suelos.push({ material, ...planta(u, v), y });
-}
-
-const puestas = new Set<string>();
-function columna(u: number, v: number, y: number, alto: number, r = 0.15) {
-  const clave = [u, v, y].map((n) => n.toFixed(1)).join();
-  if (puestas.has(clave)) return; // Las de esquina son de dos lados a la vez.
-  puestas.add(clave);
-  bloque('columna', [u - r, u + r], [y, y + alto], [v - r, v + r], true);
-}
-
-const reparte = (a: number, b: number, paso: number) => {
-  const n = Math.max(1, Math.round(Math.abs(b - a) / paso));
-  return Array.from({ length: n + 1 }, (_, k) => a + ((b - a) * k) / n);
-};
-
-/** Un paso, para repartir por igual, o la lista de sitios, cuando hay escaleras o puertas que dejar libres. */
-type Sitios = number | number[];
-
-/** Hilera de columnas; devuelve sus sitios para que la viga ponga encima los bronces. */
-function hilera([u0, v0]: Punto, [u1, v1]: Punto, y: number, alto: number, sitios: Sitios = 3, r = 0.15) {
-  const enV = u0 === u1;
-  const donde = typeof sitios === 'number' ? (enV ? reparte(v0, v1, sitios) : reparte(u0, u1, sitios)) : sitios;
-  for (const s of donde) columna(enV ? u0 : s, enV ? s : v0, y, alto, r);
-  return donde;
-}
-
-function viga([u0, v0]: Punto, [u1, v1]: Punto, y0: number, y1: number, sitios: Sitios = 3) {
-  const enU = v0 === v1;
-  const [a, b] = enU ? [Math.min(u0, u1), Math.max(u0, u1)] : [Math.min(v0, v1), Math.max(v0, v1)];
-  const donde = typeof sitios === 'number' ? reparte(a + 0.3, b - 0.3, sitios) : sitios.filter((s) => s > a - 0.01 && s < b + 0.01);
-  const comun = { y0, y1, herrajes: donde.map(enU ? X : Z) };
-  if (enU) mitad.vigas.push({ eje: 'x', desde: X(Math.min(u0, u1)), hasta: X(Math.max(u0, u1)), cara: Z(v0), ...comun });
-  else mitad.vigas.push({ eje: 'z', desde: Z(Math.max(v0, v1)), hasta: Z(Math.min(v0, v1)), cara: X(u0), ...comun });
-}
-
-function baranda([u0, v0]: Punto, [u1, v1]: Punto, y: number) {
-  const g = 0.05;
-  const [u, v]: [Rango, Rango] = v0 === v1 ? [[Math.min(u0, u1), Math.max(u0, u1)], [v0 - g, v0 + g]] : [[u0 - g, u0 + g], [Math.min(v0, v1), Math.max(v0, v1)]];
-  bloque('baranda', u, [y, y + 0.85], v, true);
-}
-
-/** Pared recorrida de `a` a `b` dejando el edificio a la izquierda. */
-function fachada(a: Punto, b: Punto, suelo: number, techo: number, sitios: number[] = []) {
-  const [n1, n2] = normal(a, b);
-  const puertas = sitios.map(n1 === 0 ? X : Z);
-  mitad.fachadas.push(
-    n1 === 0
-      ? { eje: 'x', desde: X(Math.min(a[0], b[0])), hasta: X(Math.max(a[0], b[0])), cara: Z(a[1]), fuera: n2 < 0 ? 1 : -1, suelo, techo, puertas }
-      : { eje: 'z', desde: Z(Math.max(a[1], b[1])), hasta: Z(Math.min(a[1], b[1])), cara: X(a[0]), fuera: n1 > 0 ? 1 : -1, suelo, techo, puertas },
-  );
-}
-
-/** Hacia fuera, para quien recorre el contorno con el edificio a la izquierda. */
-const normal = (a: Punto, b: Punto): Punto => [Math.sign(b[1] - a[1]), -Math.sign(b[0] - a[0]) || 0];
-
-interface Alero {
-  /** Suelo, alto de las columnas y distancias de la pared a las columnas y al borde. */
-  y: number;
-  techo: number;
-  columnas: number;
-  vuelo: number;
-  /** Altura a la que el tejado toca la pared. */
-  arriba: number;
-  sitios?: number[];
-  visto?: boolean;
-  /** Tramo, a lo largo de `u`, sin techo plano: se ve el tejado por dentro. */
-  abierto?: Rango;
-}
-
-/** Galería contra una pared: columnas, viga, techo y faldón de teja. */
-function alero(a: Punto, b: Punto, remates: [Remate, Remate], { y, techo, columnas, vuelo, arriba, sitios, visto, abierto }: Alero) {
-  const n = normal(a, b);
-  const d: Punto = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
-  const alarga = (r: Remate, m: number) => (r === 'esquina' ? m : r === 'valle' ? -m : 0);
-  const linea = (m: number): [Punto, Punto] => [
-    [a[0] + n[0] * m - d[0] * alarga(remates[0], m), a[1] + n[1] * m - d[1] * alarga(remates[0], m)],
-    [b[0] + n[0] * m + d[0] * alarga(remates[1], m), b[1] + n[1] * m + d[1] * alarga(remates[1], m)],
-  ];
-  const [c0, c1] = linea(columnas);
-  const mete = 0.25;
-  const fila = (p: Punto, r: Remate, s: number): Punto => (r === 'recto' ? [p[0] + d[0] * mete * s, p[1] + d[1] * mete * s] : p);
-  const puestos = hilera(fila(c0, remates[0], 1), fila(c1, remates[1], -1), y, techo, sitios);
-  viga(c0, c1, y + techo - 0.3, y + techo - 0.02, puestos);
-  const [e0, e1] = linea(vuelo);
-  const rango = (i: 0 | 1): Rango => [Math.min(a[i], b[i], e0[i], e1[i]), Math.max(a[i], b[i], e0[i], e1[i])];
-  // En una esquina entrante el techo llega hasta la pared: las dos galerías se solapan sin verse.
-  if (!abierto) bloque('techo', rango(0), [y + techo, y + techo + 0.15], rango(1));
-  else {
-    const [u0, u1] = rango(0);
-    if (abierto[0] > u0) bloque('techo', [u0, abierto[0]], [y + techo, y + techo + 0.15], rango(1));
-    if (abierto[1] < u1) bloque('techo', [abierto[1], u1], [y + techo, y + techo + 0.15], rango(1));
-    // El faldón, a escalones, por debajo de sus pares (la curva es la de `faldon`, en blender/palacio.py).
-    const pasos = 8;
-    for (let k = 0; k < pasos; k++) {
-      const t = k / pasos;
-      const bajo = y + techo + 0.15 + (arriba - (y + techo + 0.15)) * (t - 0.1 * Math.sin(Math.PI * t)) - 0.16;
-      const [m0, m1] = [vuelo * (1 - t), vuelo * (1 - t - 1 / pasos)].map((m) => a[1] + n[1] * m);
-      bloque('oculta', abierto, [bajo, bajo + 0.3], [Math.min(m0, m1), Math.max(m0, m1)]);
-    }
-  }
-  techado.push({ ...planta(rango(0), rango(1)), y: arriba });
-  const juego = ([u, v]: Punto): Punto => [X(u), Z(v)];
-  mitad.faldones.push({
-    borde: [juego(e0), juego(e1)],
-    cima: [juego(a), juego(b)],
-    dentro: [-n[0] || 0, n[1] || 0],
-    remates,
-    y: y + techo + 0.15,
-    alto: arriba - (y + techo + 0.15),
-    ...(visto && { visto }),
-    ...(abierto && { cortes: abierto.map(X) }),
-  });
-}
-
-/** Techo plano, que también frena la cámara, con un tejado a cuatro aguas encima. */
-function cubierta(u: Rango, v: Rango, y: number, alto: number, apoyo: Planta, losa = 0.3, hueco?: [Rango, Rango]) {
-  if (hueco) {
-    const [[a0, a1], [b0, b1]] = hueco;
-    bloque('techo', u, [y, y + losa], [v[0], b0]);
-    bloque('techo', u, [y, y + losa], [b1, v[1]]);
-    bloque('techo', [u[0], a0], [y, y + losa], [b0, b1]);
-    bloque('techo', [a1, u[1]], [y, y + losa], [b0, b1]);
-  } else bloque('techo', u, [y, y + losa], v);
-  mitad.tejados.push({ ...planta(u, v), y: y + losa, alto, losa, apoyo, ...(hueco && { abierto: planta(...hueco) }) });
-  techado.push({ ...planta(u, v), y: y + losa });
-}
-
-/** Escalinata con pretil a los lados. `borde` y `centro`, en medidas del plano. */
-function escalinata(eje: 'u' | 'v', sentido: 1 | -1, centro: number, medio: number, borde: number, y0: number, y1: number, huella = HUELLA, contrahuella = 0.2, machones = true) {
-  const escalones = Math.round((y1 - y0) / contrahuella);
-  const alza = (y1 - y0) / escalones;
-  const cuantos = escalones - 1;
-  const poner = (forma: Forma, ancho: Rango, alto: Rango, i: number) => {
-    const lejos = borde + sentido * (cuantos - i) * huella;
-    const fondo: Rango = [Math.min(lejos, lejos - sentido * huella), Math.max(lejos, lejos - sentido * huella)];
-    bloque(forma, eje === 'v' ? ancho : fondo, alto, eje === 'v' ? fondo : ancho, true);
-  };
-  for (let i = 0; i < cuantos; i++) {
-    const y = y0 + (i + 1) * alza;
-    poner('peldano', [centro - medio, centro + medio], [y - alza, y], i);
-    poner('oculta', [centro - medio - PRETIL, centro - medio], [y0, y + 0.6], i);
-    poner('oculta', [centro + medio, centro + medio + PRETIL], [y0, y + 0.6], i);
-  }
-  // Lo que sobresale: los machones de arriba, y al pie los de la grande y el final de su pretil.
-  const largo = cuantos * huella;
-  const macizo = (d0: number, d1: number, y: Rango) => {
-    const d: Rango = [Math.min(borde + sentido * d0, borde + sentido * d1), Math.max(borde + sentido * d0, borde + sentido * d1)];
-    for (const lado of [-1, 1]) {
-      const c = centro + lado * (medio + PRETIL / 2);
-      const l: Rango = [c - PRETIL / 2 - 0.05, c + PRETIL / 2 + 0.05];
-      bloque('oculta', eje === 'v' ? l : d, y, eje === 'v' ? d : l, true);
-    }
-  };
-  macizo(-0.42, 0, [y1, y1 + 0.95]);
-  if (machones) macizo(largo, largo + 0.73, [y0, y0 + 0.72]);
-  const enV = eje === 'v';
-  mitad.escaleras.push({
-    eje: enV ? 'z' : 'x',
-    sentido: (enV ? -sentido : sentido) as 1 | -1,
-    centro: enV ? X(centro) : Z(centro),
-    medio,
-    borde: enV ? Z(borde) : X(borde),
-    largo,
-    y0,
-    y1,
-    machones,
-  });
-}
-
-/** Objeto de bronce de planta redonda: caldero ritual o lámpara de pie. */
-function bronce(forma: 'ding' | 'lampara' | 'hu', u: number, v: number, y: number) {
-  const [r, alto] = forma === 'ding' ? [0.45, 1] : forma === 'hu' ? [0.26, 0.8] : [0.16, 1.4];
-  bloque(forma, [u - r, u + r], [y, y + alto], [v - r, v + r], true);
-}
-
-/** Muro a lo largo de `eje`, abierto en los huecos y con dintel sobre ellos. `cara` es su mitad. */
-function muro(eje: 'u' | 'v', [desde, hasta]: Rango, cara: number, [y0, y1]: Rango, huecos: Hueco[], alto: number) {
-  const grueso: Rango = [cara - GROSOR / 2, cara + GROSOR / 2];
-  const tramo = (forma: Forma, largo: Rango, altura: Rango) =>
-    eje === 'u' ? bloque(forma, largo, altura, grueso) : bloque(forma, grueso, altura, largo);
-  let inicio = desde;
-  for (const { centro, ancho } of huecos) {
-    tramo('muro', [inicio, centro - ancho / 2], [y0, y1]);
-    tramo('dintel', [centro - ancho / 2, centro + ancho / 2], [y0 + alto, y1]);
-    inicio = centro + ancho / 2;
-  }
-  tramo('muro', [inicio, hasta], [y0, y1]);
-}
-
 // --- Columnas ------------------------------------------------------------------------
 
-const tramo = (a: number, b: number, vanos: number) => Array.from({ length: vanos + 1 }, (_, k) => a + ((b - a) * k) / vanos);
 /** Sitio de las columnas que tienen detrás escaleras o puertas: las dejan siempre entre dos. */
 const COLUMNAS = {
   galeriaSur: [-2.2, 0.77, 3.73, 6.7, 9.9, 12.58, 15.25, 17.93, 20.6, ...tramo(23.8, ANCHO + 2.2, 12)],
@@ -960,8 +594,8 @@ export const arboles: Arbol[] = [
   // En los otros patios, lejos de donde irán los palacios 2, 3 y 5.
   ...plantar('sofora', [[118, -22, 1.05], [152, 18], [128, -98, 1.1], [172, -70, 0.95], [-245, -18, 1.08], [-150, -34], [-282, 28, 0.95], [-222, -146], [66, -128, 1.05], [28, -112, 0.95]]),
   ...plantar('sauce', [[-118, -72, 1.05], [186, 40, 0.95], [-300, -96]]),
-  // En fila, a los lados del patio.
-  ...plantar('cipres', [-46, -35, -24, -13, -2, 9].flatMap((z, i): [number, number, number][] => [[-81.5, z, 0.9 + ((i * 7) % 5) * 0.05], [81.5, z + 1, 0.92 + ((i * 3) % 5) * 0.05]])),
+  // En fila, al este del patio; al oeste está la galería pintada.
+  ...plantar('cipres', [-46, -35, -24, -13, -2, 9].flatMap((z, i): [number, number, number][] => [[81.5, z + 1, 0.92 + ((i * 3) % 5) * 0.05]])),
 ];
 
 /** El tronco no se atraviesa; la cámara sí puede pasar por él. */
@@ -1002,8 +636,8 @@ const muralla = (): Pieza[] => {
   ];
 };
 
-export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...arboles.map(tronco), ...palanquin(), ...muralla()];
-export const cubiertas = [...techado, ...techado.map(espejo)];
+export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...palacio3.piezas, ...arboles.map(tronco), ...palanquin(), ...muralla()];
+export const cubiertas = [...techado, ...techado.map(espejo), ...palacio3.techado];
 export const puertas: Puerta[] = [...sol, ...sol.map((p) => ({ ...p, centro: -p.centro }))];
 /** Las rampas, con los candiles de su pared. */
 export const rampas = mitad.rampas.flatMap((r) => {

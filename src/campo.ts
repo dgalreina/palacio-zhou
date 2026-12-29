@@ -4,7 +4,7 @@ import { alta } from './calidad';
 import { darRelieve } from './relieve';
 import { dado } from './azar';
 import { luzDelPatio } from './muralla';
-import { CAMINO, hierba, MURALLA, PATIO, RIO, terreno } from './terreno.ts';
+import { SOLAR, CAMINO, hierba, MURALLA, PATIO, RIO, terreno } from './terreno.ts';
 
 // La tierra de alrededor del palacio, dentro y fuera de la muralla: su forma, su color y las matas de hierba seca.
 
@@ -24,7 +24,8 @@ function verdor() {
   const patios = smoothstep(0, 16, lejos).mul(0.45).add(smoothstep(30, 52, z).mul(0.35));
   // En el llano, entre las casas, la tierra está pisada.
   const fuera = smoothstep(2, 15, muro).oneMinus().mul(smoothstep(112, 130, z).mul(0.6).oneMinus());
-  return max(fuera, patios.mul(smoothstep(112, 130, z).oneMinus())).mul(smoothstep(2, 4.5, lado));
+  const solar = vec2(max(0, max(float(SOLAR.x0).sub(x), x.sub(SOLAR.x1))), max(0, max(float(SOLAR.z0).sub(z), z.sub(SOLAR.z1)))).length();
+  return max(fuera, patios.mul(smoothstep(112, 130, z).oneMinus())).mul(smoothstep(2, 4.5, lado)).mul(smoothstep(0, 5, solar));
 }
 
 /** Tierra que se cubre de hierba seca a manchas. */

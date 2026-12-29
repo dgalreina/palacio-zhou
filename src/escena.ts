@@ -9,7 +9,8 @@ import { cargarModelo, cargarTextura } from './modelos';
 import { crearMuralla } from './muralla';
 import { traerPalanquin } from './palanquin';
 import { ALTURA, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
-import { CAMINO, terreno } from './terreno.ts';
+import { guardarLejana, SombraDelSol } from './sombra';
+import { CAMINO, LLANO, MURALLA, terreno } from './terreno.ts';
 
 // Estos valores deben coincidir con los de blender/palacio.py.
 export const SOL_DIRECCION = new THREE.Vector3(-18, 12, 33).normalize();
@@ -54,10 +55,12 @@ async function levantarPalacio(escena: THREE.Scene) {
     cielo.colorSpace = THREE.SRGBColorSpace;
     return cielo;
   });
-  const [cielo, luz, palacio, arboles, palanquin] = await Promise.all([
+  const [cielo, luz, luzTres, palacio, tres, arboles, palanquin] = await Promise.all([
     cielos,
     cargarTextura('palacio-luz.webp'),
+    cargarTextura('palacio3-luz.webp'),
     cargarModelo('palacio.glb'),
+    cargarModelo('palacio3.glb'),
     cielos.then((cielo) => plantarArboles(cielo, CIELO_FUERZA)),
     cielos.then((cielo) => traerPalanquin(cielo, CIELO_FUERZA)),
   ]);
@@ -65,17 +68,28 @@ async function levantarPalacio(escena: THREE.Scene) {
   escena.background = cielo;
   escena.backgroundIntensity = CIELO_FUERZA;
 
-  luz.flipY = false;
-  luz.colorSpace = THREE.SRGBColorSpace;
-  luz.channel = 1;
+  for (const mapa of [luz, luzTres]) {
+    mapa.flipY = false;
+    mapa.colorSpace = THREE.SRGBColorSpace;
+    mapa.channel = 1;
+  }
   const templado = templar(cielo);
-  vestirPalacio(palacio.scene, luz, cielo, templado);
+  // El palacio 3 viene sin dibujos: usa los del nuestro, y así comparten materiales y programas.
+  const crudos = new Map<string, THREE.Material>();
+  palacio.scene.traverse((o) => o instanceof THREE.Mesh && crudos.set(o.material.name, o.material));
+  tres.scene.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.material = crudos.get(o.material.name)!;
+  });
+  tres.scene.name = 'palacio3';
+  const copias: Copias = new Map();
+  vestirPalacio(palacio.scene, luz, cielo, templado, copias);
+  vestirPalacio(tres.scene, luzTres, cielo, templado, copias);
   // La mitad del este es la del oeste en un espejo.
   const reflejo = espejo(palacio.scene);
   enderezarSuelos(reflejo);
   // El camino pasa justo por el eje y va entero.
   reflejo.getObjectByName('camino')?.removeFromParent();
-  escena.add(palacio.scene, reflejo, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(templado, CIELO_FUERZA), crearCiudad(cielo, CIELO_FUERZA), crearRio(cielo, CIELO_FUERZA), crearMontes(), palanquin, arboles);
+  escena.add(palacio.scene, reflejo, tres.scene, crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(templado, CIELO_FUERZA), crearCiudad(cielo, CIELO_FUERZA), crearRio(cielo, CIELO_FUERZA), crearMontes(), palanquin, arboles);
 }
 
 /**
@@ -142,14 +156,20 @@ const bordeVivo = Fn(({ depthTexture, shadowCoord, shadow }: { depthTexture: THR
 });
 
 /** Ajusta la sombra a lo que hay que ver, mirado desde el sol: así no se malgasta detalle. */
-function encuadrarSombra(sol: THREE.DirectionalLight, ella?: THREE.Vector3) {
+function encuadrarSombra(sol: THREE.DirectionalLight, ella?: THREE.Vector3 | 'todo') {
   const sombra = sol.shadow.camera;
   sol.updateMatrixWorld();
   sol.target.updateMatrixWorld();
   sol.shadow.updateMatrices(sol);
   const caja = new THREE.Box3();
   const en = (x: number, y: number, z: number) => caja.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(sombra.matrixWorldInverse));
-  if (ella) {
+  if (ella === 'todo') {
+    const { x0, x1, z0, z1 } = MURALLA;
+    for (const x of [x0 - 3, x1 + 3]) {
+      for (const y of [-1, ALTURA]) en(x, y, z0 - 3);
+      en(x, LLANO, z1 + 16);
+    }
+  } else if (ella) {
     for (const x of [ella.x - RUEDO, ella.x + RUEDO]) {
       for (const z of [ella.z - RUEDO, ella.z + RUEDO]) for (const y of [ella.y - 6, ella.y + 12]) en(x, y, z);
     }
@@ -169,6 +189,15 @@ function encuadrarSombra(sol: THREE.DirectionalLight, ella?: THREE.Vector3) {
   sombra.far = -caja.min.z;
   sombra.updateProjectionMatrix();
   medidasSombra.value.set(sombra.right - sombra.left, sombra.top - sombra.bottom, sombra.far - sombra.near);
+}
+
+/** Hace, una sola vez, la sombra de todo el recinto (src/sombra.ts). `dibujar` pinta un fotograma. */
+export function sombraLejana(renderer: THREE.WebGPURenderer, sol: THREE.DirectionalLight, dibujar: () => void) {
+  if (!(renderer.backend as unknown as { device?: GPUDevice }).device) return; // En WebGL no hay sombra lejana.
+  encuadrarSombra(sol, 'todo');
+  dibujar();
+  guardarLejana(renderer, sol);
+  encuadrarSombra(sol);
 }
 
 /** Dónde se encuadró la última vez, si fue fuera del patio. */
@@ -198,6 +227,7 @@ function crearSol() {
   const sombra = sol.shadow.camera;
   sombra.layers.set(CAPA_SOL);
   encuadrarSombra(sol);
+  (sol.shadow as unknown as { shadowNode: unknown }).shadowNode = new SombraDelSol(sol, sol.shadow);
   return [sol, sol.target];
 }
 
@@ -287,16 +317,18 @@ function templar(cielo: THREE.Texture) {
   return textura;
 }
 
-function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE.Texture, templado: THREE.Texture) {
-  // Un mismo material puede estar al sol y bajo techo: cada grupo usa su copia.
-  const copias = new Map<string, THREE.MeshStandardMaterial>();
+/** Un mismo material puede estar al sol y bajo techo: cada grupo usa su copia. */
+type Copias = Map<string, THREE.MeshStandardMaterial>;
+
+function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: THREE.Texture, templado: THREE.Texture, copias: Copias) {
   palacio.traverse((objeto) => {
     if (!(objeto instanceof THREE.Mesh)) return;
     objeto.receiveShadow = true;
     const grupo = objeto.parent?.name && objeto.parent !== palacio ? objeto.parent.name : objeto.name;
     const claridad = CIELO_POR_MALLA[grupo];
     const original = objeto.material as THREE.MeshStandardMaterial;
-    const clave = `${grupo}/${original.name}`;
+    // Lo que lleva mapa de luz no se comparte: cada palacio tiene el suyo.
+    const clave = `${claridad === undefined ? luz.uuid : ''}${grupo}/${original.name}`;
     let material = copias.get(clave);
     if (!material) {
       material = original.clone();

@@ -5,9 +5,11 @@ La mitad este es su reflejo, y lo pone el juego.
 Uso:
   node blender/plano.mjs
   blender --background --python blender/palacio.py -- --salida public/modelos
-      [--muestras N] [--mapa LADO] [--blend SALIDA]
+      [--muestras N] [--mapa LADO] [--blend SALIDA] [--tres]
 
 Genera palacio.glb, palacio-luz.webp (luz indirecta) y cielo.webp.
+Con --tres, el palacio nº 3 y la galería pintada (src/palacio3.ts): palacio3.glb,
+sin dibujos, que los toma el juego del otro, y palacio3-luz.webp.
 Coordenadas de trabajo: las del juego (Y arriba, norte -Z); se pasan a Blender
 al crear cada malla.
 """
@@ -31,6 +33,9 @@ MAPA_ESCALA = 1.6  # valor de luz que corresponde al blanco del mapa
 
 SOL_COLOR = (1.0, 0.74, 0.46)
 JUNTO_A_PARED = 0.4
+# El nº 3 solo se ve por fuera y casi siempre de lejos: menos caras en lo que se repite.
+LIGERO = "--tres" in sys.argv
+
 CANDIL = 0.5  # fuerza de los candiles de pared respecto a las lámparas de pie
 
 # Metros que cubre cada repetición de la textura.
@@ -245,7 +250,7 @@ def columna(base, alero, p):
     r, alto = (p["x1"] - p["x0"]) / 2, y1 - y0
     fina = r < 0.2
     # Las de las galerías van sin mapa de luz: son muchas y pequeñas.
-    obra, lados = (alero, 14) if fina else (base, 20)
+    obra, lados = (alero, 9 if LIGERO else 14) if fina else (base, 20)
     obra.torno("piedra", (x, y0, z), [(r + 0.16, 0), (r + 0.15, 0.07), (r + 0.05, 0.13), (r - 0.05, 0.14)], lados)
     if fina:
         obra.torno("laca", (x, y0, z), [(r, 0.1), (r * 0.9, alto - 0.36)], lados)
@@ -367,6 +372,9 @@ def muro(base, alero, p, salon):
             print("MURAL", eje, round(c, 2), round(ancho, 2), escena, volver)
 
 
+CANTOS = 8 if LIGERO else 12  # de los discos del alero
+
+
 def tejas(fuera, eave0, eave1, dentro, t0, t1, alto, y, paso=0.29):
     """Un faldón: del alero eave0–eave1 hacia la cumbrera t0–t1, que puede ser más corta o más larga.
 
@@ -402,7 +410,7 @@ def tejas(fuera, eave0, eave1, dentro, t0, t1, alto, y, paso=0.29):
         largo = (tope - base) * fondo
         if largo < 0.15:
             continue
-        m = max(1, round(largo / 1.05))
+        m = max(1, round(largo / (2.6 if LIGERO else 1.05)))
         columna_, salto = k * 3 % 4, (k * 5 % 4) / 4  # Que no se repita la misma teja en la de al lado.
         for i in range(m):
             t, u = base + (tope - base) * i / m - 0.012, base + (tope - base) * (i + 1) / m
@@ -419,7 +427,7 @@ def tejas(fuera, eave0, eave1, dentro, t0, t1, alto, y, paso=0.29):
         # Remate redondo del alero.
         centro = Vector(punto(s, -0.004, 0.012))
         dir3, up = Vector((d.x, 0, d.y)), Vector((0, 1, 0))
-        aro = [centro + (dir3 * math.cos(g) + up * math.sin(g)) * r * 1.3 for g in (2 * math.pi * j / 12 for j in range(12))]
+        aro = [centro + (dir3 * math.cos(g) + up * math.sin(g)) * r * 1.3 for g in (2 * math.pi * j / CANTOS for j in range(CANTOS))]
         hacia = -Vector((subida.x, 0, subida.y))
         if (aro[1] - aro[0]).cross(aro[2] - aro[0]).dot(hacia) < 0:
             aro.reverse()
@@ -692,11 +700,16 @@ def fachada(base, alero, f):
     # Cada puerta va entre sus dos postes; los demás se reparten en lo que queda.
     cortes = [a + 0.09, *(c + s * 1.2 for c in sorted(f["puertas"]) for s in (-1, 1)), b - 0.09]
     postes = []
-    for p, q in zip(cortes, cortes[1:]) if b - a > 0.6 else ():
+    for p, q in zip(cortes, cortes[1:]) if b - a > 0.6 and "postes" not in f else ():
         nuevos = reparte(p, q, 2.7) if q - p > 0.5 else [p] if q - p < 0.15 else [p, q]
         postes += [n for n in nuevos if not postes or n - postes[-1] > 0.15]
     for c in postes:
         caja_eje(base, "laca", eje, (c - 0.09, c + 0.09), (suelo, techo), capa(0, 0.13), sin=("y-", "y+", atras))
+    if "postes" in f:
+        for c in f["postes"]:
+            c = min(max(c, a + 0.09), b - 0.09)
+            caja_eje(base, "laca", eje, (c - 0.09, c + 0.09), (suelo, techo), capa(0, 0.13), sin=("y-", "y+", atras))
+        return
     vanos = list(zip(postes, postes[1:]))
     if techo - suelo > 3:
         # Las paredes altas llevan arriba el friso pintado.
@@ -803,7 +816,7 @@ def barandilla(fuera, p):
         caja_eje(fuera, "herraje", eje, (c - 0.06, c + 0.06), (y + 0.84, y + 0.96), (g - 0.06, g + 0.06), sin=("y-",))
     for h, m in ((0.76, 0.035), (0.46, 0.025), (0.14, 0.025)):
         caja_eje(fuera, "laca", eje, (a, b), (y + h - m, y + h + m), (g - m, g + m))
-    for c in reparte(a + 0.05, b - 0.05, 0.375):
+    for c in reparte(a + 0.05, b - 0.05, 0.5 if LIGERO else 0.375):
         caja_eje(fuera, "laca", eje, (c - 0.016, c + 0.016), (y + 0.14, y + 0.46), (g - 0.016, g + 0.016), sin=("y-", "y+"))
 
 
@@ -1069,6 +1082,8 @@ def construir(plano):
             peldano(tierra, x, y, z, "x-" if fondo > ancho else "z-" if z[0] < -40 else "z+")
         elif forma == "baranda":
             barandilla(fuera, p)
+        elif forma == "zocalo" and y[0] < 0:
+            tierra.caja("piedra", x, y, z, sin=("y-", "y+"))
         elif forma == "zocalo":
             tierra.caja("tapial", x, y, z, sin=("y-", "y+", "x-", "x+"))
             for g in z:
@@ -1108,7 +1123,7 @@ def construir(plano):
     for f in plano["faldones"]:
         faldon(fuera, alero, f)
         # Filo de la terraza sobre las galerías de abajo.
-        if f["y"] < 3:
+        if f["y"] < 3 and not f.get("suelto"):
             (a, b), (dx, dz) = f["cima"], f["dentro"]
             x, z = (tuple(sorted((a[k] - (0.03 * (dx, dz)[k]), b[k] + (0.4 * (dx, dz)[k])))) for k in (0, 1))
             filo(tierra, x, z, 4.9)
@@ -1122,6 +1137,8 @@ def construir(plano):
         cortina(enseres, c)
     for p in plano["doseles"]:
         dosel(base, enseres, p)
+    for m in plano["murales"]:
+        mural(base, m["eje"], m["centro"], m["cara"], m["fuera"], m["y"], m["ancho"], m["escena"], m["volver"])
     for v in plano["vigas"]:
         viga_pintada(alero, v["eje"], (v["desde"], v["hasta"]), (v["y0"], v["y1"]), (v["cara"] - 0.1, v["cara"] + 0.1), v["herrajes"])
     return base, fuera, alero, tierra, dentro, enseres
@@ -1457,6 +1474,40 @@ def desplegar(objetos):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def el_tres(plano, mats, args):
+    """El palacio nº 3, entero. Debajo, un suelo que solo sirve para que rebote la luz."""
+    base, fuera, alero, tierra = (o.objeto(mats) for o in construir({**plano, "salon": {"y0": -99}})[:4])
+    con_mapa = [base, tierra]
+    desplegar(con_mapa)
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(-140, -5, 0))
+    suelo = bpy.context.active_object
+    suelo.scale = (260, 190, 1)
+    suelo.data.materials.append(mats["tierra"].copy())
+    lamparas = [(c["x"] + c["dx"] * 0.5, c["y"] - 1.3, c["z"] + c["dz"] * 0.5, CANDIL) for c in plano["candiles"]]
+    imagen_cielo = cielo(os.path.join(bpy.app.tempdir, "cielo.webp"))
+    luz = revelar(luz_indirecta(con_mapa, imagen_cielo, lamparas, args.mapa, args.muestras))
+    bpy.data.objects.remove(suelo)
+    print("LUZ ocupado", round(float((luz.sum(2) > 0).mean()), 2))
+    guardar(os.path.join(args.salida, "palacio3-luz.webp"), luz / MAPA_ESCALA, 92)
+    exportar((base, fuera, alero, tierra), os.path.join(args.salida, "palacio3.glb"), "NONE")
+
+
+def exportar(todo, ruta, imagenes="WEBP"):
+    for o in todo:
+        print("MALLA", o.name, sum(len(f.vertices) - 2 for f in o.data.polygons))
+        o.data.uv_layers.active_index = 0
+        o.data.uv_layers[0].active_render = True
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in todo:
+        o.select_set(True)
+    bpy.ops.export_scene.gltf(
+        filepath=os.path.abspath(ruta), export_format="GLB", use_selection=True,
+        export_image_format=imagenes, export_image_quality=80, export_vertex_color="ACTIVE", export_animations=False,
+        export_lights=False, export_cameras=False, export_draco_mesh_compression_enable=True,
+        export_draco_mesh_compression_level=6, export_draco_position_quantization=15,
+        export_draco_texcoord_quantization=14, export_draco_color_quantization=10)
+
+
 def main():
     propios = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     p = argparse.ArgumentParser()
@@ -1464,14 +1515,17 @@ def main():
     p.add_argument("--muestras", type=int, default=192)
     p.add_argument("--mapa", type=int, default=2048)
     p.add_argument("--blend")
+    p.add_argument("--tres", action="store_true")
     args = p.parse_args(propios)
     os.makedirs(args.salida, exist_ok=True)
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
 
-    with open(os.path.join(AQUI, "plano.json"), encoding="utf-8") as f:
+    with open(os.path.join(AQUI, "plano3.json" if args.tres else "plano.json"), encoding="utf-8") as f:
         plano = json.load(f)
     mats = crear_materiales()
+    if args.tres:
+        return el_tres(plano, mats, args)
     base, fuera, alero, tierra, dentro, enseres = (obra.objeto(mats) for obra in construir(plano))
     suelo, hondo = patio(plano, mats), camino(plano, mats)
     con_mapa = [base, tierra, suelo, hondo]
@@ -1498,21 +1552,9 @@ def main():
     llenos = luz[luz.sum(2) > 0]
     print("LUZ percentiles", np.percentile(llenos, [1, 25, 50, 75, 99, 99.9]).round(3), "ocupado", round(len(llenos) / luz[..., 0].size, 2))
     guardar(os.path.join(args.salida, "palacio-luz.webp"), luz / MAPA_ESCALA, 92)
-    for o in todo:
-        print("MALLA", o.name, sum(len(f.vertices) - 2 for f in o.data.polygons))
-        o.data.uv_layers.active_index = 0
-        o.data.uv_layers[0].active_render = True
     if args.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args.blend))
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in todo:
-        o.select_set(True)
-    bpy.ops.export_scene.gltf(
-        filepath=os.path.abspath(os.path.join(args.salida, "palacio.glb")), export_format="GLB", use_selection=True,
-        export_image_format="WEBP", export_image_quality=80, export_vertex_color="ACTIVE", export_animations=False,
-        export_lights=False, export_cameras=False, export_draco_mesh_compression_enable=True,
-        export_draco_mesh_compression_level=6, export_draco_position_quantization=15,
-        export_draco_texcoord_quantization=14, export_draco_color_quantization=10)
+    exportar(todo, os.path.join(args.salida, "palacio.glb"))
 
 
 main()

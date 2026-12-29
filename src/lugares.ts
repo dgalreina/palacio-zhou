@@ -130,8 +130,9 @@ export const ESPERA: Espera[] = [
   espera('sauce', 'el sauce de la cuesta', 'sombra fresca, a medio camino de la muralla', 41.8, 42, 0.6, ['cuclillas', 'descansa', 'atras'], { lejos: true, paseo: true }),
   espera('puerta', 'la puerta del sur', 'dos hojas de madera muy altas, cerradas, y al otro lado se oye la ciudad', 3.2, 70, 0, ['jarras', 'descansa'], { lejos: true, paseo: true }),
   espera('patio-este', 'el patio grande del este', 'mucho sitio, silencio y una sófora vieja', 115.6, -19.5, 0.6, ['cuclillas', 'estira', 'visera'], { lejos: true, paseo: true }),
-  espera('patio-oeste', 'el patio grande del oeste', 'el sitio más tranquilo de todos, donde nadie viene', -147.5, -31.5, AL_SOL, ['jarras', 'atras', 'visera'], { lejos: true, paseo: true }),
+  espera('patio-oeste', 'el patio del palacio de poniente', 'la escalinata doble enfrente, sol toda la tarde y nadie que mande nada', -139.5, 38, AL_SOL, ['jarras', 'atras', 'visera'], { lejos: true, paseo: true }),
 ];
 
-/** Los porteadores no suben al palacio ni pasan bajo él. */
-export const vedado = ({ x, z }: { x: number; z: number }) => z < -11 && z > MURALLA.z0 / 2 && Math.abs(x) < 78;
+/** Los porteadores no suben a los palacios ni pasan bajo ellos. */
+export const vedado = ({ x, z }: { x: number; z: number }) =>
+  (z < -11 && z > MURALLA.z0 / 2 && Math.abs(x) < 78) || (z < 22.3 && z > -26.3 && x < -92.7 && x > -203.3);
