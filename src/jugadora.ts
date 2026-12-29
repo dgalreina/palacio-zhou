@@ -46,7 +46,7 @@ export class Jugadora {
   }
 
   private async cargar() {
-    const { scene, animations } = await cargarModelo('protagonista.glb');
+    const { scene, animations } = await cargarModelo('yun.glb');
     this.figura = new Figura(scene, this.ambiente, true);
     this.parpadeo = new Parpadeo(scene);
     this.mezclador = new THREE.AnimationMixer(scene);

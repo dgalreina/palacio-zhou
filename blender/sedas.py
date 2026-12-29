@@ -22,6 +22,9 @@ BLANCO = np.array((0.76, 0.715, 0.70))
 ORO = np.array((0.60, 0.44, 0.155))
 ORO_PALIDO = np.array((0.76, 0.66, 0.33))
 ORO_HONDO = np.array((0.30, 0.195, 0.055))
+TURQUESA, TURQUESA_HONDO = np.array((0.085, 0.36, 0.47)), np.array((0.03, 0.17, 0.25))
+VERDE, VERDE_HONDO = np.array((0.20, 0.23, 0.075)), np.array((0.09, 0.11, 0.03))
+METAL = 0.45  # Lo que el hilo de oro tiene de metal.
 
 
 def suave(a, b, x):
@@ -132,8 +135,8 @@ def brocado(ancho=1024, alto=1024):
     fondo = fondo * (1 - 0.13 * d[..., None]) * (1 + 0.07 * (sarga - 0.5) + 0.022 * ruido)[..., None]
     altura, metal, rugosidad = 0.25 * sarga + 0.35 * d, 0.04 * mancha, 0.62 - 0.12 * d - 0.10 * mancha
     color = fondo
-    for f, tono, hondo, m in ((oro, ORO, ORO_HONDO, 0.45), (verde, np.array((0.20, 0.23, 0.075)), np.array((0.09, 0.11, 0.03)), 0.0),
-                              (turquesa, np.array((0.085, 0.36, 0.47)), np.array((0.03, 0.17, 0.25)), 0.0)):
+    for f, tono, hondo, m in ((oro, ORO, ORO_HONDO, METAL), (verde, VERDE, VERDE_HONDO, 0.0),
+                              (turquesa, TURQUESA, TURQUESA_HONDO, 0.0)):
         hilo = np.clip((1 - f.cerca) * 4, 0, 1)
         lomo = np.sqrt(np.clip(1 - f.cerca ** 2, 0, 1))
         puntada = 0.5 + 0.5 * np.cos(2 * np.pi * (f.largo + 1.6 * f.lado) / 5)

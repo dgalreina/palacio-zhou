@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { bordeLiso } from './escena';
 import { luminance, mix, pmremTexture, uniform, vec3 } from 'three/tsl';
 import { CENTRO_SALON, enMitadEste, enPisoAlto, piezas, rampas, SALON, SALON_ALTO } from './plano';
 
@@ -88,7 +89,7 @@ export class Luces {
     this.foco.shadow.camera.near = 1.5;
     this.foco.shadow.bias = -0.005;
     this.foco.shadow.normalBias = 0.05;
-    this.foco.shadow.radius = 3;
+    (this.foco.shadow as unknown as { filterNode: unknown }).filterNode = bordeLiso; // Con el de serie, la sombra de una manga en la falda salía a puntos.
     escena.add(this.foco, this.foco.target);
     // Solo hay dos llamas a la vez: las del salón más cercano.
     for (let i = 0; i < 2; i++) {

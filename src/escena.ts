@@ -80,7 +80,7 @@ async function levantarPalacio(escena: THREE.Scene) {
  * Borde de las sombras del sol. El de serie reparte las muestras al azar en cada píxel y deja un
  * punteado; este mira una rejilla de 5 por 5 en nueve lecturas (método de Ignacio Castaño) y sale liso.
  */
-const bordeLiso = Fn(({ depthTexture, shadowCoord, shadow }: { depthTexture: THREE.DepthTexture; shadowCoord: THREE.Node<'vec3'>; shadow: THREE.LightShadow }) => {
+export const bordeLiso = Fn(({ depthTexture, shadowCoord, shadow }: { depthTexture: THREE.DepthTexture; shadowCoord: THREE.Node<'vec3'>; shadow: THREE.LightShadow }) => {
   const medida = vec2(shadow.mapSize.x, shadow.mapSize.y);
   const p = shadowCoord.xy.mul(medida).toVar();
   const base = p.add(0.5).floor().toVar();

@@ -25,3 +25,6 @@ palanquin-dibujo.png: propuesta para el juego, dibujada con OpenAI a partir de l
 porteadores-dibujo.png: Douzi (izquierda) y Shitou (derecha), dibujados con OpenAI (aprobado).
 dan-dibujo.png: Dan rehecho (aprobado el 2026-12-28): con bigote y perilla finos y sin maquillaje. Es el que se modela.
 dan-critica-ropa.md: la crítica de OpenAI sobre la ropa de Dan y su época.
+yun-dibujo.png: Yun rehecha, dibujada con OpenAI (aprobado el 2026-12-29; al modelar: un solo jade, alas más pegadas, labios rojo cálido): su vestido casi igual, su peinado de
+  siempre (licencia que pidió el usuario) y cara inventada. Con moño bajo, descartado: yun-dibujo-mono-bajo.png. No se le pasaron las fotos de las actrices para la cara.
+yun-critica-ropa.md: la crítica de OpenAI sobre el vestido, el pelo y el maquillaje de Yun y su época.

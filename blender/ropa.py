@@ -1099,6 +1099,10 @@ def faja(rig, radio, mats):
     return piezas, en
 
 
+GAZAS, VUELO_GAZA, NUDO = (0.085, 0.070), 0.022, (0.017, 0.021, 0.013)  # Del lazo de la faja: largo de cada gaza, lo que se despegan y el nudo.
+CABO_SALE = 0.013  # Lo que se separan los cabos de la falda.
+
+
 def lazo(rig, arbol, en, mats, sigue):
     """Nudo a su derecha, con dos gazas y dos cabos largos que caen sobre la falda."""
     j0 = 96 - 13
@@ -1119,11 +1123,11 @@ def lazo(rig, arbol, en, mats, sigue):
         largo = sum((b - a).length for a, b in zip(eje, eje[1:]))
         piezas.append(puesta(nombre, rig, filas, lambda i, j: (j / 5 * 0.045 / sedas.DAMASCO, i / len(eje) * largo / sedas.DAMASCO), False, mats[mat], pesos))
 
-    for s, largo in ((1, 0.085), (-1, 0.070)):
+    for s, largo in zip((1, -1), GAZAS):
         meta = lateral * s * 0.85 + Vector((0, 0, -0.55))
-        eje = [c + meta * largo * math.sin(math.pi * t) ** 0.8 + d * (0.004 + 0.022 * math.sin(2 * math.pi * t)) + Vector((0, 0, 0.012 * math.cos(math.pi * t))) for t in np.linspace(0, 1, 22)]
+        eje = [c + meta * largo * math.sin(math.pi * t) ** 0.8 + d * (0.004 + VUELO_GAZA * math.sin(2 * math.pi * t)) + Vector((0, 0, 0.012 * math.cos(math.pi * t))) for t in np.linspace(0, 1, 22)]
         tira(f"faja-gaza{s}", eje, lambda t: 0.018 + 0.026 * math.sin(math.pi * t), lambda t: (d * math.cos(math.pi * t) + meta * math.sin(math.pi * t)).normalized(), talle)
-    nudo = [[c + d * 0.006 + (lateral * math.cos(a) * math.sin(b) * 0.017 + Vector((0, 0, 1)) * math.cos(b) * 0.021 + d * math.sin(a) * math.sin(b) * 0.013) for a in np.linspace(0, 2 * math.pi, 13)[:-1]] for b in np.linspace(0.02, math.pi - 0.02, 9)]
+    nudo = [[c + d * 0.006 + (lateral * math.cos(a) * math.sin(b) * NUDO[0] + Vector((0, 0, 1)) * math.cos(b) * NUDO[1] + d * math.sin(a) * math.sin(b) * NUDO[2]) for a in np.linspace(0, 2 * math.pi, 13)[:-1]] for b in np.linspace(0.02, math.pi - 0.02, 9)]
     piezas.append(puesta("faja-nudo", rig, nudo, lambda i, j: (j * 0.012, i * 0.012), True, mats["seda"], talle))
     for s, bajo in ((1, 0.36), (-1, 0.25)):
         eje = []
@@ -1133,7 +1137,7 @@ def lazo(rig, arbol, en, mats, sigue):
             rumbo = Vector((q.x, q.y - CENTRO_Y, 0)).normalized()
             choque = arbol.ray_cast(Vector((0, CENTRO_Y, z)) + rumbo * 0.8, -rumbo, 0.8)[0]
             r = (choque - Vector((0, CENTRO_Y, z))).length if choque else 0.15
-            eje.append(Vector((0, CENTRO_Y, z)) + rumbo * (r + 0.013 + 0.004 * s))
+            eje.append(Vector((0, CENTRO_Y, z)) + rumbo * (r + CABO_SALE + 0.004 * s))
         for _ in range(10):
             eje = [eje[0]] + [(a + 2 * b + e) / 4 for a, b, e in zip(eje, eje[1:], eje[2:])] + [eje[-1]]
         tira(f"faja-cabo{s}", eje, lambda t: 0.020 + 0.026 * v.suave(0, 0.18, t), lambda t: d, sigue, "lazo")

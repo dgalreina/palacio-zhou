@@ -9,6 +9,8 @@ const DISTANCIA_PUNTAS = 5;
 /** El pelo de ella y el de Shen es casi negro: ver `hebras` y `lustre` en vivo.ts. */
 const HEBRAS_NEGRO = 24;
 const LUSTRE_NEGRO = 0.55;
+/** El de ella, menos: al sol, el reflejo blanco pesaba más que su color y salía a franjas grises. */
+const LUSTRE_YUN = 0.26;
 /** Y el de él, castaño oscuro. */
 const HEBRAS_CASTANO = 7;
 /** El color que gana, por dentro, el pelo castaño que cuelga: algo más claro y cálido. */
@@ -168,6 +170,7 @@ function retirar(material: THREE.MeshStandardNodeMaterial, metros: number) {
 /** Las costuras y el dobladillo de la gasa: igual de ligeros, pero más blancos. */
 function hilvanar(hilo: THREE.MeshStandardNodeMaterial) {
   hilo.opacity = 0.7;
+  hilo.side = THREE.BackSide; // La cara de fuera (viene del revés): por la otra no le da la luz y salía como un trazo de lápiz.
   hilo.transparent = true;
   hilo.depthWrite = false;
   hilo.mrtNode = mrt({ normal: vec4(0) });
@@ -187,8 +190,10 @@ function peinar(material: THREE.MeshStandardMaterial, negro: boolean, canoso: bo
   THREE.MeshStandardMaterial.prototype.copy.call(pelo, material);
   pelo.name = material.name;
   if (pelo instanceof MaterialPelo) {
-    if (negro) ennegrecer(pelo);
-    else {
+    if (negro) {
+      ennegrecer(pelo);
+      if (!canoso) pelo.lustre = LUSTRE_YUN;
+    } else {
       // Como lo peinado (`pelo-capa`): si no, la coleta salía rubia al sol y negra a la sombra.
       pelo.hebras = HEBRAS_CASTANO;
       pelo.lustre = 0.45;
@@ -240,10 +245,15 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
       ? new MaterialPiel()
       : /^pelo/.test(material.name) && con('pelo')
         ? new MaterialPelo()
-        : new THREE.MeshStandardNodeMaterial();
+        : maquillada && material.name === 'ojo'
+          ? new THREE.MeshPhysicalNodeMaterial()
+          : new THREE.MeshStandardNodeMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(nuevo, material);
   nuevo.name = material.name;
-  if (negro && nuevo instanceof MaterialPelo) ennegrecer(nuevo);
+  if (negro && nuevo instanceof MaterialPelo) {
+    ennegrecer(nuevo);
+    if (maquillada) nuevo.lustre = LUSTRE_YUN;
+  }
   // Junto a la patilla, que va pintada en la piel, al sol salía rubio, y seguía claro donde la piel ya está en sombra.
   else if (material.name === 'pelo-capa' && nuevo instanceof MaterialPelo) {
     nuevo.lustre = 0.3;
@@ -257,7 +267,7 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
       nuevo.normalScale.multiplyScalar(1.5);
       seca = 0.14;
     }
-    if (/^principe/.test(nuevo.name)) nuevo.grasa = 0.55; // Con el brillo entero salía gris y de cera.
+    if (/^(principe|yun)/.test(nuevo.name)) nuevo.grasa = 0.55; // Con el brillo entero salía gris y de cera.
     if (CAMPESINA.test(nuevo.name)) {
       nuevo.grasa = 0.4;
       seca = 0.1;
@@ -272,6 +282,12 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
   if (material.name === 'ojo') {
     // La sombra se mira un poco por delante del ojo: si no, el párpado lo corta a franjas.
     nuevo.receivedShadowPositionNode = positionWorld.add(normalWorldGeometry.mul(0.03));
+    // De lejos, el blanco y los reflejos se comían el iris y la mirada salía clara.
+    if (nuevo instanceof THREE.MeshPhysicalNodeMaterial && nuevo.map) {
+      const lejos = smoothstep(1.8, 4.5, positionWorld.distance(cameraPosition));
+      nuevo.colorNode = texture(nuevo.map).mul(mix(1, 0.7, lejos));
+      nuevo.specularIntensityNode = mix(0.75, 0.1, lejos);
+    }
   }
   return nuevo;
 }
@@ -310,7 +326,7 @@ export class Figura {
         }
         o.material = material;
         // Es casi transparente: con sombra entera apagaría la falda que lleva debajo.
-        if (/^(gasa|hilo)$/.test(material.name)) o.castShadow = false;
+        if (/^(gasa|hilo)$/.test(material.name) || (maquillada && material.name === 'lazo')) o.castShadow = false; // La de los cabos, al andar, salía a motas.
         // El tupé se hacía a sí mismo una sombra de borde duro; la cabeza ya la da el cráneo que hay debajo.
         if (material.name === 'pelo-capa') {
           o.castShadow = false;
