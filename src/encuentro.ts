@@ -325,7 +325,7 @@ export class Encuentro {
     }
     const saludo = aTexto(frases);
     if (conElla) this.apuntar('shen', saludo);
-    if (!conElla && this.hastaCharla <= 0) return this.conversar(saludo);
+    if (!conElla && this.hastaCharla <= 0 && !this.ronda.seVa) return this.conversar(saludo);
     // Estando ella con Dan, el saludo ha sido para los dos.
     if (conElla) this.ronda.saludados();
     const alSaludo = this.deDan.conDicho(...(conElla ? [] : [{ de: 'otro', quien: 'shen', texto: saludo } as const]));

@@ -7,7 +7,7 @@ import { podarArboles } from './arboles';
 import { alta, aPosta, elegirCalidad, movil, noPudo, renunciar, vigilarCalidad } from './calidad';
 import { CamaraOrbital } from './camara';
 import { Charlas } from './charla';
-import { abrir, anunciar, avanzar, compatible, fallar, romper } from './carga';
+import { abrir, anunciar, avanzar, ceder, compatible, fallar, romper } from './carga';
 import { Encuentro } from './encuentro';
 import { iniciarEntrada, leerMando } from './entrada';
 import { Clepsidra } from './clepsidra';
@@ -25,7 +25,8 @@ import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { PRISA } from './momentos';
 import { escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
-import { apuntar, porDondeIba } from './regreso';
+import { compartir, traida } from './partida';
+import { apuntar, porDondeIba, type Gente } from './regreso';
 import { Reloj } from './reloj';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
@@ -73,12 +74,16 @@ const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
 const mozos = porteadores.map((puesto) => new Personaje(puesto, luces, rutas));
 const todos = [...gente, ...mozos];
 for (const { grupo } of todos) escena.add(grupo);
+await traida; // Lo que recuerdan se lee al crearlos.
 const charlas = new Charlas();
 /** En el orden de `todos`. */
 const tratos = todos.map((p, i) => charlas.con([...personajes, ...porteadores][i].quien, p.grupo.position));
-const vida = new Vida(gente[0], tratos[0], piezas);
+const iba = pedida ? undefined : porDondeIba();
+const reloj = new Reloj(iba?.minuto ?? EMPIEZA, charlas.altavoz);
+const laHora = () => reloj.hora;
+const vida = new Vida(gente[0], tratos[0], piezas, laHora);
 /** Lo que hace cada uno, en el orden de `gente`: Dan va a su aire y Shen hace su ronda. */
-const ronda = new Ronda(gente[1], tratos[1], rutas, piezas);
+const ronda = new Ronda(gente[1], tratos[1], rutas, piezas, laHora);
 const vidas = [vida, ronda];
 for (const p of todos) p.caminante.otros = todos.filter((q) => q !== p).map((q) => q.grupo.position);
 const bloques = [...piezas, ...todos.map((p) => p.caminante.bloque)];
@@ -91,11 +96,10 @@ const palanquin = new Mozos(charlas, mozos, tratos.slice(gente.length), gente.ma
 const andas = new Andas([mozos[0], mozos[1]]);
 bloques.push(andas.bloque);
 void palacio.then(() => andas.traer(escena.getObjectByName('palanquin')!));
-const salida = new Salida(andas, palanquin, ronda, gente[1], [mozos[0], mozos[1]], tratos[1], [tratos[2], tratos[3]], jugadora.grupo.position, () => [0, 1].map((i) => escena.getObjectByName(`hoja-sur-${i}`)!));
+const salida = new Salida(andas, palanquin, ronda, gente[1], [mozos[0], mozos[1]], tratos[1], [tratos[2], tratos[3]], jugadora.grupo.position, () => [0, 1].map((i) => escena.getObjectByName(`hoja-sur-${i}`)!), laHora);
+charlas.hora = () => ({ hora: reloj.hora, idos: salida.fuera });
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda, palanquin);
-const iba = pedida ? undefined : porDondeIba();
-const reloj = new Reloj(iba?.minuto ?? EMPIEZA, charlas.altavoz);
 const rayos = new Rayos(escena);
 const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 
@@ -171,7 +175,6 @@ async function prepararTodo() {
   await acabado.preparar((parte) => avanzar(0.68 + 0.2 * parte));
   acabaPaso('materiales', 'sombras');
   avanzar(0.88, 'Colocando a la corte');
-  ronda.recibirla(jugadora.grupo.position);
   await respiro();
   // La primera vez que se dibuja cada cosa cuesta: de pocas en pocas, la página no se queda parada.
   const lista = tandas();
@@ -199,9 +202,30 @@ if (iba) {
   jugadora.grupo.rotation.y = iba.rumbo;
   camara.saltar(iba.giro);
 }
-const seguirApuntando = apuntar(() => {
+/** Cada uno, con lo que hacía al cerrar el juego. Si lo guardado ya no vale, donde le toque a esa hora. */
+function retomar({ dan, shen, mozos, viaje }: Gente) {
+  try {
+    vida.retomar(dan);
+    if (viaje) salida.retomar(viaje);
+    else if (shen) ronda.retomar(shen);
+    if (!viaje) palanquin.retomar(mozos);
+    return !!(viaje || shen);
+  } catch (error) {
+    console.warn('No se ha podido retomar la partida', error);
+    return false;
+  }
+}
+if (!iba?.gente || !retomar(iba.gente)) salida.situar(!iba && !pedida);
+const apunte = apuntar(() => {
   const { position: p, rotation } = jugadora.grupo;
-  return { minuto: reloj.hora, x: p.x, y: p.y, z: p.z, rumbo: rotation.y, giro: camara.giro };
+  return { minuto: reloj.hora, x: p.x, y: p.y, z: p.z, rumbo: rotation.y, giro: camara.giro, gente: { dan: vida.guardar(), shen: ronda.guardar(), mozos: palanquin.guardar(), viaje: salida.guardar() } };
+});
+// Después de `apuntar`: al cerrar, primero se apunta y luego se manda.
+compartir(() => {
+  apunte.parar();
+  renderer.setAnimationLoop(null);
+  charlas.callar();
+  ceder();
 });
 
 /** Lo que refleja la luz de la hora y no puede rehacerse entero en cada fotograma: un poco cada vez, por turno. Una vuelta son catorce. */
@@ -268,7 +292,7 @@ renderer.setAnimationLoop(() => {
     palanquin.actualizar(dt, jugadora);
     salida.actualizar(dt);
     pasarHora(dt);
-    seguirApuntando(dt);
+    apunte.seguir(dt);
   }
   // Mientras él anda no hay cara a cara: la cámara la sigue a ella.
   const enCara = charlas.enCara;

@@ -13,6 +13,8 @@ export interface Lugar {
   y: number;
   z: number;
   giro: number;
+  /** Lo que tiene de noche. Sin esto, de noche no va nadie allí a pasar el rato. */
+  noche?: string;
   /** La madera de la baranda en que se apoya. */
   baranda?: { x: number; y: number; z: number };
 }
@@ -65,6 +67,21 @@ export const LUGARES: Lugar[] = [
   lugar('citara', 'la cítara del piso alto', 'le recuerda la música de Yan', U(29.6), arriba, V(17.0), NORTE),
   lugar('lampara-alta', 'la lámpara del piso alto', 'una llama que mirar, a solas', CX - 1.95, arriba, SALON.z0 + 3.2, NORTE),
 ];
+
+const LUNA = 'la luna, las estrellas y, abajo, las antorchas del patio';
+const DE_NOCHE: Record<string, string> = {
+  balcon: LUNA,
+  'balcon-este': LUNA,
+  'terraza-sur': 'el fresco, la luna y las antorchas del patio, debajo',
+  'lampara-oeste': 'una llama que mirar, junto al mural de los carros',
+  'lampara-estrado': 'una llama que mirar, cerca del asiento vacío del rey',
+  'lampara-alta': 'una llama que mirar, a solas',
+  mural: 'los caballos pintados, que con la luz de las lámparas parece que se mueven',
+  salon: 'el salón vacío, con las lámparas encendidas',
+  campanas: 'el bronce a la luz de las lámparas, y ni un ruido',
+  citara: 'le recuerda la música de Yan, y a estas horas más',
+};
+for (const l of LUGARES) l.noche = DE_NOCHE[l.id];
 
 /** El sitio con nombre donde está alguien, si está en alguno. */
 export function cercaDe({ x, y, z }: { x: number; y: number; z: number }, sitios: readonly Lugar[] = LUGARES): Lugar | undefined {

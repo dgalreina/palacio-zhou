@@ -223,11 +223,12 @@ function terraza() {
   baranda([b, b], [b, e0], TERRAZA);
 }
 
+const ESCALONES_DE_DENTRO = { cuantos: 23, huella: 0.4 } as const;
+const LARGO_DE_DENTRO = ESCALONES_DE_DENTRO.cuantos * ESCALONES_DE_DENTRO.huella;
 /** Escalera metida en la terraza: se entra por la galería del centro y se sale junto al puente. */
 function escaleraDeDentro() {
   const { u0, u1, v0, v1, entrada } = POZO;
-  const cuantos = 23;
-  const huella = 0.4;
+  const { cuantos, huella } = ESCALONES_DE_DENTRO;
   for (let i = 0; i < cuantos; i++) {
     const v = v1 - (cuantos - i) * huella;
     const y = ((i + 1) * TERRAZA) / (cuantos + 1);
@@ -663,6 +664,11 @@ const tramos = [mitad, ...vecinos].flatMap((p) =>
     return { pie: en(largo + 1.2, y0), cima: en(-0.9, y1), recta: true };
   }),
 );
+{
+  // La de dentro de la terraza, junto al puente: por el centro se llega antes a casi todo.
+  const x = X((POZO.u0 + POZO.u1) / 2);
+  tramos.push({ pie: { x, y: 0, z: Z(POZO.v1 - LARGO_DE_DENTRO - 0.6) }, cima: { x, y: TERRAZA, z: Z(POZO.v1 + 0.6) }, recta: true });
+}
 for (const r of mitad.rampas) {
   const z = (r.fondo + r.escalones.z1) / 2;
   tramos.push({ pie: { x: (r.x0 + r.x1) / 2, y: r.y0, z: r.entrada + 0.7 }, cima: { x: r.x1 + 1.1, y: SALON_ALTO.y0, z }, recta: false });

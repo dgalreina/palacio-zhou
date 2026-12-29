@@ -113,6 +113,16 @@ export function romper(error: Error, mensaje: string) {
   avisar(mensaje, `Paso: ${abierta ? 'jugando' : paso}\n${error.message}`);
 }
 
+/** La partida se ha seguido en otro aparato: aquí se para, hasta que se quiera traerla. */
+export function ceder() {
+  const aviso = document.createElement('button');
+  aviso.id = 'ajena';
+  aviso.type = 'button';
+  aviso.innerHTML = '<span>La partida sigue en otro aparato</span><b>Seguir aquí</b>';
+  aviso.onclick = () => location.reload();
+  document.body.append(aviso);
+}
+
 export function abrir() {
   if (rota) return;
   abierta = true;

@@ -1,8 +1,11 @@
-// Si el móvil cierra el juego mientras se está en otra aplicación, al volver se sigue a la misma hora y en el mismo sitio.
+import type { MozoGuardado } from './mozos';
+import type { RondaGuardada } from './ronda';
+import type { ViajeGuardado } from './salida';
+import type { VidaGuardada } from './vida';
+
+// Al volver se sigue a la misma hora, y cada uno donde estaba y con lo que hacía. Mientras el juego está cerrado, el tiempo no pasa.
 
 const DONDE = 'por-donde-iba';
-/** Pasado este rato, en milisegundos, se empieza de nuevo por la mañana. */
-const CADUCA = 30 * 60_000;
 /** Cada cuánto se apunta, en segundos, por si lo cierran sin avisar. */
 const CADA = 5;
 
@@ -14,6 +17,14 @@ interface Sitio {
   /** Hacia dónde mira ella, y la cámara. */
   rumbo: number;
   giro: number;
+  /** Los demás. Lo guardado antes del 29-12-2026 no lo lleva. */
+  gente?: Gente;
+}
+export interface Gente {
+  dan: VidaGuardada;
+  shen?: RondaGuardada;
+  mozos: MozoGuardado[];
+  viaje?: ViajeGuardado;
 }
 
 const CAMPOS = ['minuto', 'x', 'y', 'z', 'rumbo', 'giro'] as const;
@@ -21,16 +32,15 @@ const CAMPOS = ['minuto', 'x', 'y', 'z', 'rumbo', 'giro'] as const;
 /** Por dónde iba, si fue hace poco. */
 export function porDondeIba(): Sitio | undefined {
   try {
-    const algo = JSON.parse(localStorage.getItem(DONDE) ?? '{}') as Sitio & { cuando: number };
-    const hace = Date.now() - algo.cuando;
-    if (hace >= 0 && hace < CADUCA && CAMPOS.every((c) => Number.isFinite(algo[c]))) return algo;
+    const algo = JSON.parse(localStorage.getItem(DONDE) ?? '{}') as Sitio;
+    if (CAMPOS.every((c) => Number.isFinite(algo[c]))) return algo;
   } catch {
     // Sin poder leerlo, se empieza de nuevo.
   }
   return undefined;
 }
 
-/** Va apuntando por dónde va. Devuelve lo que hay que llamar en cada fotograma. */
+/** Va apuntando por dónde va. `seguir`, en cada fotograma; `parar`, cuando la partida sigue en otro aparato. */
 export function apuntar(ahora: () => Sitio) {
   let resta = CADA;
   const guardar = () => {
@@ -41,8 +51,10 @@ export function apuntar(ahora: () => Sitio) {
       // Sin sitio donde guardarlo, no se recuerda.
     }
   };
-  document.addEventListener('visibilitychange', () => document.hidden && guardar());
-  return (dt: number) => {
+  let parado = false;
+  document.addEventListener('visibilitychange', () => document.hidden && !parado && guardar());
+  const seguir = (dt: number) => {
     if ((resta -= dt) <= 0) guardar();
   };
+  return { seguir, parar: () => (parado = true) };
 }

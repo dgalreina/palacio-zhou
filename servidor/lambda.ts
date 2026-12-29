@@ -6,8 +6,10 @@ import mundo from '../personajes/mundo.md';
 import shen from '../personajes/shen.json';
 import shitou from '../personajes/shitou.json';
 import { atender, conQuien, PeticionMala, type Claves } from './charla.ts';
+import { atenderPartida, pidePartida } from './partida.ts';
 import type { Quien } from './personas.ts';
 import { registro } from './registros.ts';
+import { enTabla } from './tabla.ts';
 
 // Las conversaciones en internet: una Lambda con dirección propia que va soltando las frases según salen.
 
@@ -23,8 +25,9 @@ declare const awslambda: {
   HttpResponseStream: { from(salida: Writable, datos: { statusCode: number; headers?: Record<string, string> }): Writable };
 };
 
-const { ORIGEN, CLAVE_ANTHROPIC, CLAVE_GOOGLE } = process.env as Record<string, string>;
+const { ORIGEN, CLAVE_ANTHROPIC, CLAVE_GOOGLE, TABLA } = process.env as Record<string, string>;
 const FICHAS: Record<Quien, object> = { dan, shen, douzi, shitou };
+const partida = enTabla(TABLA);
 let claves: Promise<Claves> | undefined;
 
 async function pedirClaves(): Promise<Claves> {
@@ -62,6 +65,12 @@ export const handler = awslambda.streamifyResponse(async (peticion, salida) => {
       if (apunte) {
         console.log(apunte);
         return void responder(200).end();
+      }
+      const pide = pidePartida(datos);
+      if (pide) {
+        const lista = await atenderPartida(pide, partida);
+        respuesta = responder(200);
+        return void respuesta.end(`${JSON.stringify(lista)}\n`);
       }
       const quien = conQuien(datos);
       for await (const frase of atender(datos, { quien, ficha: JSON.stringify(FICHAS[quien], null, 2), mundo }, await leerClaves())) {

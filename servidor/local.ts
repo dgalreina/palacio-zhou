@@ -2,12 +2,14 @@ import { readFile } from 'node:fs/promises';
 import type { Plugin } from 'vite';
 import { registro } from './registros.ts';
 import { atender, conQuien, PeticionMala, type Claves } from './charla.ts';
+import { atenderPartida, enMemoria, pidePartida } from './partida.ts';
 
-const LETRAS_MAXIMAS = 100_000;
+const LETRAS_MAXIMAS = 400_000;
 const leer = (archivo: string) => readFile(new URL(`../personajes/${archivo}`, import.meta.url), 'utf8');
 
 /** En desarrollo, el propio vite atiende las conversaciones. Las claves se quedan aquí: no llegan al navegador. */
 export function charlaLocal(claves: Claves): Plugin {
+  const partida = enMemoria();
   return {
     name: 'charla-local',
     configureServer(vite) {
@@ -28,6 +30,8 @@ export function charlaLocal(claves: Claves): Plugin {
             vite.config.logger.info(apunte);
             return void respuesta.end();
           }
+          const pide = pidePartida(datos);
+          if (pide) return void respuesta.end(`${JSON.stringify(await atenderPartida(pide, partida))}\n`);
           // Se leen cada vez: así se retoca la ficha y se nota en la siguiente frase.
           const quien = conQuien(datos);
           const [ficha, mundo] = await Promise.all([leer(`${quien}.json`), leer('mundo.md')]);

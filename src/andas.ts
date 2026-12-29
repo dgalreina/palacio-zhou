@@ -74,6 +74,13 @@ export class Andas {
     if (quieto) this.bloque.y0 = this.bloque.y1 = -300;
   }
 
+  /** Se lo han llevado: no se ve ni estorba. */
+  retirar() {
+    this.parar();
+    this.estorbar(false);
+    this.visible = false;
+  }
+
   /** Echa a andar por esos puntos; con `ya`, aparece de golpe en el primero. */
   salir(puntos: readonly Sitio[], ya = false) {
     this.camino = new THREE.CatmullRomCurve3(puntos.map(({ x, z }) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
@@ -85,6 +92,17 @@ export class Andas {
     if (!ya) return;
     this.delante.copy(this.camino.getPointAt(0));
     this.detras.copy(this.delante).addScaledVector(this.camino.getTangentAt(0), -2 * PUESTO);
+    this.colocar();
+  }
+
+  /** De golpe, a tantos metros del principio del camino. */
+  adelantar(recorrido: number) {
+    this.recorrido = clamp(recorrido, 0, this.largo);
+    const { x, z } = this.camino!.getPointAt(this.recorrido / this.largo);
+    this.delante.set(x, 0, z);
+    const antes = this.recorrido - 2 * PUESTO;
+    if (antes > 0) this.detras.copy(this.camino!.getPointAt(antes / this.largo));
+    else this.detras.copy(this.camino!.getPointAt(0)).addScaledVector(this.camino!.getTangentAt(0), antes);
     this.colocar();
   }
 

@@ -1,11 +1,13 @@
 import type * as THREE from 'three/webgpu';
 import type { Plan } from '../servidor/charla';
+import type { Puesto } from './caminante';
 import type { Charla } from './charla';
 import type { Bloque } from './colisiones';
 import { Compania, Escolta } from './compania';
 import type { Animo } from './expresion';
 import type { Jugadora } from './jugadora';
 import { cercaDe, LUGARES, type Lugar } from './lugares';
+import { deNoche } from './momentos';
 import type { Personaje } from './personaje';
 import type { Punto } from './rutas';
 import { Sentidos } from './sentidos';
@@ -28,6 +30,17 @@ const DETRAS = 1.7;
 /** `juntos`: van a un sitio. `sigue`: va él detrás de ella. */
 type Estado = 'va' | 'esta' | 'decide' | 'trato' | 'juntos' | 'sigue' | 'espera';
 const lugar = (id?: string) => LUGARES.find((l) => l.id === id);
+
+/** Lo que se guarda de él al cerrar el juego. */
+export interface VidaGuardada {
+  puesto: Puesto;
+  estado: Estado;
+  aqui: string;
+  destino?: string;
+  resta: number;
+  recientes: string[];
+  reencuentro: boolean;
+}
 
 /** La vida del príncipe Dan: qué hace a solas, cuándo la ve, cómo la trata y adónde van juntos. */
 export class Vida {
@@ -63,6 +76,8 @@ export class Vida {
     private readonly dan: Personaje,
     private readonly charla: Charla,
     bloques: readonly Bloque[],
+    /** El minuto del día. */
+    private readonly hora: () => number,
   ) {
     this.sentidos = new Sentidos(dan, bloques);
     this.compania = new Compania(dan);
@@ -75,6 +90,33 @@ export class Vida {
     });
     charla.alActuar = (hace) => this.hacer(hace);
     for (const gesto of ['pointerdown', 'keydown', 'mando']) window.addEventListener(gesto, () => (this.toque = performance.now()));
+  }
+
+  guardar(): VidaGuardada {
+    const { estado, resta, recientes, reencuentro } = this;
+    return { puesto: this.dan.caminante.sitio, estado, aqui: this.aqui.id, destino: this.destino?.id, resta, recientes, reencuentro };
+  }
+
+  /** Sigue con lo que hacía al cerrar el juego. */
+  retomar({ puesto, estado, aqui, destino, resta, recientes, reencuentro }: VidaGuardada) {
+    this.vuelta++;
+    this.dan.caminante.volverA(puesto);
+    this.aqui = lugar(aqui) ?? this.aqui;
+    this.recientes = recientes;
+    const meta = lugar(destino);
+    if (estado === 'va' && meta) this.ponerse(meta, resta);
+    else if (estado === 'juntos' && meta) {
+      this.estado = estado;
+      this.destino = meta;
+      this.compania.empezar(meta);
+    } else if (estado === 'sigue') {
+      this.estado = estado;
+      this.escolta.empezar();
+    } else {
+      this.estado = estado === 'trato' || estado === 'espera' ? estado : 'esta';
+      this.resta = estado === 'decide' ? 0 : resta;
+    }
+    this.reencuentro = reencuentro;
   }
 
   /** Está tratando con Yun: hablan, callan juntos o van a algún sitio. */
@@ -322,7 +364,7 @@ export class Vida {
     let plan: Plan | undefined;
     if (this.hayAlguien) plan = await this.charla.decidir(this.recientes).catch(() => undefined);
     if (vuelta !== this.vuelta) return;
-    const otros = LUGARES.filter((l) => !this.recientes.slice(-4).includes(l.id));
+    const otros = LUGARES.filter((l) => !this.recientes.slice(-4).includes(l.id) && (l.noche || !deNoche(this.hora())));
     const meta = lugar(plan?.lugar) ?? otros[Math.floor(Math.random() * otros.length)]!;
     this.piensa = plan?.piensa ?? '';
     this.murmullo = plan?.voz;

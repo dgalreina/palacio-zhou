@@ -2,9 +2,20 @@
 
 /** Lo que dura un día en el reloj. El minuto 0 es la salida del sol. */
 export const DIA = 60;
-/** Cuántas veces más deprisa que de verdad corre el reloj. Con 1, el día dura una hora; con 10, seis minutos (provisional, para verlo pasar entero). */
-export const PRISA = 10;
+/** Cuántas veces más deprisa que de verdad corre el reloj. Con 1, el día dura una hora; con 3, veinte minutos (provisional, para verlo pasar entero). */
+export const PRISA = 3;
 export const PUESTA = 40;
+
+/**
+ * La jornada de Shen y de los porteadores, en minutos del día: cuándo salen de casa para que la puerta del sur se abra con el sol, y cuándo
+ * lo deja todo, como muy tarde, para que se cierre tras ellos al ponerse. Andar cuesta lo mismo vaya como vaya el reloj: con prisa, hay que contar más.
+ */
+export const SALE_DE_CASA = DIA - 1.1 * PRISA;
+export const RECOGE = PUESTA - 2.2 * PRISA;
+/** Es hora de estar en palacio trabajando. */
+export const deJornada = (m: number) => delDia(m) < RECOGE || delDia(m) >= SALE_DE_CASA;
+/** Los segundos de verdad que han pasado desde que salió el sol. */
+export const desdeElAlba = (m: number) => (delDia(m) * 60) / PRISA;
 
 /**
  * Los dieciséis momentos en que se partía el día en Qin, según el almanaque de la tumba de Fangmatan (hacia estos mismos años).
@@ -63,5 +74,7 @@ function lugar(pasos: Paso[], m: number) {
 /** Dónde está el sol. De madrugada ya va camino de salir. */
 export const solEn = (m: number) => lugar(SOL, delDia(m) > 50 ? delDia(m) - DIA : delDia(m));
 export const lunaEn = (m: number) => lugar(LUNA, delDia(m));
+/** No hay sol, ni su claridad. */
+export const deNoche = (m: number) => delDia(m) >= 41 && delDia(m) < 57;
 /** Mientras tanto, la luz que hace sombra es la de la luna. */
 export const conLuna = (m: number) => delDia(m) > 41.5 && delDia(m) < 58;

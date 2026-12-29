@@ -12,6 +12,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1199.0",
     "@aws-sdk/client-ssm": "^3.1197.0",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",

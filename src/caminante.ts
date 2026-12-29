@@ -13,6 +13,9 @@ const FRENA_ESCALERA = 0.4;
 const { damp, clamp, smoothstep } = THREE.MathUtils;
 const vuelta = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** x, y, z y hacia dónde mira. */
+export type Puesto = readonly [number, number, number, number];
+
 /** Lleva a alguien andando por el palacio, sin chocar, y lo gira hacia donde toca. */
 export class Caminante {
   /** Metros por segundo hacia delante, radianes por segundo de giro y lo que sube el suelo por metro. */
@@ -77,6 +80,17 @@ export class Caminante {
   /** Lo que le queda por andar. */
   get resto() {
     return [...this.camino];
+  }
+
+  /** Dónde está y hacia dónde mira, para guardarlo. */
+  get sitio(): Puesto {
+    const { x, y, z } = this.pie;
+    return [x, y, z, this.cuerpo.rotation.y].map((v) => Math.round(v * 1000) / 1000) as unknown as Puesto;
+  }
+
+  /** Lo devuelve a donde estaba. */
+  volverA([x, y, z, giro]: Puesto) {
+    this.poner({ x, y, z }, giro);
   }
 
   /** Lo lleva de golpe a otro sitio. */

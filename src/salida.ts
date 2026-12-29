@@ -5,11 +5,12 @@ import { aTexto, type Charla } from './charla';
 import { RONDA } from './lugares';
 import type { Mozos } from './mozos';
 import type { Personaje } from './personaje';
+import { deJornada, desdeElAlba, RECOGE } from './momentos';
 import { PALANQUIN } from './plano';
-import { AL_ABRIR, type Ronda } from './ronda';
+import type { Ronda } from './ronda';
 import { MURALLA, terreno } from './terreno.ts';
 
-// Shen se va a casa en el palanquín y vuelve en él. Lo lleva el juego, paso a paso; la IA solo pone lo que dicen.
+// Shen llega en el palanquín al salir el sol y se va en él antes de que se ponga. Lo lleva el juego, paso a paso; la IA solo pone lo que dicen.
 
 const { x: PX, z: PZ } = PALANQUIN;
 /** Donde se para a pedirlo, delante de las varas. */
@@ -23,10 +24,9 @@ const VUELVE: Sitio[] = [[0, LEJOS], [0, 110], [0, 75], [0, 48], [0.8, 38], [5, 
 /** La puerta: a cuántos metros empieza a abrirse, los que se quedan si no está abierta, los que ha de haber detrás para cerrarla y los segundos que tarda. */
 const PUERTA = { avisa: 13, para: 5, pasa: 5, tarda: 4.5 } as const;
 const GOZNE = THREE.MathUtils.degToRad(88);
-/** Segundos que pasa fuera, sin contar el camino. */
-const FUERA = 130;
-/** Y la primera vez, si se va nada más abrir el juego. */
-const UN_MOMENTO = 3;
+/** Al abrir el juego ya vienen: a estos metros de la puerta, por fuera. Y lo que tardan desde ahí hasta que Shen se baja, en segundos. */
+const A_LA_PUERTA = 14;
+const TARDAN = 85;
 /** A esta distancia de ella pueden desaparecer sin que los mire, y a esta, aunque los mire. */
 const SE_PIERDE = 60;
 /** Desde más lejos no se les oye: no hace falta voz. */
@@ -40,6 +40,10 @@ const { clamp, damp, smoothstep, smootherstep } = THREE.MathUtils;
 const vuelta = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 type Guion = Generator<void, void>;
 
+/** Por dónde iba el viaje al cerrar el juego. `via`: cuál de los caminos de vuelta. */
+export type ViajeGuardado = { tramo: 'pide' | 'fuera' | 'baja' } | { tramo: 'sale' | 'vuelve'; recorrido: number; puerta: number; abre: boolean; via: number };
+type Marcha = Extract<ViajeGuardado, { recorrido: number }>;
+
 export class Salida {
   private dt = 0;
   private guion?: Guion;
@@ -50,8 +54,8 @@ export class Salida {
   /** De 0 a 1, lo abierta que está la puerta del sur, y si se abre o se cierra. */
   private puerta = 0;
   private abre = false;
+  private via = 0;
   private paso = '';
-  private viajes = 0;
 
   constructor(
     private readonly andas: Andas,
@@ -64,11 +68,62 @@ export class Salida {
     private readonly ella: THREE.Vector3,
     /** Las hojas de la puerta: la del este y la del oeste. */
     private readonly hojas: () => readonly THREE.Object3D[],
+    /** El minuto del día. */
+    private readonly hora: () => number,
   ) {
     for (const charla of [deShen, ...suyas]) {
       const suya = charla.situacion;
       charla.situacion = () => (this.viaje ? { ...suya(), lugar: undefined, iba: undefined, toca: undefined, falta: undefined, guardia: undefined, viaje: this.viaje } : suya());
     }
+  }
+
+  /** Shen y los porteadores están en la ciudad. */
+  get fuera() {
+    return this.paso === 'fuera';
+  }
+
+  /** Cada uno donde le toca a esa hora. `nueva`: la partida empieza ahora, y se los ve llegar. */
+  situar(nueva: boolean) {
+    const hace = desdeElAlba(this.hora()) - TARDAN;
+    if (!deJornada(this.hora())) this.guion = this.jornada('fuera');
+    else if (nueva || hace < 0 || hace > desdeElAlba(RECOGE)) this.guion = this.jornada('llegan');
+    else this.ronda.situar(hace);
+    if (!this.guion) return;
+    this.ronda.ceder();
+    this.mozos.encargo = 'carga';
+    this.andas.retirar();
+    this.esconder();
+  }
+
+  guardar(): ViajeGuardado | undefined {
+    if (!this.guion) return;
+    const { recorrido, llegado } = this.andas;
+    if (this.fuera) return { tramo: 'fuera' };
+    if (this.viaje === 'vuelve' && !llegado) return { tramo: 'vuelve', recorrido, puerta: this.puerta, abre: this.abre, via: this.via };
+    if (this.viaje === 'vuelve' || this.viaje === 'llega') return { tramo: 'baja' };
+    if (this.viaje === 'sale' && this.andas.alto === 1 && !llegado) return { tramo: 'sale', recorrido, puerta: this.puerta, abre: this.abre, via: 0 };
+    return { tramo: 'pide' };
+  }
+
+  /** Sigue por donde iba al cerrar el juego; si se estaba subiendo o bajando, desde antes o desde después. */
+  retomar(viaje: ViajeGuardado) {
+    if (viaje.tramo === 'pide' || viaje.tramo === 'baja') {
+      this.shen.caminante.poner(SHEN, SHEN.giro);
+      this.dos.forEach((p, i) => p.caminante.poner(this.mozos.puesto(i), this.mozos.puesto(i).giro));
+      if (viaje.tramo === 'baja') this.ronda.empezar();
+      else this.ronda.retomar({ puesto: this.shen.caminante.sitio, estado: 'esta', parada: RONDA.length - 1, resta: 0, recoge: true, aguarda: 0, reencuentro: false });
+      return;
+    }
+    this.ronda.ceder();
+    this.mozos.encargo = 'carga';
+    this.andas.retirar();
+    this.esconder();
+    if (!('recorrido' in viaje)) return void (this.guion = this.jornada('fuera'));
+    this.puerta = viaje.puerta;
+    this.abre = viaje.abre;
+    this.girarHojas();
+    this.guion = this.jornada(viaje.tramo === 'sale' ? 'casa' : 'llegan', viaje);
+    this.actualizar(1e-4);
   }
 
   /** Van andando o levantándolo: la cámara no se planta a hablar con ellos. */
@@ -96,19 +151,27 @@ export class Salida {
   private moverPuerta() {
     const antes = this.puerta;
     this.puerta = clamp(this.puerta + (this.abre ? 1 : -1) * (this.dt / PUERTA.tarda), 0, 1);
-    if (antes === this.puerta) return;
+    if (antes !== this.puerta) this.girarHojas();
+  }
+
+  private girarHojas() {
     const giro = GOZNE * smootherstep(this.puerta, 0, 1);
     this.hojas().forEach((hoja, i) => (hoja.rotation.y = i ? giro : -giro));
   }
 
-  private *jornada(): Guion {
-    yield* this.pedir();
-    yield* this.irse();
-    this.esconder();
-    this.paso = 'fuera';
-    yield* this.esperar(AL_ABRIR && !this.viajes++ ? UN_MOMENTO : FUERA);
-    while (this.andas.delante.set(0, 0, LEJOS) && this.ella.z > MURALLA.z1 - 2) yield;
-    yield* this.llegar();
+  /** Se van, pasan la noche fuera y vuelven con el sol. */
+  private *jornada(desde: 'casa' | 'fuera' | 'llegan' = 'casa', marcha?: Marcha): Guion {
+    if (desde === 'casa') {
+      if (!marcha) yield* this.pedir();
+      yield* this.irse(marcha);
+      this.esconder();
+    }
+    if (desde !== 'llegan') {
+      this.paso = 'fuera';
+      while (!deJornada(this.hora())) yield;
+    }
+    while (!(marcha && desde === 'llegan') && this.andas.delante.set(0, 0, LEJOS) && this.ella.z > MURALLA.z1 - 2) yield;
+    yield* this.llegar(desde === 'llegan', desde === 'llegan' ? marcha : undefined);
   }
 
   /** Lo pide, y si falta uno lo llaman. */
@@ -135,16 +198,20 @@ export class Salida {
     yield* this.hasta(() => this.mozos.formados, 20);
   }
 
-  private *irse(): Guion {
+  private *irse(marcha?: Marcha): Guion {
     this.mozos.encargo = 'carga';
     this.viaje = 'sale';
-    this.paso = 'Shen se sube';
-    yield* this.andar(this.shen, { x: PX, z: PZ + ANTE }, Math.PI);
-    yield* this.girar(this.shen, 0);
-    yield* this.subir(1);
-    yield* this.cargar();
+    if (marcha) this.enMarchaYa();
+    else {
+      this.paso = 'Shen se sube';
+      yield* this.andar(this.shen, { x: PX, z: PZ + ANTE }, Math.PI);
+      yield* this.girar(this.shen, 0);
+      yield* this.subir(1);
+      yield* this.cargar();
+    }
     this.paso = 'camino de la puerta';
     this.andas.salir(SALE);
+    if (marcha) this.andas.adelantar(marcha.recorrido);
     yield* this.cruzar(1);
     yield* this.hasta(() => this.andas.llegado || (this.puerta === 0 && (this.tapados || (this.andas.detras.z > MURALLA.z1 + 30 && this.lejos(this.dos[0]) > SE_PIERDE && !this.dos.some((p) => p.enCuadro())))), 200);
   }
@@ -152,6 +219,16 @@ export class Salida {
   /** Desde el patio, con la puerta cerrada, la muralla tapa la cuesta de fuera; desde la terraza, no. */
   private get tapados() {
     return this.ella.y < 1.5;
+  }
+
+  /** Los tres, de golpe: Shen dentro y los otros con las varas en alto. */
+  private enMarchaYa() {
+    this.andas.alto = 1;
+    this.andas.visible = true;
+    this.agarra.fill(1);
+    this.dentro = this.shen.asiento = 1;
+    this.shen.echa = ERGUIDO;
+    for (const p of [this.shen, ...this.dos]) p.ausente = false;
   }
 
   private esconder() {
@@ -166,16 +243,15 @@ export class Salida {
     }
   }
 
-  private *llegar(): Guion {
+  /** `cerca`: ya están llegando a la puerta. */
+  private *llegar(cerca: boolean, marcha?: Marcha): Guion {
     this.paso = 'vuelven';
     this.viaje = 'vuelve';
-    this.andas.salir(this.tapados ? VUELVE.slice(1) : VUELVE, true);
-    this.andas.alto = 1;
-    this.andas.visible = true;
-    this.agarra.fill(1);
-    this.dentro = this.shen.asiento = 1;
-    this.shen.echa = ERGUIDO;
-    for (const p of [this.shen, ...this.dos]) p.ausente = false;
+    const puerta = { x: 0, z: MURALLA.z1 + A_LA_PUERTA };
+    this.via = marcha?.via ?? (!this.tapados ? 0 : cerca ? 1 : 2);
+    this.andas.salir([VUELVE, [puerta, ...VUELVE.slice(2)], VUELVE.slice(1)][this.via] ?? VUELVE, true);
+    if (marcha) this.andas.adelantar(marcha.recorrido);
+    this.enMarchaYa();
     yield* this.cruzar(-1);
     yield* this.hasta(() => this.andas.llegado, 400);
     this.paso = 'Shen se baja';
@@ -199,6 +275,7 @@ export class Salida {
   private *cruzar(hacia: 1 | -1): Guion {
     const { andas } = this;
     const falta = () => (MURALLA.z1 - andas.delante.z) * hacia;
+    if ((andas.detras.z - MURALLA.z1) * hacia > PUERTA.pasa) return void (this.abre = false); // Ya la habían pasado.
     andas.tope = andas.hastaZ(MURALLA.z1 - PUERTA.para * hacia);
     yield* this.hasta(() => falta() < PUERTA.avisa, 200);
     this.paso = 'se abre la puerta';

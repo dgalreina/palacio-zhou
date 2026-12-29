@@ -1,6 +1,7 @@
 import type * as THREE from 'three/webgpu';
 import type { Lado, Linea, Momento, Presente, Semblante, Situacion } from '../servidor/charla';
 import type { Quien } from '../servidor/personas';
+import type { Puesto } from './caminante';
 import { aTexto, type Charla, type Charlas } from './charla';
 import type { Bloque } from './colisiones';
 import type { Jugadora } from './jugadora';
@@ -87,6 +88,16 @@ const pasan = (segundos: number) => new Promise<void>((sigue) => setTimeout(sigu
 /** Lo hablado entre ellos, visto por uno: lo del otro va donde iría lo de ella. */
 const turnosDe = (quien: Quien, lineas: readonly Linea[]) => lineas.map((l) => ({ de: l.quien === quien ? ('personaje' as const) : ('ella' as const), texto: l.texto }));
 
+/** Lo que se guarda de uno al cerrar el juego. */
+export interface MozoGuardado {
+  puesto: Puesto;
+  sitio: string;
+  resta: number;
+  trato?: 'juntos' | 'sigue' | 'espera';
+  meta?: string;
+  parado: number;
+}
+
 /** Uno de los que esperan junto al palanquín: la ve venir, habla con ella y, a solas, mata el rato a su manera. */
 class Mozo {
   private readonly sentidos: Sentidos;
@@ -163,6 +174,30 @@ class Mozo {
     if (this.trato === 'juntos') return { hacia: this.meta!.id };
     if (this.trato) return { lugar: this.meta?.id };
     return { lugar: this.persona.caminante.andando ? undefined : this.sitio.id };
+  }
+
+  guardar(): MozoGuardado {
+    const { sitio, resta, trato, meta, parado } = this;
+    return { puesto: this.persona.caminante.sitio, sitio: sitio.id, resta, trato, meta: meta?.id, parado };
+  }
+
+  /** Sigue con lo que hacía al cerrar el juego. */
+  retomar({ puesto, sitio, resta, trato, meta, parado }: MozoGuardado) {
+    this.persona.caminante.volverA(puesto);
+    this.sitio = ESPERA.find((s) => s.id === sitio) ?? this.sitio;
+    this.meta = ESPERA.find((s) => s.id === meta);
+    // Si no ha llegado a su sitio, sigue andando hacia él; con lo de correr, igual.
+    this.deCamino = !trato;
+    this.resta = resta;
+    this.parado = parado;
+    if (trato === 'juntos') {
+      if (!this.meta) return this.volver();
+      this.saca = 0;
+      this.paso = CON_ELLA;
+      this.alPaso.empezar();
+      this.compania.empezar(this.meta);
+    } else if (trato === 'sigue') this.escolta.empezar();
+    this.trato = trato;
   }
 
   /** La cara que se le pone al que calla. Con la señora delante, si Douzi hace de las suyas, a Shitou le da vergüenza. */
@@ -493,6 +528,14 @@ export class Mozos {
   /** Los dos, de pie y en su sitio. */
   get formados() {
     return this.dos.every((m) => m.formado);
+  }
+
+  guardar() {
+    return this.dos.map((m) => m.guardar());
+  }
+
+  retomar(guardados: readonly MozoGuardado[]) {
+    this.dos.forEach((m, i) => guardados[i] && m.retomar(guardados[i]));
   }
 
   /** Quien no haya llegado, que vaya ya. */

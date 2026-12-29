@@ -239,6 +239,29 @@ body {
   cursor: pointer;
 }
 
+#ajena {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-content: center;
+  gap: 1.2em;
+  border: 0;
+  background: rgb(18 10 5 / 0.72);
+  color: #eadbc0;
+  font: 1.1rem Georgia, serif;
+  text-align: center;
+  cursor: pointer;
+}
+
+#ajena b {
+  justify-self: center;
+  padding: 0.6em 1.4em;
+  border: 1px solid rgb(216 195 160 / 0.6);
+  border-radius: 999px;
+  font-weight: normal;
+}
+
 canvas {
   display: block;
   touch-action: none;

@@ -126,6 +126,8 @@ export class Charlas {
   interrumpida?: Charla;
   /** Quiénes están en la misma charla que él: todos oyen lo que se dice y cualquiera puede contestar. */
   corro: (con: Charla) => Charla[] = (con) => [con];
+  /** La hora del día y si Shen y los porteadores se han ido a dormir a la ciudad. */
+  hora: () => Pick<Situacion, 'hora' | 'idos'> = () => ({});
   /** Se está contestando entre varios: entre uno y otro tampoco se cuela nadie. */
   private entreVarios = false;
   /** El botón que ella tiene apretado: con qué (un dedo, por su número, la tecla o el mando), con quién, desde cuándo y qué ha hecho al apretarlo. */
@@ -579,11 +581,11 @@ export class Charla {
     return { sitio: `${lugar} ${iba}`, delante: (presentes ?? []).map((p) => p.quien).join(' ') };
   }
 
-  /** Ella viene hacia aquí: se le va ocurriendo qué decirle, para no hacerla esperar. Se puede llamar en cada fotograma. `ya`: sin mirar si viene. */
-  preparar(momento: Momento, ella: THREE.Vector3, ya = false) {
+  /** Ella viene hacia aquí: se le va ocurriendo qué decirle, para no hacerla esperar. Se puede llamar en cada fotograma. */
+  preparar(momento: Momento, ella: THREE.Vector3) {
     if (!SERVIDOR || this.hastaPreparar > 0 || this.comun.ocupada) return;
     const viene = this.distancia < VIENE.lejos && this.acercandose > VIENE.rapidez && Math.abs(ella.y - this.sitio.y) < VIENE.alto;
-    if (!viene && !ya) return;
+    if (!viene) return;
     if (this.vale(momento)) return;
     this.hastaPreparar = OTRO_SALUDO;
     this.preparado?.corte.abort();
@@ -874,7 +876,7 @@ export class Charla {
 
   private ahora(): Situacion {
     const minutos = this.hablada === undefined ? undefined : (performance.now() - this.hablada) / 60_000;
-    return { ...this.situacion(), minutos, recuerdos: this.recuerdos.notas };
+    return { ...this.situacion(), ...this.comun.hora(), minutos, recuerdos: this.recuerdos.notas };
   }
 
   /** Pide lo que contesta a eso. */
