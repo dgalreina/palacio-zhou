@@ -4,9 +4,10 @@ import type { Charla } from './charla';
 import type { Bloque } from './colisiones';
 import { Compania, Escolta } from './compania';
 import type { Jugadora } from './jugadora';
-import { cercaDe, LUGARES, RONDA, type Lugar, type Parada } from './lugares';
+import { cercaDe, LUGARES, RONDA, UMBRAL, type Lugar, type Parada } from './lugares';
 import { deJornada, PRISA, RECOGE } from './momentos';
 import type { Personaje } from './personaje';
+import { enCuarto } from './plano';
 import type { Punto, Rutas } from './rutas';
 import { Sentidos } from './sentidos';
 
@@ -56,7 +57,8 @@ export interface RondaGuardada {
   aguarda: number;
   reencuentro: boolean;
 }
-const sitioDe = (id?: string) => [...RONDA, ...LUGARES].find((l) => l.id === id);
+const SITIOS = [...RONDA, ...LUGARES, UMBRAL];
+const sitioDe = (id?: string) => SITIOS.find((l) => l.id === id);
 
 /** La jornada de Shen: hace su ronda, una vuelta tras otra mientras haya sol; luego se marcha en el palanquín y vuelve por la mañana (src/salida.ts). La lleva el juego, no la IA. */
 export class Ronda {
@@ -84,6 +86,9 @@ export class Ronda {
   private readonly escolta: Escolta;
   /** Segundos que le queda de esperarla donde está, porque se lo ha pedido. */
   private aguarda = 0;
+  /** Ella está en su cuarto, donde él no entra; y si ya le ha dicho que la espera en la puerta. */
+  private enSuCuarto = false;
+  private avisada = false;
   /** Si se va nada más abrir, la saluda a la vuelta. */
   private reencuentro = true;
   private sinTrato = 0;
@@ -107,15 +112,16 @@ export class Ronda {
     private readonly hora: () => number,
   ) {
     this.sentidos = new Sentidos(shen, bloques);
-    this.compania = new Compania(shen);
-    this.escolta = new Escolta(shen, DETRAS, true);
+    this.compania = new Compania(shen, undefined, (meta) => meta === UMBRAL && this.enSuCuarto);
+    this.escolta = new Escolta(shen, DETRAS, true, undefined, UMBRAL);
     shen.caminante.minimo = -Infinity;
+    shen.caminante.veda = enCuarto;
     shen.caminante.brio = BRIO;
     charla.situacion = () => ({ ...donde(), tarde: this.recoge, prisa: this.trato !== 'cara' ? 0 : this.recoge ? (this.entretenido > SE_HACE_TARDE.charla ? 2 : 1) : PACIENCIA.filter((s) => this.entretenido > s).length });
     const donde = () => {
       const { id } = RONDA[this.parada]!;
       if (this.trato === 'juntos') return { hacia: this.meta!.id, toca: id };
-      const cerca = cercaDe(shen.grupo.position, [...RONDA, ...LUGARES])?.id;
+      const cerca = cercaDe(shen.grupo.position, SITIOS)?.id;
       if (this.trato === 'sigue') return { sigue: true, lugar: cerca, toca: id };
       if (this.desvio) return { lugar: this.desvio.id, toca: id };
       const de = { viene: this.venia === undefined ? undefined : RONDA[this.venia]!.id, luego: RONDA[this.proxima]!.id };
@@ -146,6 +152,7 @@ export class Ronda {
     const haciaElla = Math.atan2(ella.x - x, ella.z - z);
     this.sentidos.actualizar(dt, ella, jugadora.rapidez);
     const { presente } = this.sentidos;
+    this.enSuCuarto = enCuarto(ella);
     this.shen.atiende = presente && lejos < 9;
     if (this.estado === 'lleva') return;
     // Cuanto más lejos esté del palanquín, antes tiene que echar a andar.
@@ -162,7 +169,7 @@ export class Ronda {
       this.saludada = this.charla.intervenciones;
       const encargo = this.encargo();
       // Lo que tiene que decirle no es para decirlo a voces.
-      if (encargo && lejos > CONFIDENCIA + 0.5) {
+      if (encargo && lejos > CONFIDENCIA + 0.5 && !this.enSuCuarto) {
         const parte = CONFIDENCIA / lejos;
         void caminante.ir({ x: ella.x + (x - ella.x) * parte, y: ella.y, z: ella.z + (z - ella.z) * parte });
       }
@@ -380,8 +387,12 @@ export class Ronda {
   /** Va detrás de ella. La ronda puede esperar. */
   private seguirla(dt: number, jugadora: Jugadora) {
     const pasa = this.escolta.actualizar(dt, jugadora.grupo.position, jugadora.rapidez, !this.charla.activa && !this.charla.enCorro);
-    if (pasa === 'perdida' && !this.charla.activa) this.seguir();
-    else if (pasa === 'harto') {
+    if (pasa === 'sigue' && !this.enSuCuarto) this.avisada = false;
+    if (pasa === 'frontera' && !this.avisada && !this.charla.activa) {
+      this.avisada = true;
+      void this.charla.tomarLaPalabra('frontera');
+    } else if (pasa === 'perdida' && !this.enSuCuarto && !this.charla.activa) this.seguir();
+    else if (pasa === 'harto' || (pasa === 'perdida' && !this.charla.activa)) {
       this.escolta.empezar();
       void this.charla.tomarLaPalabra('se-va').then(() => {
         if (this.trato === 'sigue' && !this.charla.activa) this.seguir();
@@ -428,12 +439,13 @@ export class Ronda {
       this.shen.caminante.parar();
     } else if (que === 'venir') {
       this.trato = 'sigue';
+      this.avisada = this.enSuCuarto; // Se lo acaba de decir.
       this.pendiente = this.desvio = undefined;
       this.aguarda = 0;
       this.escolta.empezar();
     }
     else if (que === 'ir') {
-      const meta = [...RONDA, ...LUGARES].find((l) => l.id === id);
+      const meta = sitioDe(id);
       if (!meta) return;
       this.trato = 'juntos';
       this.meta = meta;

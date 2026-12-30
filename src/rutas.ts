@@ -22,6 +22,7 @@ const CASILLA = 2;
 const TANDA = 20;
 const RATO = 2.5;
 const TOPE = 60_000;
+const SUBIDA = 5;
 
 interface Nodo extends Punto {
   i: number;
@@ -167,6 +168,8 @@ export class Rutas {
   }
 
   private async tantear(desde: Punto, hasta: Punto, ceder: () => Promise<void>, minimo: number, veda?: Veda): Promise<Punto[] | undefined> {
+    // Del suelo al piso alto se busca desde arriba: desde abajo se perdía dando vueltas alrededor de la terraza.
+    if (hasta.y - desde.y > SUBIDA) return (await this.tantear(hasta, desde, ceder, minimo, veda))?.reverse();
     // Si ya está dentro, o va dentro, que salga o llegue como pueda.
     if (veda?.(desde) || veda?.(hasta)) veda = undefined;
     // Fuera del patio no hay casi nada que rodear: más derecho, y mucho menos que tantear.

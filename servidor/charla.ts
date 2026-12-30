@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { ESPERA, LUGARES, RONDA } from '../src/lugares.ts';
+import { ESPERA, LUGARES, RONDA, UMBRAL } from '../src/lugares.ts';
 import { cualEs, delDia, deNoche, DIA, MOMENTOS as DEL_DIA, PRISA, RECOGE } from '../src/momentos.ts';
 import { esQuien, PERSONAS, type Locutor, type Persona, type Quien } from './personas.ts';
 import { decir } from './voz.ts';
@@ -89,6 +89,7 @@ const MOMENTOS_RONDA = {
   silencio: 'Le has hablado y Yun sigue delante de ti, callada. Pregúntale, en una frase muy corta, si necesita algo.',
   'se-va': 'Os habéis quedado callados y la ronda no espera. Despídete de Yun en una frase corta, dile adónde te toca ir ahora y termina con [seguir].',
   anochece: 'Se va la luz y has acabado la jornada: te vas a casa en el palanquín antes de que cierren la puerta del sur. Despídete de Yun en una o dos frases cortas, sin darle a elegir, y termina con [seguir].',
+  frontera: 'Acompañabas a Yun y ha entrado en su cuarto. Tú no entras en el cuarto de una señora: te has quedado en la puerta. Díselo en una frase corta, con respeto y con naturalidad: que la esperas ahí fuera un rato. Sin marcas.',
   'no-sigue': 'La acompañabas hacia allí, pero Yun se ha quedado atrás. Te paras y se lo dices en una frase corta.',
   llegada: 'Acabáis de llegar juntos. Díselo en una frase corta; si es un sitio de tu ronda, te quedas a lo tuyo; si no, recuérdale que tienes que volver a ella. Esta vez, sin ninguna marca.',
   cruce: 'Esta vez no hablas con Yun, sino con el príncipe Dan, a quien te encuentras de frente. Solo lo saludas, en menos de doce palabras y con su título completo: príncipe heredero Dan de Yan. Lo tratas de usted, o de alteza. No le cuentas lo que haces, ni le preguntas ni le pides nada. Sin marcas.',
@@ -143,6 +144,8 @@ export interface Situacion {
   hora?: number;
   /** Shen y los porteadores se han ido a dormir a la ciudad. */
   idos?: boolean;
+  /** Yun está en su cuarto. */
+  enSuCuarto?: boolean;
   /** Segundos que le quedan donde está, si hace la ronda. */
   falta?: number;
   /** Lo que le toca en su ronda, si la ha dejado un momento por ella. */
@@ -222,7 +225,7 @@ export class PeticionMala extends Error {}
 const HACE = /^(?:(?:ir|irse) [\w-]+|venir|esperar|seguir|silbar)$/;
 /** Los sitios que puede elegir y, además, los de la ronda de Shen. */
 const sitio = (id: unknown) => LUGARES.find((l) => l.id === id);
-const donde = (id: unknown) => sitio(id) ?? RONDA.find((l) => l.id === id) ?? ESPERA.find((l) => l.id === id);
+const donde = (id: unknown) => sitio(id) ?? RONDA.find((l) => l.id === id) ?? ESPERA.find((l) => l.id === id) ?? (id === UMBRAL.id ? UMBRAL : undefined);
 const corta = (texto: unknown, largo: number) => (typeof texto === 'string' ? texto.replace(/[<>]/g, '').trim().slice(0, largo) : '');
 
 interface Peticion {
@@ -270,6 +273,7 @@ function leer(datos: unknown): Peticion {
     tarde: s.tarde === true,
     hora: typeof s.hora === 'number' && Number.isFinite(s.hora) ? delDia(s.hora) : undefined,
     idos: s.idos === true,
+    enSuCuarto: s.enSuCuarto === true,
     falta: typeof s.falta === 'number' && s.falta >= 0 ? Math.min(600, s.falta) : undefined,
     hacia: donde(s.hacia)?.id,
     toca: donde(s.toca)?.id,
@@ -550,6 +554,7 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
     // De charla con Dan, la prisa la pone el juego: si sabe que le queda poco, se despide en cada frase.
     (sigue ? undefined : contarRonda(situacion, !entre && (!momento || momento === 'baza'))) ?? (lugar && `Estás en ${donde(lugar)!.nombre}.`),
     contarViaje(situacion, persona),
+    ronda && !entre && situacion.enSuCuarto && 'Yun está dentro de su cuarto y tú, fuera, en la puerta: le hablas desde ahí y no entras. No le pides que te saque ni te enseñe cosas, que no puede. Si te dice que pases, se lo agradeces y te quedas donde estás, sin marca.',
     sigue && `Yun te ha pedido que vayas con ella y la acompañas: guía ella, y tú la sigues adonde quiera. Ya vas con ella, no hace falta marca para seguir así. Solo si te pide que te quedes, que vuelvas a lo tuyo o se despide, termina con ${ronda || espera ? '[seguir]' : '[esperar] o con [irse sitio]'}.`,
     hacia && `Vas andando con Yun hacia ${donde(hacia)!.nombre}.`,
     toca && toca !== hacia && `Has dejado un momento la ronda por acompañarla; cuando acabes, te toca volver a ${donde(toca)!.nombre}.`,
@@ -597,7 +602,8 @@ ${LUGARES.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
   [esperar] cuando te pide que la esperes o que te quedes, y aceptas.
 - No tienes nada que hacer ni prisa ninguna: una conversación larga es lo mejor que te puede pasar aquí, y nunca la cortas por la hora.
 - «Sígueme», «ven conmigo» o «acompáñame», sin decir un sitio, es siempre [venir]: ella guía y no hace falta saber adónde. Te gusta su compañía, así que casi siempre aceptas.
-- Si te propone un sitio, decide tú, según tus gustos, tu humor y cómo te trate. Puedes decir que no, que te apetece más quedarte. Si te pide salir del palacio, no puedes.`;
+- Si te propone un sitio, decide tú, según tus gustos, tu humor y cómo te trate. Puedes decir que no, que te apetece más quedarte. Si te pide salir del palacio, no puedes.
+- El cuarto de Yun está abajo, a ras del patio, y tú no puedes bajar de la terraza: no lo has pisado nunca. Si te invita o te pide que la acompañes hasta allí, le dices que no puedes, sin marca de ir; te conmueve, pero sabes que, si os vieran, lo pagaría ella antes que tú. Nunca se lo propones tú.`;
 
 const DE_SERVICIO = `- Es otoño, seco y de sol, y estás de servicio. Llegas de tu casa en el palanquín al salir el sol, por la puerta del sur, y te vuelve a llevar antes de que se ponga. Recorres la casa siempre en la misma ronda, en este orden, quedándote un rato en cada sitio, y al acabar una vuelta empiezas otra mientras haya luz:
 ${RONDA.slice(0, -1).map((p, i) => `  ${i + 1}. [${p.id}] ${p.nombre}: ${p.que}.`).join('\n')}
@@ -613,13 +619,14 @@ ${LUGARES.filter((l) => !RONDA.some((p) => Math.hypot(p.x - l.x, p.z - l.z) < 6 
   [venir] cuando te pide que la sigas o que vayas con ella: guía ella. Por ejemplo: Usted delante, señora. [venir]
   [ir sitio] cuando la llevas tú a un sitio concreto. Por ejemplo: Venga conmigo, señora. [ir ronda-salon]
   [seguir] solo cuando se despide ella, o cuando te despides tú con todas las palabras. Mientras sigáis hablando, y más si está triste o te ha preguntado algo, no la pones.
-  [esperar] cuando te pide que la esperes un momento y aceptas.`;
+  [esperar] cuando te pide que la esperes un momento y aceptas.
+- El cuarto de Yun está abajo, en el porche del sur. Si te pide que la lleves o que la acompañes a él, vas con ella hasta la puerta, con [ir ${UMBRAL.id}]. Dentro no entras nunca, ni aunque te lo pida ella: un hombre no pasa de la puerta del cuarto de una señora, y menos de una esposa del rey. Se lo dices sin reñirla y sin darle importancia, y le hablas o la esperas desde fuera. No comentas lo que hay dentro ni la interrogas sobre lo que hace allí.`;
 
 /** Adónde pueden llevarla los del palanquín. */
 const SALIDAS = ESPERA.filter((l) => l.lejos);
 
 const DE_PIE = `- Es otoño, seco y de sol. Vuestro sitio, el de los dos, es junto al palanquín, al lado del camino del sur, a la entrada del palacio. A ratos das unos pasos, te pones en cuclillas, miras las varas o te asomas a la cuesta a mirar el río. El palanquín no se deja nunca solo: uno de los dos se queda siempre con él, y el otro puede alejarse. Al salir el sol traéis de su casa, en la ciudad, al intendente Shen; antes de que se ponga lo lleváis de vuelta, y os vais a dormir a las vuestras.
-- No entráis en los palacios, ni en este ni en los otros (el de poniente, el de los despachos y la casa del norte), ni subís a sus terrazas ni pasáis por debajo: si te lo pide, le dices que ahí no pasas, sin pena. No le traes, le das ni le enseñas nada que no esté ya en el sitio.
+- No entráis en los palacios, ni en este ni en los otros (el de poniente, el de los despachos y la casa del norte), ni subís a sus terrazas ni pasáis por debajo: si te lo pide, le dices que ahí no pasas, sin pena. No le traes, le das ni le enseñas nada que no esté ya en el sitio. Tampoco vas a su cuarto, que está dentro, en el porche del sur: solo de pensarlo te da apuro.
 - Por los patios, hasta la muralla, sí puedes ir con ella, o llevarla tú, y te gusta. Las puertas de la muralla están cerradas y la del sur se abre solo para el palanquín: no le prometes sacarla. Estos son los sitios, con su nombre corto entre corchetes:
 ${SALIDAS.map((l) => `  [${l.id}] ${l.nombre}: ${l.que}`).join('\n')}
 - Cuando decidas moverte, acaba tu respuesta con una de estas marcas, sola, después de lo que dices. Sin la marca no te mueves, así que no digas que vas si no la pones:

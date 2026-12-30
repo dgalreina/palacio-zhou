@@ -1,5 +1,5 @@
 import type { Gesto } from './gestos.ts';
-import { arboles, CENTRO_SALON, PALANQUIN, personajes, piezas, porteadores, SALON, SALON_ALTO } from './plano.ts';
+import { arboles, CENTRO_SALON, CUARTO, PALANQUIN, personajes, piezas, porteadores, SALON, SALON_ALTO } from './plano.ts';
 import { MURALLA, terreno } from './terreno.ts';
 
 /** Un sitio del palacio donde pararse. `giro`, hacia dónde se mira: 0 es el sur. */
@@ -115,6 +115,9 @@ export const RONDA: Parada[] = [
   enSuPuesto('puesto-tarde', 90),
   parada(0, lugar('palanquin', 'el palanquín, a la entrada', 'pedir a los porteadores que te lleven a casa: has terminado la jornada', PALANQUIN.x - 0.25, terreno(PALANQUIN.x - 0.25, PALANQUIN.z + 3.5), PALANQUIN.z + 3.5, NORTE)),
 ];
+
+/** Hasta donde llega Shen si va con ella a su cuarto: en el porche, a un lado de la puerta, para no taparla. Desde ahí se ve dentro. */
+export const UMBRAL = lugar('cuarto-yun', 'la puerta del cuarto de Yun, abajo, en el porche del sur', 'dejarla en su puerta', CUARTO.puerta.x + 0.7, CUARTO.y0, CUARTO.puerta.z + 1.15, NORTE);
 
 /** Un sitio de los que esperan con el palanquín, y lo que puede hacer allí cada uno. */
 export interface Espera extends Lugar {

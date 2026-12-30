@@ -127,7 +127,7 @@ export class Charlas {
   /** Quiénes están en la misma charla que él: todos oyen lo que se dice y cualquiera puede contestar. */
   corro: (con: Charla) => Charla[] = (con) => [con];
   /** La hora del día y si Shen y los porteadores se han ido a dormir a la ciudad. */
-  hora: () => Pick<Situacion, 'hora' | 'idos'> = () => ({});
+  hora: () => Pick<Situacion, 'hora' | 'idos' | 'enSuCuarto'> = () => ({});
   /** Se está contestando entre varios: entre uno y otro tampoco se cuela nadie. */
   private entreVarios = false;
   /** El botón que ella tiene apretado: con qué (un dedo, por su número, la tecla o el mando), con quién, desde cuándo y qué ha hecho al apretarlo. */

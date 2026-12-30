@@ -123,6 +123,7 @@ export class Escolta {
   /** Ya se ha hecho a un lado en este alto, y se está haciendo. */
   private apartado = false;
   private apartandose = false;
+  private alUmbral = false;
 
   /** `deja`: a cuánto se queda de ella. `cede`: si la siguen dos, es él quien se hace a un lado. `deprisa`: lo más ligero que va; o cómo lo decide, si sabe correr. */
   constructor(
@@ -130,10 +131,13 @@ export class Escolta {
     private readonly deja: number,
     private readonly cede = false,
     private readonly deprisa: number | Aguante = DEPRISA,
+    /** Dónde la espera si ella entra en lo que él tiene vedado; si no, donde lo pille. */
+    private readonly umbral?: Lugar,
   ) {}
 
   empezar() {
     this.meta = undefined;
+    this.alUmbral = false;
     if (typeof this.deprisa !== 'number') this.deprisa.empezar();
     this.corrige = this.parados = this.aguarda = this.perdida = 0;
   }
@@ -146,12 +150,19 @@ export class Escolta {
     const haciaElla = Math.atan2(ella.x - x, ella.z - z);
     this.parados = calla && rapidez < 0.3 ? this.parados + dt : 0;
     if (ella.y < (caminante.minimo ?? SUELO_MINIMO) || caminante.veda(ella)) {
+      const { umbral } = this;
+      if (umbral && Math.hypot(umbral.x - x, umbral.y - y, umbral.z - z) > 0.4 && caminante.veda(ella)) {
+        if (!this.alUmbral) void caminante.ir(umbral, umbral.giro);
+        this.alUmbral = true;
+        if (caminante.andando) return 'sigue';
+      }
       if (caminante.andando) caminante.parar(haciaElla);
       caminante.mirar(haciaElla);
-      this.aguarda += dt;
+      this.aguarda = calla ? this.aguarda + dt : 0;
       return this.aguarda > AGUARDA ? 'perdida' : 'frontera';
     }
     this.aguarda = 0;
+    this.alUmbral = false;
     if (this.apartandose && caminante.andando && lejos < this.deja + 2) return 'sigue';
     this.apartandose = false;
     if (lejos < this.deja + (caminante.andando ? 0 : ARRANCA)) {
