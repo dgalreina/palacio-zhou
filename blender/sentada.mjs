@@ -1,10 +1,14 @@
 // npm i --no-save draco3dgltf
 // node blender/sentada.mjs carpeta   (la de blender/sentada.py)
-// Junta la caída sentada en public/modelos/yun-sentada.bin, con los puntos en el orden en que los lee el juego (src/sentada.ts).
+// node blender/sentada.mjs carpeta cama   (las dos de blender/acostada.py)
+// Junta las caídas en public/modelos/yun-sentada.bin o yun-cama.bin, con los puntos en el orden en que los lee el juego (src/sentada.ts).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const draco3d = createRequire(import.meta.url)('draco3dgltf');
 const dec = await draco3d.createDecoderModule();
+/** Qué posturas van en cada uno, y cuántos metros es el número más grande: lo mismo en src/sentada.ts. */
+const CUAL = process.argv[3] ?? 'sentada';
+const { posturas: POSTURAS, tope: TOPE } = { sentada: { posturas: ['sentada'], tope: 1 }, cama: { posturas: ['borde', 'tumbada'], tope: 1.5 } }[CUAL];
 const PIEZAS = ['falda', 'gasa', 'hilo', 'lazo', 'cuentas'];
 
 const glb = readFileSync('public/modelos/yun.glb'), largo = glb.readUInt32LE(12);
@@ -21,9 +25,11 @@ function puntos(prim) {
   return new Float32Array(dec.HEAPF32.buffer.slice(ptr, ptr + bytes));
 }
 const clave = (x, y, z) => [x, y, z].map((c) => Math.round(c * 2e4)).join();
-const sitios = [], normales = [];
+const trozos = [];
+for (const postura of POSTURAS) {
+  const sitios = [], normales = [];
 for (const nombre of PIEZAS) {
-  const f = readFileSync(`${process.argv[2]}/sentada-${nombre}.f32`), d = new Float32Array(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)), de = new Map();
+  const f = readFileSync(`${process.argv[2]}/${postura}-${nombre}.f32`), d = new Float32Array(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)), de = new Map();
   for (let i = 0; i < d.length; i += 9) de.set(clave(d[i], d[i + 2], -d[i + 1]), i);
   const p = puntos(prims.find((q) => gltf.materials[q.material].name === nombre));
   let peor = 0;
@@ -40,7 +46,10 @@ for (const nombre of PIEZAS) {
   if (peor > 1e-3) throw new Error(`${nombre}: la caída no es de este modelo (${peor} m)`);
   console.log(nombre, p.length / 3, 'puntos; peor encaje', peor.toFixed(6));
 }
-const a = Int16Array.from(sitios, (v) => Math.round(v * 32767)), b = Int8Array.from(normales, (v) => Math.round(v * 127));
-if (sitios.some((v) => Math.abs(v) >= 1)) throw new Error('No cabe');
-writeFileSync('public/modelos/yun-sentada.bin', Buffer.concat([Buffer.from(a.buffer), Buffer.from(b.buffer)]));
-console.log('yun-sentada.bin', a.byteLength + b.byteLength, 'bytes');
+if (sitios.some((v) => Math.abs(v) >= TOPE)) throw new Error('No cabe');
+trozos.push(Buffer.from(Int16Array.from(sitios, (v) => Math.round((v / TOPE) * 32767)).buffer), Buffer.from(Int8Array.from(normales, (v) => Math.round(v * 127)).buffer));
+if (sitios.length % 2) trozos.push(Buffer.alloc(1)); // Lo siguiente empieza en par.
+}
+const todo = Buffer.concat(trozos);
+writeFileSync(`public/modelos/yun-${CUAL}.bin`, todo);
+console.log(`yun-${CUAL}.bin`, todo.length, 'bytes');

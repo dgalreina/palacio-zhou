@@ -86,8 +86,10 @@ export class CamaraOrbital {
   }
 
   /** Lo próximo que mire, de golpe, sin ir hasta allí. */
-  saltar(giro: number) {
+  saltar(giro: number, fija?: { ojo: THREE.Vector3; mira: THREE.Vector3 }) {
     this.giro = giro;
+    this.fija = this.ultimaFija = fija;
+    this.va = fija ? 1 : 0;
     this.iniciada = false;
     this.sala = Math.min(this.tope, DISTANCIA.max);
     this.distancia = Math.min(this.distancia, this.sala);

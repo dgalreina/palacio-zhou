@@ -152,8 +152,8 @@ def rumbos(Q, F):
     return np.angle(C), bajo, mide, e, n
 
 
-def extender(Q, ang, bajo, mide, piezas):
-    """La falda ya extendida sobre ella: cada tira baja de saliente en saliente hasta el suelo y allí se abre."""
+def extender(Q, ang, bajo, mide, piezas, cama=None):
+    """La falda ya extendida sobre ella: cada tira baja de saliente en saliente hasta el suelo y allí se abre. `cama`: la altura de otra cosa en que se posa."""
     arboles = [BVHTree.FromPolygons([o.matrix_world @ w.co for w in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]) for o in piezas]
 
     def alto(x, y, m=0.016):
@@ -189,8 +189,14 @@ def extender(Q, ang, bajo, mide, piezas):
         p = np.array(puntos)
         tiras.append((r0, p, np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]))
 
+    def aterriza(p):
+        for (r, h), (_, sigue) in zip(p, p[1:]):
+            if cama and h < cama + 0.035 and abs(sigue - h) < 0.03:
+                return r
+        return p[-2, 0]
+
     def en_suelo(p, l, x, k):
-        c, fin = np.interp(x, l, p[:, 0]), p[-2, 0]
+        c, fin = np.interp(x, l, p[:, 0]), aterriza(p)
         return float(fin + (c - fin) * k if c > fin else c)
 
     # En el suelo no puede abrirse más que lo que mide su bajo: lo que sobra se recoge en ondas grandes y desiguales.
@@ -217,7 +223,7 @@ def extender(Q, ang, bajo, mide, piezas):
     return ini, W
 
 
-def dejar_caer(Q, F, ini, W):
+def dejar_caer(Q, F, ini, W, fotogramas=FOTOGRAMAS):
     o = malla("falda", ini, F)
     fija = o.vertex_groups.new(name="fija")
     for i in np.nonzero(W)[0]:
@@ -233,8 +239,8 @@ def dejar_caer(Q, F, ini, W):
         setattr(s, k, v)
     for k, v in dict(collision_quality=4, distance_min=0.005, use_self_collision=True, self_distance_min=0.004, self_friction=6).items():
         setattr(q, k, v)
-    c.point_cache.frame_start, c.point_cache.frame_end = 1, FOTOGRAMAS
-    for f in range(1, FOTOGRAMAS + 1):
+    c.point_cache.frame_start, c.point_cache.frame_end = 1, fotogramas
+    for f in range(1, fotogramas + 1):
         escena.frame_set(f)
     r = np.empty(len(Q) * 3, np.float32)
     o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices.foreach_get("co", r)
@@ -251,10 +257,19 @@ def normales(P, F):
     return s / np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-12)
 
 
-def seguir(P, Q, F, R, minimo=None):
+def suavizar(X, F, veces, cuanto=0.5):
+    e = np.array(F)[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    e = np.unique(np.r_[e, e[:, ::-1]], axis=0)
+    n = np.maximum(np.bincount(e[:, 0], minlength=len(X)), 1)[:, None]
+    for _ in range(veces):
+        X = X + (np.c_[[np.bincount(e[:, 0], X[e[:, 1], k], len(X)) for k in range(3)]].T / n - X) * cuanto
+    return X
+
+
+def seguir(P, Q, F, R, minimo=None, mullida=0):
     """Cada punto de lo que va encima, sobre la misma seda que tenía debajo y a la misma distancia."""
     arbol = BVHTree.FromPolygons([Vector(q) for q in Q], F)
-    nq, nr = normales(Q, F), normales(R, F)
+    nq, nr = normales(Q, F), suavizar(normales(R, F), F, mullida)
     salida = P + BAJA
     for i, p in enumerate(P):
         k = min(1.0, max(0.0, (1.005 - p[2]) / 0.05))
@@ -277,13 +292,14 @@ def seguir(P, Q, F, R, minimo=None):
     return salida
 
 
-def sacar(G, caras, R, F, aire=0.007, hondo=0.045):
+def sacar(G, caras, R, F, aire=0.007, hondo=0.045, piso=0.010):
     """Saca la gasa de la seda allí donde la corta: entre punto y punto va recta, y en lo curvo se metía por dentro."""
     n, G, C = normales(R, F), G.copy(), np.array(caras)
     medios = np.array(F)
     P = np.r_[R, R[medios].mean(1)]  # Se mira en los puntos de la seda y en medio de sus caras.
     N = np.r_[n, n[medios].mean(1)]
     N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    mejor, menos = G, math.inf
     for vuelta in range(14):
         arbol = BVHTree.FromPolygons([Vector(g) for g in G], caras)
         empuja, cuantos, mal = np.zeros_like(G), np.zeros(len(G)), 0
@@ -295,12 +311,14 @@ def sacar(G, caras, R, F, aire=0.007, hondo=0.045):
             mal += falta > aire
             empuja[C[cara]] += d * falta
             cuantos[C[cara]] += 1
+        if mal < menos:  # Entre pliegues muy juntos, a partir de cierto punto empeora.
+            mejor, menos = G.copy(), mal
         G += empuja / np.maximum(cuantos, 1)[:, None]
-        G[:, 2] = np.maximum(G[:, 2], 0.010)
+        G[:, 2] = np.maximum(G[:, 2], piso)
         print("SACAR", vuelta, "cortes", mal) if vuelta in (0, 6, 13) else None
         if not mal and vuelta > 3:
-            break
-    return G
+            return G
+    return mejor
 
 
 def colgar(P, caras, Q, F, R):
@@ -339,6 +357,34 @@ def colgar(P, caras, Q, F, R):
     return salida
 
 
+def vestir(ropa, todos, repite, Q, F, R, piso=0.010, plegada=False):
+    """La falda ya caída, `R`, y todo lo que lleva encima: cada punto de pie, luego como ha quedado, y hacia dónde mira."""
+    datos = {}
+    for nombre in ("falda", *SOBRE):
+        P, inv, unicos, caras = (todos, repite, Q, F) if nombre == "falda" else pieza(ropa, nombre)
+        sentada = R if nombre == "falda" else colgar(unicos, caras, Q, F, R) if nombre == "cuentas" else seguir(unicos, Q, F, R, {"gasa": 0.012, "hilo": 0.013}.get(nombre))
+        if nombre == "gasa" and plegada:  # En pliegues tan juntos, sacarla la llenaba de picos: va ceñida a la seda, y lisa.
+            suelta = np.clip((1.0 - unicos[:, 2]) / 0.05, 0, 1)[:, None]
+            cerca = seguir(unicos, Q, F, suavizar(R, F, 2), 0.013, 12)
+            sentada = sentada * (1 - suelta) + suavizar(cerca, caras, 2) * suelta
+            gasa = (unicos, caras, sentada)
+        elif nombre == "gasa":
+            suelta = unicos[:, 2] < 1.0
+            sentada = np.where(suelta[:, None], sacar(sentada, caras, R, F, piso=piso), sentada)
+            gasa = (unicos, caras, sentada)
+        if nombre in ("hilo", "lazo"):  # Las costuras y los cabos, sobre la gasa ya en su sitio.
+            sentada = seguir(unicos, *gasa, 0.001 if nombre == "hilo" else 0.018)
+        datos[nombre] = np.c_[P, sentada[inv], normales(sentada, caras)[inv]].astype(np.float32)
+        print("PIEZA", nombre, len(P), sentada.min(0).round(2), sentada.max(0).round(2))
+    return datos
+
+
+def guardar(carpeta, postura, datos):
+    os.makedirs(carpeta, exist_ok=True)
+    for nombre, d in datos.items():
+        d.tofile(os.path.join(carpeta, f"{postura}-{nombre}.f32"))
+
+
 def main():
     global escena
     ap = argparse.ArgumentParser()
@@ -357,21 +403,7 @@ def main():
         media = np.c_[[np.bincount(e[:, 0], R[e[:, 1], k], len(R)) for k in range(3)]].T / n[:, None]
         R += (media - R) * 0.35 * (1 - W)[:, None]
     print("FALDA", len(Q), "caja", R.min(0).round(3), R.max(0).round(3))
-    datos = {}
-    for nombre in ("falda", *SOBRE):
-        P, inv, unicos, caras = (todos, repite, Q, F) if nombre == "falda" else pieza(ropa, nombre)
-        sentada = R if nombre == "falda" else colgar(unicos, caras, Q, F, R) if nombre == "cuentas" else seguir(unicos, Q, F, R, {"gasa": 0.012, "hilo": 0.013}.get(nombre))
-        if nombre == "gasa":
-            suelta = unicos[:, 2] < 1.0
-            sentada = np.where(suelta[:, None], sacar(sentada, caras, R, F), sentada)
-            gasa = (unicos, caras, sentada)
-        if nombre in ("hilo", "lazo"):  # Las costuras y los cabos, sobre la gasa ya en su sitio.
-            sentada = seguir(unicos, *gasa, 0.001 if nombre == "hilo" else 0.018)
-        datos[nombre] = np.c_[P, sentada[inv], normales(sentada, caras)[inv]].astype(np.float32)
-        print("PIEZA", nombre, len(P), sentada.min(0).round(2), sentada.max(0).round(2))
-    os.makedirs(args.salida, exist_ok=True)
-    for nombre, d in datos.items():
-        d.tofile(os.path.join(args.salida, f"sentada-{nombre}.f32"))
+    guardar(args.salida, "sentada", vestir(ropa, todos, repite, Q, F, R))
 
 
 if __name__ == "__main__":

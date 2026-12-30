@@ -86,14 +86,14 @@ export function trazarCuarto() {
     puerta: { x: X(EJE_PUERTA), z: planta.z1 },
     vanos: VANOS,
     muebles,
-    /** Donde amanece ella, al pie de su cama, y la cama. */
-    despierta: { x: X(enU(0.6)), y: SUELO, z: Z(enV(3.35)) },
     cama: en('cama'),
     /** Dónde se sienta: en el cojín del tocador, mirando al espejo, y en el de la cítara. Un poco atrás, que las rodillas van por delante. */
     asientos: [
       { x: en('cojin').x, z: en('cojin').z - 0.06, rumbo: 0 },
       { x: en('cojin-citara').x, z: en('cojin-citara').z + 0.06, rumbo: Math.PI, toca: true },
     ],
+    /** De pie ante su cama, de espaldas a ella, para sentarse en el borde: el almohadón queda a la altura de su cabeza (blender/acostada.py). */
+    alPie: { x: muebles[0]!.x0 + 1.11, z: muebles[0]!.z1 + 0.31, rumbo: 0, cama: true },
     /** De dónde sale la luz de noche. */
     llamas: [{ ...en('arbol'), y: SUELO + 1.45 }, { ...en('candil'), y: SUELO + 0.62 }],
     piezas,

@@ -15,6 +15,7 @@ import { Clepsidra } from './clepsidra';
 import { ADORNOS_CUARTO, CAPA_CUARTO, CAPA_SOL, claridadEn, crearEscena, guardarMuebles, moverSol, ponerBruma, seguirSombra, sombraLejana } from './escena';
 import { moverAstros } from './fondo';
 import { brilla, EMPIEZA, EMPIEZA_EL_DIA, HORA, pedida, ponerHora, repasarMapas } from './hora';
+import { ponerCama } from './figura';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
@@ -25,7 +26,7 @@ import { Nitidez } from './nitidez';
 import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
-import { PRISA } from './momentos';
+import { delDia, PRISA, PUESTA } from './momentos';
 import { CUARTO, escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { compartir, traida } from './partida';
 import { apuntar, porDondeIba, type Gente } from './regreso';
@@ -207,21 +208,34 @@ const { cielo, clepsidra } = await prepararTodo();
 /** Lo que se aleja la cámara en su cuarto, y desde dónde la mira al despertar: del lado por el que entra el sol, con la cama detrás. */
 const EN_SU_CUARTO = 3.4;
 const DE_FRENTE = 0.5;
+/** Desde dónde la mira en la cama: por delante y algo por encima, bajo el faldón del dosel. */
+{
+  const { x0, x1, z0, z1 } = CUARTO.muebles.find((m) => m.que === 'cama')!;
+  ponerCama(x0, x1, z0, z1, CUARTO.y0 + 0.455);
+}
+const EN_LA_CAMA = { ojo: new THREE.Vector3(), mira: new THREE.Vector3() };
+/** En una pantalla alargada no cabe entera: de la cabeza a las manos. */
+function mirarLaCama() {
+  const { x, z } = CUARTO.alPie;
+  const alargada = window.innerWidth < window.innerHeight;
+  EN_LA_CAMA.ojo.set(x + (alargada ? 0 : 0.35), CUARTO.y0 + (alargada ? 1.85 : 1.7), z + 0.75);
+  EN_LA_CAMA.mira.set(x - (alargada ? 0.36 : 0.2), CUARTO.y0 + (alargada ? 0.72 : 0.62), z - 0.9);
+  return EN_LA_CAMA;
+}
 // Después de prepararlo todo desde la entrada: así la carga es siempre la misma.
 if (iba) {
   jugadora.grupo.position.set(iba.x, iba.y, iba.z);
   jugadora.grupo.rotation.y = iba.rumbo;
   camara.saltar(iba.giro);
 } else despertar();
-/** La partida nueva, y cada mañana, empiezan en su cuarto, al pie de la cama. */
+/** La partida nueva, y cada mañana, empiezan en su cuarto, dormida en su cama. */
 function despertar() {
-  const { x, y, z } = CUARTO.despierta;
   jugadora.levantarse(true);
-  jugadora.grupo.position.set(x, y, z);
+  jugadora.grupo.position.y = CUARTO.y0;
+  jugadora.tumbar(CUARTO.alPie);
   camara.tope = EN_SU_CUARTO;
   camara.suelo = CUARTO.y0;
-  camara.saltar(DE_FRENTE);
-  jugadora.grupo.rotation.y = DE_FRENTE;
+  camara.saltar(DE_FRENTE, mirarLaCama());
 }
 /** Cada uno, con lo que hacía al cerrar el juego. Si lo guardado ya no vale, donde le toque a esa hora. */
 function retomar({ dan, shen, mozos, viaje }: Gente) {
@@ -279,6 +293,8 @@ const montes = escena.getObjectByName('montes')!;
 
 /** La cítara es de laca oscura: al acercarse a tocarla, el ojo se abre. */
 const DE_CERCA = 1.9;
+/** Y en la cama, a la sombra del dosel, un poco. */
+const EN_PENUMBRA = 1.35;
 /** A esta distancia de uno de sus cojines, el del tocador o el de la cítara, puede sentarse. */
 const CERCA_DEL_COJIN = 1.3;
 const elCojin = () => {
@@ -313,6 +329,11 @@ const sueno = new Sueno({
     charlas.duerme = si;
     if (si) charlas.callar();
   },
+  acostar: () => jugadora.sentarse(CUARTO.alPie),
+  sigue: () => jugadora.enLoDeDormir,
+  dormida: () => jugadora.dormida,
+  levantar: () => jugadora.levantarse(),
+  enLaCama: () => jugadora.enElSuelo,
   *amanecer() {
     yield () => {
       charlas.pasaLaNoche(reloj.amanecer(EMPIEZA_EL_DIA) / PRISA);
@@ -346,6 +367,7 @@ function abrirPuertas() {
   abrir();
   if (noPudo) anunciar('La calidad alta era demasiado para este aparato · vuelve la normal', () => {}, 8);
   cargando = false;
+  if (jugadora.enLoDeDormir) setTimeout(() => jugadora.levantarse(), 1500); // Que dé tiempo a verla dormida.
 }
 let cargando = true;
 
@@ -377,7 +399,7 @@ renderer.setAnimationLoop(() => {
   jugadora.actualizar(camara.giro, dt, interlocutor);
   const enCasa = dentro(jugadora.grupo.position);
   citara.actualizar(dt, jugadora.anteLaCitara && !sueno.enMarcha);
-  camara.fija = citara.tocando ? citara : undefined;
+  camara.fija = citara.tocando ? citara : jugadora.acostandose ? mirarLaCama() : undefined;
   camara.tope = enCasa ? EN_SU_CUARTO : Infinity;
   camara.suelo = enCasa ? CUARTO.y0 : undefined;
   camara.actualizar(jugadora.mirada, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
@@ -396,7 +418,7 @@ renderer.setAnimationLoop(() => {
   const umbria = 0.5 * THREE.MathUtils.smoothstep(-camara.camara.position.z, 49, 54);
   // Exposición al sol y bajo techo: se adapta al entrar, como el ojo.
   const { patio, salon } = HORA.exposicion;
-  const pedida = THREE.MathUtils.lerp(patio, salon, Math.max(sombra, ella, umbria)) * (citara.tocando ? DE_CERCA : 1);
+  const pedida = THREE.MathUtils.lerp(patio, salon, Math.max(sombra, ella, umbria)) * (citara.tocando ? DE_CERCA : jugadora.acostandose && delDia(laHora()) < PUESTA ? EN_PENUMBRA : 1);
   renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, pedida, 2.5, dt);
   sol.intensity = THREE.MathUtils.damp(sol.intensity, THREE.MathUtils.lerp(HORA.fuerza, HORA.dentro, sombra) * brilla, 2.5, dt);
   jugadora.mostrar(camara.cercania > 0.9 || camara.fijandose);

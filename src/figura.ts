@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { uniform, float, attribute, cameraPosition, faceDirection, mix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { uniform, float, attribute, cameraPosition, faceDirection, mix, modelWorldMatrix, modelWorldMatrixInverse, mrt, normalMap, normalView, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, positionWorld, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { con, HOJAS_NORMAL } from './acabado';
 import { arrugar } from './arrugas';
 import type { Ambiente } from './luz';
@@ -164,6 +164,31 @@ const ALTO_ZAPATO = 0.065;
 /** Con el pie en el aire no se dibuja nada: quedaba una rodaja de suela flotando. Alturas del tobillo y de la punta, en metros. */
 const TOBILLO_ALTO = [0.13, 0.17] as const;
 const PUNTA_ALTA = [0.095, 0.125] as const;
+
+/** La cama frena la ropa: lo que baje de la colcha, o de la manta de los pies, se queda posado encima. De 0 a 1, si está en ella; y sus medidas. */
+export const FRENA = uniform(0);
+const COLCHA = { x0: uniform(0), x1: uniform(0), z0: uniform(0), z1: uniform(0), y: uniform(0) };
+export function ponerCama(x0: number, x1: number, z0: number, z1: number, y: number) {
+  for (const [n, v] of Object.entries({ x0, x1, z0, z1, y })) COLCHA[n as keyof typeof COLCHA].value = v;
+}
+/** Lo que asoma cada capa sobre la colcha: aplastadas, la de encima sigue encima. */
+const POSA: Record<string, number> = { falda: 0.012, gasa: 0.017, hilo: 0.0175, lazo: 0.021, seda: 0.016, brocado: 0.02 };
+/** Desde la cabecera, dónde empieza y acaba la manta doblada, y lo que abulta (blender/acostada.py). */
+const MANTA = [1.66, 1.7, 2.09, 2.13] as const;
+const MANTA_ALTO = 0.037;
+
+function frenar(material: THREE.MeshStandardNodeMaterial) {
+  const p = (material.positionNode ?? positionLocal) as typeof positionLocal;
+  const w = modelWorldMatrix.mul(vec4(p, 1)).xyz;
+  const d = w.x.sub(COLCHA.x0);
+  const manta = smoothstep(MANTA[0], MANTA[1], d).sub(smoothstep(MANTA[2], MANTA[3], d)).mul(MANTA_ALTO);
+  const encima = step(COLCHA.x0, w.x).mul(step(w.x, COLCHA.x1)).mul(step(COLCHA.z0, w.z)).mul(step(w.z, COLCHA.z1));
+  const hundido = COLCHA.y.add(manta).add(uniform(POSA[material.name]!)).sub(w.y).max(0);
+  // Junto al filo, lo que está muy por debajo es lo que cuelga por delante: subirlo dejaba un jirón encima de la cama.
+  const cuelga = smoothstep(0.16, 0.24, COLCHA.z1.sub(w.z)).oneMinus().mul(smoothstep(0.07, 0.14, hundido));
+  const falta = hundido.mul(encima).mul(cuelga.oneMinus()).mul(FRENA);
+  material.positionNode = p.add(modelWorldMatrixInverse.mul(vec4(0, falta, 0, 0)).xyz);
+}
 
 /** Aleja la tela a lo largo de la mirada: se ve en el mismo sitio y solo cambia quién tapa a quién. */
 function retirar(material: THREE.MeshStandardNodeMaterial, metros: number) {
@@ -333,6 +358,7 @@ export class Figura {
           } else if (original.name === 'melena' && original.normalMap) material = peinar(original, negro, negro && !maquillada);
           else material = programable(original, maquillada, negro);
           if (material.name in DETRAS) retirar(material, DETRAS[material.name]!);
+          if (maquillada && material.name in POSA) frenar(material);
           if (maquillada && material.name === 'zapato') material.maskNode = positionLocal.y.lessThan(mix(this.zapatos[1]!.alto, this.zapatos[0]!.alto, step(0, positionGeometry.x)));
           material.envNode = ambiente.nodo;
           material.forceSinglePass = true; // Por delante y por detrás de una vez: si no, lo transparente se prepara y se dibuja dos.
@@ -362,12 +388,12 @@ export class Figura {
     });
   }
 
-  /** Tras cada paso: esconde el zapato que va por el aire, y los dos si está sentada encima (`sentada`, de 0 a 1). */
-  pisar(sentada = 0) {
+  /** Tras cada paso: esconde el zapato que va por el aire, y los dos si está sentada encima (`sentada`, de 0 a 1). `suelo`: en el borde de la cama, con los pies en el suelo, lo que ha bajado ella. */
+  pisar(sentada = 0, suelo?: number) {
     RETIRA.value = RETIRA_SENTADA * sentada;
     const alza = (hueso: THREE.Object3D, [de, a]: readonly [number, number]) => THREE.MathUtils.smoothstep(this.modelo.worldToLocal(hueso.getWorldPosition(sitio)).y, de, a);
     for (const { alto, tobillo, punta } of this.zapatos) {
-      if (tobillo && punta) alto.value = sentada > 0.1 ? -1 : ALTO_ZAPATO * (1 - alza(tobillo, TOBILLO_ALTO)) * (1 - alza(punta, PUNTA_ALTA));
+      if (tobillo && punta) alto.value = suelo !== undefined ? suelo + ALTO_ZAPATO : sentada > 0.1 ? -1 : ALTO_ZAPATO * (1 - alza(tobillo, TOBILLO_ALTO)) * (1 - alza(punta, PUNTA_ALTA));
     }
   }
 

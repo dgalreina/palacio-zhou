@@ -1,6 +1,6 @@
 import { delDia, PUESTA, SALE_DE_CASA } from './momentos';
 
-// La noche de Yun: cuatro horas después de oscurecer le vence el sueño, la imagen se apaga y amanece en su cuarto. También puede acostarse antes, junto a su cama.
+// La noche de Yun: cuatro horas después de oscurecer le vence el sueño, la imagen se apaga y amanece en su cama. También puede acostarse antes; si está al lado de la cama, se la ve tumbarse.
 
 /** Cuatro horas de las del juego (diez minutos del reloj) después de que oscurezca. */
 const VENCE = 51;
@@ -14,6 +14,10 @@ const DESPIDE = 14;
 const APAGA = 3.5;
 const ENCIENDE = 3;
 const LEE = 1.8;
+/** Lo que se le deja para tumbarse y para levantarse, y lo que sigue dormida cuando ya hay luz. */
+const SE_ACUESTA = 16;
+const SE_LEVANTA = 12;
+const REMOLONEA = 0.8;
 
 type Guion = Generator<void, void>;
 
@@ -28,6 +32,12 @@ interface Noche {
   despedir: () => Promise<unknown>;
   /** Ya no se puede mover ni hablar, o ya sí. */
   quieta: (si: boolean) => void;
+  /** Se va a la cama, y si sigue en ello, si ya duerme y si aún no está de pie. */
+  acostar: () => void;
+  sigue: () => boolean;
+  dormida: () => boolean;
+  levantar: () => void;
+  enLaCama: () => boolean;
   /** Todo pasa a la mañana siguiente. Lo que devuelve se hace a oscuras, una cosa en cada fotograma. */
   amanecer: () => Iterable<() => void>;
 }
@@ -71,7 +81,7 @@ export class Sueno {
     const hora = delDia(noche.hora());
     const deNoche = hora >= PUEDE && hora < SALE_DE_CASA;
     if (deNoche && hora >= VENCE) this.guion ??= this.dormir();
-    this.boton.hidden = !!this.guion || !deNoche || noche.hablando() || noche.hastaLaCama() > CAMA;
+    this.boton.hidden = !!this.guion || !deNoche || noche.enLaCama() || noche.hablando() || noche.hastaLaCama() > CAMA;
     if (this.guion?.next().done) this.guion = undefined;
   }
 
@@ -81,6 +91,12 @@ export class Sueno {
     let listo = false;
     void noche.despedir().finally(() => (listo = true));
     yield* this.hasta(() => listo, DESPIDE);
+    if (noche.hastaLaCama() <= CAMA) {
+      noche.acostar();
+      yield* this.hasta(() => noche.dormida() || !noche.sigue(), SE_ACUESTA);
+      // Si quien juega la ha movido, es que todavía no quiere, salvo que ya no se tenga en pie.
+      if (!noche.sigue() && delDia(noche.hora()) < VENCE) return;
+    }
     noche.quieta(true);
     this.letrero.textContent = 'Es hora de dormir';
     this.letrero.style.opacity = '0';
@@ -104,6 +120,9 @@ export class Sueno {
     yield* this.pasar(ENCIENDE, (t) => (telon.style.opacity = this.letrero.style.opacity = String(1 - t)));
     telon.hidden = true;
     noche.quieta(false);
+    yield* this.pasar(REMOLONEA, () => {});
+    noche.levantar();
+    yield* this.hasta(() => !noche.enLaCama(), SE_LEVANTA);
   }
 
   private *hasta(vale: () => boolean, tope: number): Guion {

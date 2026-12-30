@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
+import { Acostada } from './acostada';
 import { Arrastre } from './arrastre';
 import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
-import { Figura } from './figura';
+import { Figura, FRENA } from './figura';
 import { Ambiente, type Luces } from './luz';
 import { archivo } from './carga';
 import { cargarModelo } from './modelos';
@@ -23,8 +24,18 @@ const GRAVEDAD = 12;
 const SE_SIENTA = 1.9;
 const SE_LEVANTA = 1.5;
 const LLEGA = 4;
+/** Lo que tarda en tumbarse desde el borde de la cama, en incorporarse, y en cerrar los ojos y abrirlos; con prisa, si quien juega la mueve, tantas veces menos. */
+const SE_TUMBA = 4;
+const SE_INCORPORA = 3.6;
+const CIERRA = 1.6;
+const ABRE = 1.1;
+const PRISA = 2.5;
+/** Lo que se pisan sentarse y tumbarse: si no, en el borde se queda parada. */
+const ENLAZA = 0.16;
 /** Lo que baja la cabeza, sentada. */
 const MAS_BAJA = 0.54;
+/** Lo mismo, en el borde de la cama. */
+const MAS_BAJA_CAMA = 0.376;
 
 /** Dónde se sienta, y hacia dónde mira sentada. */
 export interface Asiento {
@@ -33,6 +44,8 @@ export interface Asiento {
   rumbo: number;
   /** Es el de la cítara. */
   toca?: boolean;
+  /** Es el borde de su cama: después se tumba. */
+  cama?: boolean;
 }
 
 /** La protagonista. El origen del grupo está en los pies y mira hacia +Z. */
@@ -57,6 +70,11 @@ export class Jugadora {
   private fase = 0;
   private caida = 0;
   private sentada?: Sentada;
+  private acostada?: Acostada;
+  /** Está en la cama, o sentándose en ella, y de 0, en el borde, a 1, tumbada; y lo cerrados que tiene los ojos. */
+  private enLaCama = false;
+  private tumba = 0;
+  private ojos = 0;
   /** Dónde está sentada o va a sentarse, lo que lleva yendo, y de 0, de pie, a 1, sentada. */
   private asiento?: Asiento;
   private yendo = 0;
@@ -76,14 +94,14 @@ export class Jugadora {
   }
 
   private async cargar() {
-    const caida = archivo('yun-sentada.bin');
-    caida.catch(() => {}); // Si falla, se dice al esperarla.
+    const caidas = Promise.all([archivo('yun-sentada.bin'), archivo('yun-cama.bin')]);
+    caidas.catch(() => {}); // Si falla, se dice al esperarlas.
     const { scene, animations } = await cargarModelo('yun.glb');
-    const sentada = await (await caida).arrayBuffer();
-    await medir('Preparar a yun', () => this.montar(scene, animations, sentada));
+    const [sentada, cama] = await Promise.all((await caidas).map((r) => r.arrayBuffer()));
+    await medir('Preparar a yun', () => this.montar(scene, animations, sentada!, cama!));
   }
 
-  private montar(scene: THREE.Group, animations: THREE.AnimationClip[], sentada: ArrayBuffer) {
+  private montar(scene: THREE.Group, animations: THREE.AnimationClip[], sentada: ArrayBuffer, cama: ArrayBuffer) {
     this.figura = new Figura(scene, this.ambiente, true);
     this.parpadeo = new Parpadeo(scene);
     this.mezclador = new THREE.AnimationMixer(scene);
@@ -103,6 +121,7 @@ export class Jugadora {
     this.mezclador.update(0);
     for (const colgante of this.colgantes) colgante.actualizar(1 / 60);
     this.sentada = new Sentada(scene, sentada);
+    this.acostada = new Acostada(scene, cama);
     vestirse?.stop();
     reposo?.setEffectiveWeight(1);
   }
@@ -122,6 +141,21 @@ export class Jugadora {
     return !!this.asiento?.toca && this.baja > 0.5;
   }
 
+  /** En la cama o a medio sentarse en ella: la cámara la mira de frente. */
+  get acostandose() {
+    return this.enLaCama && (this.tumba > 0 || this.baja > (this.asiento ? 0 : 0.8));
+  }
+
+  /** Va a acostarse o está acostada, y no se ha arrepentido. */
+  get enLoDeDormir() {
+    return !!this.asiento?.cama;
+  }
+
+  /** Tumbada y con los ojos cerrados. */
+  get dormida() {
+    return this.ojos >= 1;
+  }
+
   /** Lo que mira la cámara: su sitio, más bajo si está sentada. */
   get mirada() {
     return this.vista.copy(this.grupo.position).setY(this.grupo.position.y - MAS_BAJA * this.bajada);
@@ -134,13 +168,25 @@ export class Jugadora {
   /** Va hasta allí y se sienta. Se levanta en cuanto quien juega la mueve. */
   sentarse(asiento: Asiento) {
     this.asiento = asiento;
+    this.enLaCama = !!asiento.cama;
     this.yendo = 0;
+  }
+
+  /** Ya dormida, sin que se la vea acostarse. */
+  tumbar(asiento: Asiento) {
+    this.sentarse(asiento);
+    this.grupo.position.set(asiento.x, this.grupo.position.y, asiento.z);
+    this.grupo.rotation.y = asiento.rumbo;
+    this.velocidad.setScalar(0);
+    this.anda = this.corre = 0;
+    this.baja = this.tumba = this.ojos = 1;
+    for (const colgante of this.colgantes) colgante.recolocar();
   }
 
   /** `deGolpe`: sin que se vea, como al amanecer. */
   levantarse(deGolpe = false) {
     this.asiento = undefined;
-    if (deGolpe) this.baja = 0;
+    if (deGolpe) this.baja = this.tumba = this.ojos = 0;
   }
 
   get rapidez() {
@@ -175,7 +221,8 @@ export class Jugadora {
     }
     for (const colgante of this.colgantes) colgante.actualizar(dt);
     this.arrastre?.actualizar(this.bajada);
-    this.figura?.pisar(this.bajada);
+    this.figura?.pisar(this.bajada, this.enLaCama && this.tumba < 0.1 ? MAS_BAJA_CAMA * this.bajada : undefined);
+    if (this.parpadeo) this.parpadeo.entorna = THREE.MathUtils.smoothstep(this.ojos, 0, 1);
     this.parpadeo?.actualizar(dt);
   }
 
@@ -184,8 +231,12 @@ export class Jugadora {
     if (this.pedida.lengthSq() > 0) this.asiento = undefined;
     const sitio = this.asiento;
     if (!sitio) {
-      this.baja = Math.max(0, this.baja - dt / SE_LEVANTA);
+      const prisa = this.enLaCama && this.pedida.lengthSq() > 0 ? PRISA * dt : dt;
+      this.ojos = Math.max(0, this.ojos - prisa / ABRE);
+      if (this.ojos < 0.4) this.tumba = Math.max(0, this.tumba - prisa / SE_INCORPORA);
+      if (this.tumba < ENLAZA) this.baja = Math.max(0, this.baja - prisa / SE_LEVANTA);
       if (this.baja > 0) this.pedida.setScalar(0);
+      else this.enLaCama = false;
       return undefined;
     }
     const { position, rotation } = this.grupo;
@@ -202,6 +253,8 @@ export class Jugadora {
     position.z += dz * Math.min(1, 6 * dt);
     const gira = Math.abs(Math.atan2(Math.sin(sitio.rumbo - rotation.y), Math.cos(sitio.rumbo - rotation.y)));
     if (this.baja > 0 || (gira < 0.06 && this.anda < 0.05)) this.baja = Math.min(1, this.baja + dt / SE_SIENTA);
+    if (sitio.cama && this.baja > 1 - ENLAZA) this.tumba = Math.min(1, this.tumba + dt / SE_TUMBA);
+    if (this.tumba > 0.9) this.ojos = Math.min(1, this.ojos + dt / CIERRA);
     return mira;
   }
 
@@ -226,8 +279,11 @@ export class Jugadora {
       accion.setEffectiveWeight(peso).setEffectiveTimeScale(0);
       accion.time = this.fase * accion.getClip().duration;
     }
+    this.acostada?.retirar();
     this.mezclador.update(dt);
-    this.sentada?.aplicar(this.bajada);
+    this.sentada?.aplicar(this.enLaCama ? 0 : this.bajada);
+    this.acostada?.aplicar(this.enLaCama ? this.bajada : 0, this.tumba);
+    FRENA.value = this.enLaCama ? THREE.MathUtils.smoothstep(this.baja, 0.55, 0.9) : 0;
   }
 
   /** Luz ambiente que recibe: plena en el patio y tenue bajo techo. */
