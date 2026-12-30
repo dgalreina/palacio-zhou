@@ -116,10 +116,10 @@ def paredes(obra, metal):
 
 
 def hojas(obra, metal):
-    """La puerta, abierta hacia dentro: tablero abajo y celosía arriba."""
+    """La puerta, abierta del todo, contra la pared por dentro: tablero abajo y celosía arriba. A medio abrir, el cuarto quedaba apretado."""
     s = VANO["sur"]
     for lado in (-1, 1):
-        sitio = (lado * (s["medio"] + 0.005), 0, 0.0, lado * math.radians(-93))
+        sitio = (lado * (s["medio"] + 0.08), 0, -0.07, lado * math.radians(-180))
         with obra.en(*sitio), metal.en(*sitio):
             x = tramo(0, -lado * 0.80)
             canto(obra, "laca", x, (0.06, 0.98), (-0.022, 0.022), 0.006)

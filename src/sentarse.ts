@@ -37,7 +37,8 @@ export class Tunica extends Empuje {
     const tumbada = smoothstep(cae, cae.add(redondo.mul(2)), s).mul(smoothstep(cae.add(muslo).add(redondo), cae.add(muslo).sub(redondo), s)).mul(k);
     const delante = vec3(0, max(corre.mul(sube).add(p.z.max(0).mul(tumbada).mul(0.3)), suelo.sub(p.y).add(0.012)), corre.mul(avanza).sub(p.z.max(0).mul(tumbada).mul(0.55)));
     const sobra = suelo.sub(p.y).max(0).mul(k);
-    const detras = vec3(p.x.sign().mul(sobra).mul(0.12), sobra.add(0.012), sobra.mul(-0.18));
+    // Lo que sobra por detrás se mete debajo de él: extendido hacia atrás, el bajo hacía un bucle suelto en la estera.
+    const detras = vec3(p.x.sign().mul(sobra).mul(0.05), sobra.add(0.012), sobra.mul(0.2));
     const frente = smoothstep(-0.07, 0.05, p.z);
     return super.nodo().mul(k.oneMinus()).add(mix(detras, delante, frente).mul(smoothstep(0, 0.02, k)));
   }
@@ -71,8 +72,10 @@ export class Sentarse {
       this.tela.suelo.value = (this.cadera - ASIENTO) * k;
       this.tela.sube.value = this.tela.avanza.value = 0;
     }
-    if (k <= 0) return;
     const { huesos } = this;
+    // Sentado, los pies quedan debajo y los tapa la túnica: las suelas asomaban como dos tablas. Encogidos no se ven.
+    for (const lado of ['Left', 'Right']) huesos.get(`${lado}Foot`)!.scale.setScalar(k > 0.6 ? 0.01 : 1);
+    if (k <= 0) return;
     const baja = (this.cadera - ASIENTO) * k;
     huesos.get('Hips')!.position.y -= baja / this.escala;
     const pie = THREE.MathUtils.lerp(this.tobillo, TOBILLO, k);

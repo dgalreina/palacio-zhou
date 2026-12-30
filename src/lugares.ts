@@ -94,6 +94,8 @@ const AL_LADO = 5;
 /** Un alto en la ronda de Shen, y cuánto se queda. */
 export interface Parada extends Lugar {
   segundos: number;
+  /** Allí no está de pie: se sienta sobre los talones. */
+  deRodillas?: boolean;
 }
 
 const puesto = personajes.find((p) => p.quien === 'shen')!;
@@ -107,6 +109,8 @@ const enSuPuesto = (id: string, segundos: number) =>
  */
 export const RONDA: Parada[] = [
   enSuPuesto('puesto', 100),
+  // En su estera, detrás de la mesa y de cara a la puerta de quien venga (src/despacho.ts).
+  { ...parada(120, lugar('ronda-despacho', 'el despacho, arriba, en el ala de poniente', 'sentarte en tu estera, ante la mesa, a anotar en las tablillas lo que entra y sale de la casa, repasarlas y sellarlas', -55.6, abajo, -29.55, NORTE)), deRodillas: true },
   parada(75, lugar('ronda-puente', 'el puente entre las dos mitades del palacio', 'repasar las barandas y las tablas, y mirar si viene ya el carro de la leña', 1.6, abajo, V(15.1), SUR)),
   parada(60, lugar('ronda-salon', 'el salón de abajo', 'comprobar que cada cosa está en su sitio, esteras, mesas y lámparas, y que a ninguna le falta aceite', CX - 2.3, abajo, CZ + 1.2, NORTE)),
   parada(60, lugar('ronda-campanas', 'el piso alto, ante las campanas de bronce', 'contarlas una a una: tienen que ser veinte, doce pequeñas arriba y ocho grandes abajo', CX + 1.3, arriba, SALON.z0 + 1.75, NORTE)),

@@ -25,6 +25,9 @@ import type { Puesto } from './plano';
 import type { Rutas } from './rutas';
 
 const ALTURA = 1.8;
+/** Sentarse sobre los talones: lo que tarda, en segundos, y los grados que se echa hacia delante a medio camino. */
+const TARDA_EN_SENTARSE = 1.8;
+const SE_INCLINA = 26;
 /** Hasta dónde gira la cabeza, sumando cuello y cabeza. */
 const GIRO_MAXIMO = 1.1;
 
@@ -73,6 +76,9 @@ export class Personaje {
   /** De 0 a 1, lo sentado que está, y los grados que se echa hacia delante. */
   asiento = 0;
   echa = 0;
+  /** Hacia dónde mira cuando se sienta en su sitio; sin decirlo, está de pie. */
+  arrodillarse?: number;
+  private rodillas = 0;
   private sentarse?: Sentarse;
   /** Otra cosa que mirar, antes que a ella. */
   mira?: THREE.Vector3;
@@ -177,9 +183,25 @@ export class Personaje {
     for (const [hueso, parte] of [['Spine', 0.3], ['Spine1', 0.3], ['Spine2', 0.1], ['Neck', 0.15], ['Head', 0.15]] as const) this.huesos?.girar(hueso, LADO, cuanto * parte);
   }
 
+  /** Ya estaba así al abrir el juego: sin verle sentarse. */
+  yaDeRodillas(giro: number) {
+    this.arrodillarse = giro;
+    this.rodillas = 1;
+  }
+
+  /** Se sienta cuando está quieto y vuelto hacia allí; hasta que no se levanta del todo, no anda ni se gira. */
+  private arrodillar(dt: number, objetivo: THREE.Vector3) {
+    const { caminante, grupo } = this;
+    const giro = this.arrodillarse;
+    const baja = giro !== undefined && !caminante.andando && (this.rodillas > 0 || Math.cos(grupo.rotation.y - giro) > 0.99);
+    this.rodillas = THREE.MathUtils.clamp(this.rodillas + (baja ? dt : -dt) / TARDA_EN_SENTARSE, 0, 1);
+    if (this.rodillas === 0) caminante.actualizar(dt, objetivo);
+    else caminante.rapidez = caminante.giro = 0;
+  }
+
   /** `animo`, si está conversando: mueve la boca y gesticula. */
   actualizar(objetivo: THREE.Vector3, dt: number, animo?: Animo) {
-    this.caminante.actualizar(dt, objetivo);
+    this.arrodillar(dt, objetivo);
     if (this.caminante.rapidez > 0.01) {
       this.claridad = THREE.MathUtils.damp(this.claridad, claridadEn(this.grupo.position), 5, dt);
       this.ambiente.situar(this.grupo.position, this.claridad);
@@ -198,7 +220,10 @@ export class Personaje {
     this.gestos?.avanzar(dt);
     if (this.andar instanceof Paso) this.andar.actualizar(dt, rapidez, giro, escalera, this.gestos?.agachado);
     else this.andar?.actualizar(dt, rapidez, giro, cuesta);
-    this.sentarse?.aplicar(this.asiento, this.echa);
+    const k = THREE.MathUtils.smoothstep(this.rodillas, 0, 1);
+    // Al sentarse y al levantarse se echa hacia delante.
+    if (k > this.asiento) this.sentarse?.aplicar(k, SE_INCLINA * Math.sin(Math.PI * k) + 3 * k);
+    else this.sentarse?.aplicar(this.asiento, this.echa);
     this.gestos?.aplicar();
     this.manos?.inclinar(dt);
     this.brazos?.actualizar(dt);

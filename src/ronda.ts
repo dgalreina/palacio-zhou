@@ -33,6 +33,8 @@ const TRAS_HABLAR = 4;
 const PACIENCIA = [100, 160] as const;
 /** Lo que la espera, si ella se lo pide. */
 const ESPERA = 90;
+/** Sentado no se gira: si ella se le pone a más de estos radianes de donde mira, se levanta. Con holgura, para que no suba y baje. */
+const A_SU_ESPALDA = [1.8, 2.1] as const;
 /** A cuánto se queda de ella si la sigue: un paso más atrás que Dan. */
 const DETRAS = 2.3;
 /** De guardia no es una estatua: cada tantos segundos mira hacia otro lado, hasta estos radianes. */
@@ -49,6 +51,8 @@ export interface RondaGuardada {
   estado: 'esta' | 'va';
   parada: number;
   venia?: number;
+  /** Los nombres de esas dos paradas: si la ronda cambia, los números ya no valen. */
+  sitios?: [string, string?];
   resta: number;
   recoge: boolean;
   trato?: 'cara' | 'juntos' | 'sigue';
@@ -154,6 +158,7 @@ export class Ronda {
     const { presente } = this.sentidos;
     this.enSuCuarto = enCuarto(ella);
     this.shen.atiende = presente && lejos < 9;
+    this.shen.arrodillarse = this.sentado(haciaElla, lejos);
     if (this.estado === 'lleva') return;
     // Cuanto más lejos esté del palanquín, antes tiene que echar a andar.
     const hora = this.hora();
@@ -206,11 +211,23 @@ export class Ronda {
 
     this.resta -= dt;
     this.otea -= dt;
-    if (this.otea <= 0) {
+    if (this.otea <= 0 && !aqui.deRodillas) {
       this.otea = CAMBIA[0] + Math.random() * (CAMBIA[1] - CAMBIA[0]);
       caminante.mirar(aqui.giro + (Math.random() * 2 - 1) * OTEA);
     }
     if (this.resta <= 0 && !this.recoge) void this.siguiente();
+  }
+
+  /** Si está en un sitio donde se sienta, hacia dónde mira: mientras no lo levante nada. */
+  private sentado(haciaElla: number, lejos: number) {
+    const { x, y, z, giro, deRodillas } = RONDA[this.parada]!;
+    const p = this.shen.grupo.position;
+    if (!deRodillas || this.estado !== 'esta' || this.desvio || this.trato === 'juntos' || this.trato === 'sigue') return;
+    if (Math.hypot(p.x - x, p.z - z) > 0.3 || Math.abs(p.y - y) > 0.5) return;
+    const con = this.trato === 'cruce' ? this.aQuien && Math.atan2(this.aQuien.x - p.x, this.aQuien.z - p.z) : this.trato === 'cara' && lejos < SE_VA ? haciaElla : undefined;
+    const tope = A_SU_ESPALDA[this.shen.arrodillarse === undefined ? 0 : 1];
+    if (con !== undefined && Math.cos(con - giro) < Math.cos(tope)) return;
+    return giro;
   }
 
   /** Se va la luz: deja la ronda donde esté y se va a por el palanquín, despidiéndose antes de ella si están juntos. */
@@ -258,20 +275,29 @@ export class Ronda {
     this.parada = i;
     this.resta = aqui.segundos - Math.max(0, hace);
     this.shen.caminante.poner(aqui, aqui.giro);
+    if (aqui.deRodillas) this.shen.yaDeRodillas(aqui.giro);
   }
 
   guardar(): RondaGuardada | undefined {
     const { estado, parada, venia, resta, recoge, trato, aguarda, reencuentro } = this;
     if (estado === 'lleva') return;
-    return { puesto: this.shen.caminante.sitio, estado, parada, venia, resta, recoge, trato: trato === 'cruce' ? undefined : trato, meta: this.meta?.id, desvio: this.desvio?.id, aguarda, reencuentro };
+    const sitios: [string, string?] = [RONDA[parada]!.id, venia === undefined ? undefined : RONDA[venia]!.id];
+    return { puesto: this.shen.caminante.sitio, estado, parada, venia, sitios, resta, recoge, trato: trato === 'cruce' ? undefined : trato, meta: this.meta?.id, desvio: this.desvio?.id, aguarda, reencuentro };
   }
 
   /** Sigue con lo que hacía al cerrar el juego. */
-  retomar({ puesto, estado, parada, venia, resta, recoge, trato, meta, desvio, aguarda, reencuentro }: RondaGuardada) {
+  retomar({ puesto, estado, sitios, resta, recoge, trato, meta, desvio, aguarda, reencuentro, ...guardada }: RondaGuardada) {
+    // Lo guardado antes de que hubiera despacho no traía nombres, y contaba una parada menos.
+    const cual = (i: number | undefined, id?: string) => (id ? RONDA.findIndex((p) => p.id === id) : i && i + 1);
+    const parada = cual(guardada.parada, sitios?.[0])!;
+    const venia = cual(guardada.venia, sitios?.[1]);
     if (!RONDA[parada]) throw new RangeError('Esa parada ya no existe');
     this.shen.caminante.volverA(puesto);
     Object.assign(this, { estado, parada, venia: RONDA[venia ?? -1] && venia, resta, recoge, aguarda, reencuentro, desvio: sitioDe(desvio) });
     this.meta = sitioDe(meta);
+    const aqui = RONDA[parada]!;
+    const { x, z } = this.shen.grupo.position;
+    if (aqui.deRodillas && estado === 'esta' && !desvio && Math.hypot(x - aqui.x, z - aqui.z) < 0.3) this.shen.yaDeRodillas(aqui.giro);
     if (trato === 'juntos' && this.meta) this.compania.empezar(this.meta);
     if (trato === 'sigue') this.escolta.empezar();
     if (trato && (trato !== 'juntos' || this.meta)) this.trato = trato;

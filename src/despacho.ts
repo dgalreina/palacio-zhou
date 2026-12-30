@@ -26,10 +26,10 @@ const caja = ([a0, a1]: Rango, [b0, b1]: Rango): Planta => ({ x0: X(enU(a0)), x1
 function amueblar(): Mueble[] {
   return [
     // La mesa va cruzada: él se arrodilla al sur, de cara a los estantes, con la luz a su izquierda.
-    mueble('mesa', [-1.9, 1.0], [2.2, 3.1], 0.42),
-    mueble('estera-suya', [-2.1, 1.2], [0.65, 2.55]),
-    mueble('apoyo', [-1.75, -1.45], [1.05, 1.8], 0.35),
-    mueble('estera-visita', [-1.8, 0.8], [3.65, 5.5]),
+    mueble('mesa', [-2.25, 0.65], [2.2, 3.1], 0.42),
+    mueble('estera-suya', [-2.45, 0.85], [0.65, 2.55]),
+    mueble('apoyo', [-2.1, -1.8], [1.05, 1.8], 0.35),
+    mueble('estera-visita', [-2.15, 0.45], [3.65, 5.5]),
     // Contra la pared del norte, de lado a lado, y uno más en la del este.
     mueble('estante-1', [-3.5, -2.3], [6.2, 6.68], 1.45),
     mueble('estante-2', [-2.2, -1.0], [6.2, 6.68], 1.45),
@@ -39,13 +39,13 @@ function amueblar(): Mueble[] {
     mueble('cesta-1', [1.7, 2.5], [6.0, 6.65], 0.95),
     mueble('cesta-2', [1.85, 2.5], [5.25, 5.95], 0.6),
     mueble('cesta-3', [1.9, 2.45], [4.6, 5.15], 0.45),
-    mueble('medida', [0.95, 1.85], [4.45, 5.1], 0.6),
+    mueble('medida', [1.6, 2.5], [0.15, 0.75], 0.6),
     mueble('vasijas', [1.95, 2.5], [2.95, 4.3], 0.8),
-    mueble('arcon', [-3.5, -3.0], [1.45, 3.05], 0.5),
-    mueble('tinaja', [-3.5, -2.9], [5.55, 6.15], 0.75),
-    mueble('brasero', [1.3, 1.9], [3.25, 3.85], 0.4),
-    mueble('candil', [1.3, 1.7], [3.95, 4.35], 1.25),
-    mueble('candil-2', [-3.25, -2.85], [3.75, 4.15], 1.25),
+    mueble('arcon', [-3.95, -3.45], [1.45, 3.05], 0.5),
+    mueble('tinaja', [-3.95, -3.35], [5.55, 6.15], 0.75),
+    mueble('brasero', [-3.85, -3.25], [4.65, 5.25], 0.4),
+    mueble('candil', [2.05, 2.45], [0.8, 1.2], 1.25),
+    mueble('candil-2', [-3.8, -3.4], [3.6, 4.0], 1.25),
   ];
 }
 
@@ -63,14 +63,11 @@ export function trazarDespacho() {
   const pared = (a: Rango, b: Rango, y: Rango): Pieza => ({ forma: 'oculta', ...caja(a, b), y0: y[0], y1: y[1] });
   const [sur] = VANOS;
   const [oeste, este] = [U0 - EJE_PUERTA, U1 - EJE_PUERTA];
-  // Las hojas de la puerta, abiertas hacia dentro.
-  const hojas = [-1, 1].map((s): Pieza => ({ forma: 'oculta', ...caja(s < 0 ? [-0.92, -0.83] : [0.83, 0.92], [0, 0.78]), y0: SUELO, y1: SUELO + 2.4, dejaVer: true }));
   const piezas: Pieza[] = [
     pared([oeste, oeste + PARED], [-PARED, V1 - V0 - PARED], [SUELO, TECHO]),
     pared([oeste + PARED, -sur.medio], [-PARED, 0], [SUELO, TECHO]),
     pared([sur.medio, este], [-PARED, 0], [SUELO, TECHO]),
     pared([-sur.medio, sur.medio], [-PARED, 0], [SUELO + sur.y1, TECHO]),
-    ...hojas,
     // Lo bajo se podría pisar como un escalón: siempre estorba hasta la cintura.
     ...muebles.filter((m) => m.alto).map(({ que, alto, ...m }): Pieza => ({ forma: 'oculta', ...m, y0: SUELO, y1: SUELO + Math.max(0.75, alto!), dejaVer: true })),
   ];
@@ -82,6 +79,6 @@ export function trazarDespacho() {
     vanos: VANOS,
     muebles,
     piezas,
-    llamas: [{ x: X(enU(1.5)), z: Z(enV(4.15)), y: SUELO + 1.2 }, { x: X(enU(-3.05)), z: Z(enV(3.95)), y: SUELO + 1.2 }],
+    llamas: [{ x: X(enU(2.25)), z: Z(enV(1.0)), y: SUELO + 1.2 }, { x: X(enU(-3.6)), z: Z(enV(3.8)), y: SUELO + 1.2 }],
   };
 }
