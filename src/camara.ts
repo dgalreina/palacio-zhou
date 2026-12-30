@@ -51,6 +51,9 @@ export class CamaraOrbital {
   /** Hasta dónde se aleja ahora mismo, y lo que queda (de 1 a 0) de la vuelta desde una charla. */
   private alcance = 6;
   private calma = 0;
+  /** Lo más que se aleja donde está ella: en su cuarto, para no salirse por la puerta. */
+  tope = Infinity;
+  private sala = DISTANCIA.max;
 
   constructor(private readonly bloques: readonly Bloque[]) {}
 
@@ -70,6 +73,8 @@ export class CamaraOrbital {
   saltar(giro: number) {
     this.giro = giro;
     this.iniciada = false;
+    this.sala = Math.min(this.tope, DISTANCIA.max);
+    this.distancia = Math.min(this.distancia, this.sala);
   }
 
   ajustarTamano(ancho: number, alto: number) {
@@ -139,6 +144,8 @@ export class CamaraOrbital {
       INCLINACION.min,
       INCLINACION.max,
     );
+    if (gesto.zoom) this.distanciaPedida = Math.min(this.distanciaPedida, this.sala);
+    this.sala = damp(this.sala, Math.min(this.tope, DISTANCIA.max), 3, dt);
     this.distanciaPedida = clamp(
       this.distanciaPedida + gesto.zoom * 0.6,
       DISTANCIA.min,
@@ -147,7 +154,7 @@ export class CamaraOrbital {
 
     this.destino.copy(objetivo);
     this.destino.y += ALTURA_MIRADA;
-    let pedida = this.distanciaPedida;
+    let pedida = Math.min(this.distanciaPedida, this.sala);
     if (otro) {
       this.destino.lerpVectors(objetivo, otro, 0.5).y += this.plano.mira;
       if (!this.conversaba) this.colocando = true;

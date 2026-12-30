@@ -85,6 +85,9 @@ export function trazarCuarto() {
     puerta: { x: X(EJE_PUERTA), z: planta.z1 },
     vanos: VANOS,
     muebles,
+    /** Donde amanece ella, al pie de su cama, y la cama. */
+    despierta: { x: X(enU(0.6)), y: SUELO, z: Z(enV(3.35)) },
+    cama: en('cama'),
     /** De dónde sale la luz de noche. */
     llamas: [{ ...en('arbol'), y: SUELO + 1.45 }, { ...en('candil'), y: SUELO + 0.62 }],
     piezas,

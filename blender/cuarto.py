@@ -1323,7 +1323,11 @@ def desplegar(objetos):
         o.data.uv_layers.active = capa
         o.select_set(True)
         tela = o.data.attributes.get("tela")
+        # También puntos y aristas: si no, al entrar a editar volvía a elegir los paños y los troceaba.
+        o.data.vertices.foreach_set("select", [False] * len(o.data.vertices))
+        o.data.edges.foreach_set("select", [False] * len(o.data.edges))
         o.data.polygons.foreach_set("select", [not (tela and tela.data[k].value) for k in range(len(o.data.polygons))])
+    bpy.context.scene.tool_settings.mesh_select_mode = (False, False, True)
     bpy.context.view_layer.objects.active = objetos[0]
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_mode(type="FACE")

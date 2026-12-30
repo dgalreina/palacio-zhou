@@ -61,6 +61,13 @@ function seguirDedos(lienzo: HTMLCanvasElement) {
   }
 }
 
+/** Dormida: no se mueve ni gira la cámara, toque quien juega lo que toque. */
+let quieta = false;
+export function aquietar(si: boolean) {
+  quieta = si;
+  soltarTodo();
+}
+
 function soltarTodo() {
   teclas.clear();
   arrastres.clear();
@@ -107,6 +114,7 @@ export function leerMando(dt: number) {
 
 /** Dirección pedida: `lado` positivo es derecha y `frente` positivo es adelante. */
 export function leerMovimiento() {
+  if (quieta) return { lado: 0, frente: 0, deprisa: false };
   return {
     lado: pulsada('KeyD', 'ArrowRight') - pulsada('KeyA', 'ArrowLeft') + joystick.lado + mando.lado,
     frente: pulsada('KeyW', 'ArrowUp') - pulsada('KeyS', 'ArrowDown') + joystick.frente + mando.frente,
@@ -116,7 +124,7 @@ export function leerMovimiento() {
 
 /** Giro y zoom acumulados desde la última lectura. */
 export function leerCamara() {
-  const lectura = { giroX, giroY, zoom };
+  const lectura = quieta ? { giroX: 0, giroY: 0, zoom: 0 } : { giroX, giroY, zoom };
   giroX = giroY = zoom = 0;
   return lectura;
 }

@@ -72,6 +72,7 @@ export const MOMENTOS = {
   'se-va': 'Os habéis quedado callados y te apetece seguir a lo tuyo. Despídete de Yun en una frase corta y termina con [irse sitio], con el sitio al que vas.',
   'no-sigue': 'Ibais juntos hacia allí, pero Yun se ha quedado atrás. Te paras y se lo dices, extrañado, en una frase corta.',
   frontera: 'Acompañabas a Yun, pero ha salido de la terraza y a ti no te dejan bajar de ella: eres un rehén. Te paras en el borde y se lo dices en una frase corta, a tu manera: que la esperas ahí un rato. Sin marcas.',
+  'a-dormir': 'Es muy tarde y a Yun la vence el sueño: se retira ahora mismo a su cuarto a dormir. Deséale buenas noches en una frase corta, a tu manera, hasta mañana. No la retienes, no le preguntas nada ni la acompañas. Sin marcas.',
   llegada: 'Acabáis de llegar juntos. Di algo breve sobre el sitio o sobre lo que te hace sentir.',
   contesta: 'Esta vez no hablas con Yun, sino con el intendente Shen, que está delante y acaba de saludarte. Contéstale a él, con cortesía de príncipe y de usted, en una frase muy corta, sin marcas y sin nada que te comprometa.',
   conversa:

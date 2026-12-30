@@ -9,11 +9,11 @@ import { CamaraOrbital } from './camara';
 import { Charlas } from './charla';
 import { abrir, anunciar, avanzar, ceder, compatible, fallar, romper } from './carga';
 import { Encuentro } from './encuentro';
-import { iniciarEntrada, leerMando } from './entrada';
+import { aquietar, iniciarEntrada, leerMando } from './entrada';
 import { Clepsidra } from './clepsidra';
 import { ADORNOS_CUARTO, CAPA_CUARTO, CAPA_SOL, claridadEn, crearEscena, guardarMuebles, moverSol, ponerBruma, seguirSombra, sombraLejana } from './escena';
 import { moverAstros } from './fondo';
-import { brilla, EMPIEZA, HORA, pedida, ponerHora, repasarMapas } from './hora';
+import { brilla, EMPIEZA, EMPIEZA_EL_DIA, HORA, pedida, ponerHora, repasarMapas } from './hora';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
@@ -24,12 +24,13 @@ import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { PRISA } from './momentos';
-import { escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
+import { CUARTO, enCuarto, escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { compartir, traida } from './partida';
 import { apuntar, porDondeIba, type Gente } from './regreso';
 import { Reloj } from './reloj';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
+import { Sueno } from './sueno';
 import { Vida } from './vida';
 
 vigilarCalidad();
@@ -199,11 +200,22 @@ async function prepararTodo() {
 }
 const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
 const { cielo, clepsidra } = await prepararTodo();
+/** Lo que se aleja la cámara en su cuarto, y desde dónde la mira al despertar: del lado por el que entra el sol, con la cama detrás. */
+const EN_SU_CUARTO = 2.7;
+const DE_FRENTE = 0.5;
 // Después de prepararlo todo desde la entrada: así la carga es siempre la misma.
 if (iba) {
   jugadora.grupo.position.set(iba.x, iba.y, iba.z);
   jugadora.grupo.rotation.y = iba.rumbo;
   camara.saltar(iba.giro);
+} else despertar();
+/** La partida nueva, y cada mañana, empiezan en su cuarto, al pie de la cama. */
+function despertar() {
+  const { x, y, z } = CUARTO.despierta;
+  jugadora.grupo.position.set(x, y, z);
+  camara.tope = EN_SU_CUARTO;
+  camara.saltar(DE_FRENTE);
+  jugadora.grupo.rotation.y = DE_FRENTE;
 }
 /** Cada uno, con lo que hacía al cerrar el juego. Si lo guardado ya no vale, donde le toque a esa hora. */
 function retomar({ dan, shen, mozos, viaje }: Gente) {
@@ -259,6 +271,38 @@ function pasarHora(dt: number) {
 }
 const montes = escena.getObjectByName('montes')!;
 
+const sueno = new Sueno({
+  hora: laHora,
+  hastaLaCama: () => {
+    const { x, y, z } = jugadora.grupo.position;
+    return Math.abs(y - CUARTO.y0) < 1 ? Math.hypot(x - CUARTO.cama.x, z - CUARTO.cama.z) : Infinity;
+  },
+  hablando: () => !charlas.hueco,
+  despedir: async () => {
+    const con = charlas.enCara ?? (vida.conElla ? tratos[0] : undefined);
+    charlas.callar();
+    if (con && con.sitio.distanceTo(jugadora.grupo.position) < 6) await con.tomarLaPalabra('a-dormir');
+  },
+  quieta: (si) => {
+    aquietar(si);
+    charlas.duerme = si;
+    if (si) charlas.callar();
+  },
+  *amanecer() {
+    yield () => {
+      charlas.pasaLaNoche(reloj.amanecer(EMPIEZA_EL_DIA) / PRISA);
+      despertar();
+      vida.amanecer();
+      salida.amanecer();
+      pasarHora(0);
+      apunte.guardar();
+    };
+    // La luz de la mañana, entera antes de que se vea.
+    for (const retoque of RETOQUES) yield retoque;
+    yield () => sombraLejana(renderer, sol, escena, camara.camara);
+  },
+});
+
 /**
  * La pantalla de carga se queda hasta que el juego se mueve de verdad: la primera vez, la
  * tarjeta gráfica sigue preparándose después de dibujar, y se vería todo en negro.
@@ -289,8 +333,11 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(cronometro.getDelta(), 0.1);
   leerMando(dt);
   if (!cargando) {
-    nitidez.medir(cronometro.getDelta());
+    sueno.actualizar(dt);
     charlas.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);
+  }
+  if (!cargando && !sueno.aOscuras) {
+    nitidez.medir(cronometro.getDelta());
     encuentro.actualizar(dt);
     for (const v of vidas) v.actualizar(dt, jugadora);
     palanquin.actualizar(dt, jugadora);
@@ -302,6 +349,7 @@ renderer.setAnimationLoop(() => {
   const enCara = charlas.enCara;
   const interlocutor = enCara && !(salida.enMarcha && enCara !== tratos[0]) && !todos[tratos.indexOf(enCara)].caminante.andando ? enCara.sitio : undefined;
   jugadora.actualizar(camara.giro, dt, interlocutor);
+  camara.tope = enCuarto(jugadora.grupo.position) ? EN_SU_CUARTO : Infinity;
   camara.actualizar(jugadora.grupo.position, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
   camara.camara.updateMatrixWorld();
   proyeccion.multiplyMatrices(camara.camara.projectionMatrix, camara.camara.matrixWorldInverse);

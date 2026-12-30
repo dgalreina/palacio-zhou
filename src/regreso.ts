@@ -56,5 +56,5 @@ export function apuntar(ahora: () => Sitio) {
   const seguir = (dt: number) => {
     if ((resta -= dt) <= 0) guardar();
   };
-  return { seguir, parar: () => (parado = true) };
+  return { seguir, guardar: () => !parado && guardar(), parar: () => (parado = true) };
 }

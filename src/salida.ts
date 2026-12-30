@@ -82,6 +82,14 @@ export class Salida {
     return this.paso === 'fuera';
   }
 
+  /** Otro día: la noche se la ha pasado ella durmiendo, y ya están llegando a la puerta. */
+  amanecer() {
+    this.puerta = 0;
+    this.abre = false;
+    this.girarHojas();
+    this.situar(true);
+  }
+
   /** Cada uno donde le toca a esa hora. `nueva`: la partida empieza ahora, y se los ve llegar. */
   situar(nueva: boolean) {
     const hace = desdeElAlba(this.hora()) - TARDAN;

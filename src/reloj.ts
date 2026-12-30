@@ -68,6 +68,16 @@ export class Reloj {
     this.pintar();
   }
 
+  /** Se ha pasado la noche durmiendo: a ese minuto del día siguiente, y suenan el gallo y el tambor. Devuelve los minutos que han pasado. */
+  amanecer(minuto: number) {
+    const pasan = DIA - this.hora + minuto;
+    this.minuto += pasan;
+    this.pintar();
+    void this.sonar('gallo.mp3', 0.6);
+    setTimeout(() => void this.sonar('tambor.mp3', 1), 3500);
+    return pasan;
+  }
+
   private pintar() {
     const m = this.hora;
     const dia = m < PUESTA;

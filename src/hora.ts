@@ -199,7 +199,8 @@ export function pintarCielo(velo: THREE.Texture, d: THREE.Node<'vec3'>, astros: 
 
 /** Solo en desarrollo, `?hora=` dice en qué minuto del día se empieza, o en qué luz. */
 export const pedida = import.meta.env.DEV ? new URLSearchParams(location.search).get('hora') : null;
-const NOMBRES: Record<string, number> = { ...Object.fromEntries(CLAVES.map(([m, c]) => [c, m])), noche: 51 };
-/** Se empieza siempre por la mañana, recién salido el sol. */
-export const EMPIEZA = pedida ? (NOMBRES[pedida] ?? Number(pedida)) : 2.5;
+const NOMBRES: Record<string, number> = { ...Object.fromEntries(CLAVES.map(([m, c]) => [c, m])), noche: 47 };
+/** La primera partida empieza por la mañana, recién salido el sol. */
+export const EMPIEZA_EL_DIA = 2.5;
+export const EMPIEZA = pedida ? (NOMBRES[pedida] ?? Number(pedida)) : EMPIEZA_EL_DIA;
 ponerHora(EMPIEZA);

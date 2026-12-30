@@ -119,6 +119,23 @@ export class Vida {
     this.reencuentro = reencuentro;
   }
 
+  /** Otro día: ha pasado la noche y anda ya por algún sitio de la terraza. */
+  amanecer() {
+    this.vuelta++;
+    this.pausa = false;
+    this.aqui = LUGARES[Math.floor(Math.random() * LUGARES.length)]!;
+    this.dan.caminante.poner(this.aqui, this.aqui.giro);
+    this.estado = 'esta';
+    this.resta = 40 + 60 * Math.random();
+    this.recientes = [this.aqui.id];
+    this.destino = this.murmullo = undefined;
+    this.piensa = '';
+    this.reencuentro = true;
+    this.sinTrato = Infinity;
+    this.avisada = this.sinContestar = false;
+    this.calla = this.quejas = 0;
+  }
+
   /** Está tratando con Yun: hablan, callan juntos o van a algún sitio. */
   get conElla() {
     return this.estado === 'trato' || this.estado === 'juntos' || this.estado === 'sigue';

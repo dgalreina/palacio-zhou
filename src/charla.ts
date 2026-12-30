@@ -137,6 +137,9 @@ export class Charlas {
   /** Lo que contestarían si ella hubiera acabado ya de hablar. */
   private adelanto?: Contestacion;
 
+  /** Yun duerme, o se está durmiendo: nadie le habla. */
+  duerme = false;
+
   constructor() {
     this.boton.id = 'hablar';
     this.boton.type = 'button';
@@ -236,7 +239,7 @@ export class Charlas {
     if (!SERVIDOR) return;
     const lejos = (c: Charla) => ella.distanceTo(c.sitio);
     const elegida = this.todas.find((c) => c.conversando && lejos(c) < LEJOS) ?? this.enCara ?? this.todas.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
-    for (const c of this.todas) c.actualizar(lejos(c), dt, enMarcha, c === elegida);
+    for (const c of this.todas) c.actualizar(lejos(c), dt, enMarcha, c === elegida && !this.duerme);
     this.actual = elegida.cerca ? elegida : undefined;
     this.boton.hidden = !this.actual;
     if (!this.actual) return;
@@ -399,6 +402,11 @@ export class Charlas {
   /** Lo hablado y lo que recuerdan, para copiarlo: es lo único que queda, y solo está en este aparato. */
   get transcripcion() {
     return this.todas.map((c) => c.transcripcion).join('\n\n');
+  }
+
+  /** Ha dormido: hace todo ese rato que no habla con nadie, en minutos de verdad. */
+  pasaLaNoche(minutos: number) {
+    for (const c of this.todas) c.pasaLaNoche(minutos);
   }
 
   /** Corta lo que esté sonando, sea de quien sea. */
@@ -598,6 +606,11 @@ export class Charla {
     this.preparado = { momento, corte, respuesta, cuando: performance.now(), turnos: this.turnos.length, ...this.marco };
   }
 
+  pasaLaNoche(minutos: number) {
+    this.descartar();
+    if (this.hablada !== undefined) this.hablada -= minutos * 60_000;
+  }
+
   /** Olvida lo que tenía preparado. */
   descartar() {
     this.preparado?.corte.abort();
@@ -682,7 +695,7 @@ export class Charla {
 
   /** El navegador no deja sonar nada hasta que se levanta el dedo de la pantalla: si lo intentan antes, el saludo se pierde. */
   get puedeHablar() {
-    return !!SERVIDOR && this.comun.altavoz.listo && (!!this.murmura || !this.comun.ocupada);
+    return !!SERVIDOR && !this.comun.duerme && this.comun.altavoz.listo && (!!this.murmura || !this.comun.ocupada);
   }
 
   /** Habla él, sin que ella le haya dicho nada. Dice si ha llegado a hacerlo. */
@@ -701,7 +714,7 @@ export class Charla {
     }
     const hablo = this.hablada !== antes;
     if (corte.aborted) return hablo;
-    if (hablo && momento !== 'se-va' && momento !== 'no-sigue') {
+    if (hablo && momento !== 'se-va' && momento !== 'no-sigue' && momento !== 'a-dormir') {
       this.pendiente = PENDIENTE;
       if (!this.enMarcha) this.queda = SOBREMESA;
       if (this.comun.oidoSolo && this.cerca && !this.enMarcha && !hace) {
