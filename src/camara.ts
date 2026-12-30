@@ -51,7 +51,9 @@ export class CamaraOrbital {
   /** Hasta dónde se aleja ahora mismo, y lo que queda (de 1 a 0) de la vuelta desde una charla. */
   private alcance = 6;
   private calma = 0;
-  /** Lo más que se aleja donde está ella: en su cuarto, para no salirse por la puerta. */
+  /** En su cuarto atraviesa paredes y techo, que no se dibujan (src/maqueta.ts), y solo la para el suelo, a esta altura. */
+  suelo?: number;
+  /** Lo más que se aleja donde está ella. */
   tope = Infinity;
   private sala = DISTANCIA.max;
 
@@ -66,6 +68,7 @@ export class CamaraOrbital {
   private probar(inclinacion: number, maxima: number) {
     const plano = Math.cos(inclinacion);
     this.direccion.set(Math.sin(this.giro) * plano, Math.sin(inclinacion), Math.cos(this.giro) * plano);
+    if (this.suelo !== undefined) return this.direccion.y < 0 ? Math.min(maxima, Math.max(0, this.mirada.y - this.suelo - MARGEN) / -this.direccion.y) : maxima;
     return distanciaLibre(this.bloques, this.mirada, this.direccion, maxima, MARGEN);
   }
 
@@ -145,6 +148,8 @@ export class CamaraOrbital {
       INCLINACION.max,
     );
     if (gesto.zoom) this.distanciaPedida = Math.min(this.distanciaPedida, this.sala);
+    // Al entrar en una sala pequeña se arrima desde donde está: sin muros que la paren, primero se alejaría.
+    if (this.tope < Infinity) this.sala = Math.min(this.sala, Math.max(this.tope, this.distancia));
     this.sala = damp(this.sala, Math.min(this.tope, DISTANCIA.max), 3, dt);
     this.distanciaPedida = clamp(
       this.distanciaPedida + gesto.zoom * 0.6,

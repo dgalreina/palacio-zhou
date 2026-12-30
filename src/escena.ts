@@ -3,6 +3,7 @@ import { float, Fn, int, ivec2, Loop, materialColor, mx_noise_float, positionWor
 import { plantarArboles } from './arboles';
 import { alta } from './calidad';
 import { CUARTO as CUAL } from './carga';
+import { dentro, desarmar } from './maqueta';
 import { crearHogueras } from './hogueras';
 import { Cielo } from './cielo';
 import { crearMontes, crearRio } from './fondo';
@@ -104,7 +105,7 @@ async function levantarPalacio(escena: THREE.Scene) {
   reflejo.getObjectByName('camino')?.removeFromParent();
   // Al oeste, ese trozo de fachada lo pone el cuarto de Yun, con su puerta abierta.
   for (const suya of ['fachada-cuarto', 'alero-cuarto']) palacio.scene.getObjectByName(suya)?.removeFromParent();
-  vestirCuarto(cuarto.scene, crudos, luzCuarto, cielo, copias);
+  vestirCuarto(cuarto.scene, palacio.scene, crudos, luzCuarto, cielo, copias);
   if (alta) cuarto.scene.add((await import('./incienso')).crearIncienso());
   escena.add(palacio.scene, reflejo, cuarto.scene, ...otros.map((o) => o.modelo), crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(cielo.templado), crearCiudad(cielo.luz), crearRio(cielo.luz), crearMontes(), palanquin, arboles, crearHogueras(cielo.luz));
   return cielo;
@@ -383,7 +384,7 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: Cielo
 const TABLA = new THREE.Color().setRGB(0.72, 0.52, 0.42);
 
 /** El cuarto de Yun viene con sus telas y pinturas; lo demás (laca, bronce, madera…) es lo del palacio, y así comparte sus programas. */
-function vestirCuarto(cuarto: THREE.Object3D, crudos: Map<string, THREE.Material>, luz: THREE.Texture, cielo: Cielo, copias: Copias) {
+function vestirCuarto(cuarto: THREE.Object3D, palacio: THREE.Object3D, crudos: Map<string, THREE.Material>, luz: THREE.Texture, cielo: Cielo, copias: Copias) {
   cuarto.name = 'cuarto-yun';
   const tabla = (crudos.get('madera') as THREE.MeshStandardMaterial).clone();
   tabla.name = 'c-tabla';
@@ -395,6 +396,7 @@ function vestirCuarto(cuarto: THREE.Object3D, crudos: Map<string, THREE.Material
   // En alta, las dos caras de cada paño van casi pegadas: que se vea solo la de este lado. En la normal costaría seis programas más,
   // y lleva una sola hoja (`coser`, en blender/cuarto.py).
   if (alta) cuarto.getObjectByName('telas-cuarto')!.traverse((o) => o instanceof THREE.Mesh && (o.material.side = THREE.FrontSide));
+  desarmar(cuarto, palacio);
   cuarto.traverse((o) => o.layers.enable(CAPA_CUARTO));
 }
 
@@ -408,9 +410,9 @@ const cajaSalon = new THREE.Box3(new THREE.Vector3(SALON.x0, SALON.y0 - 1, SALON
 const enSuMitad = new THREE.Vector3();
 
 /** Los muebles de cada mitad solo se dibujan cerca de su salón: son muchos y casi siempre están tapados. */
-export function guardarMuebles(escena: THREE.Scene, camara: THREE.Vector3) {
+export function guardarMuebles(escena: THREE.Scene, camara: THREE.Vector3, ella: THREE.Vector3) {
   const cuarto = escena.getObjectByName('cuarto-yun');
-  const seVe = camara.y < CUARTO.y1 && camara.z > CUARTO.z0 && cajaCuarto.distanceToPoint(camara) < CUARTO_LEJOS;
+  const seVe = dentro(ella) || (camara.y < CUARTO.y1 && camara.z > CUARTO.z0 && cajaCuarto.distanceToPoint(camara) < CUARTO_LEJOS);
   for (const cual of ADORNOS_CUARTO) {
     const suyo = cuarto?.getObjectByName(cual);
     if (suyo) suyo.visible = seVe;

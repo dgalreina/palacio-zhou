@@ -17,6 +17,7 @@ import { brilla, EMPIEZA, EMPIEZA_EL_DIA, HORA, pedida, ponerHora, repasarMapas 
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
+import { dentro, dibujarSinTapar } from './maqueta';
 import { cargarCon, soltarDescompresor } from './modelos';
 import { Mozos } from './mozos';
 import { Nitidez } from './nitidez';
@@ -24,7 +25,7 @@ import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { PRISA } from './momentos';
-import { CUARTO, enCuarto, escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
+import { CUARTO, escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { compartir, traida } from './partida';
 import { apuntar, porDondeIba, type Gente } from './regreso';
 import { Reloj } from './reloj';
@@ -201,7 +202,7 @@ async function prepararTodo() {
 const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
 const { cielo, clepsidra } = await prepararTodo();
 /** Lo que se aleja la cámara en su cuarto, y desde dónde la mira al despertar: del lado por el que entra el sol, con la cama detrás. */
-const EN_SU_CUARTO = 2.7;
+const EN_SU_CUARTO = 3.4;
 const DE_FRENTE = 0.5;
 // Después de prepararlo todo desde la entrada: así la carga es siempre la misma.
 if (iba) {
@@ -214,6 +215,7 @@ function despertar() {
   const { x, y, z } = CUARTO.despierta;
   jugadora.grupo.position.set(x, y, z);
   camara.tope = EN_SU_CUARTO;
+  camara.suelo = CUARTO.y0;
   camara.saltar(DE_FRENTE);
   jugadora.grupo.rotation.y = DE_FRENTE;
 }
@@ -349,7 +351,9 @@ renderer.setAnimationLoop(() => {
   const enCara = charlas.enCara;
   const interlocutor = enCara && !(salida.enMarcha && enCara !== tratos[0]) && !todos[tratos.indexOf(enCara)].caminante.andando ? enCara.sitio : undefined;
   jugadora.actualizar(camara.giro, dt, interlocutor);
-  camara.tope = enCuarto(jugadora.grupo.position) ? EN_SU_CUARTO : Infinity;
+  const enCasa = dentro(jugadora.grupo.position);
+  camara.tope = enCasa ? EN_SU_CUARTO : Infinity;
+  camara.suelo = enCasa ? CUARTO.y0 : undefined;
   camara.actualizar(jugadora.grupo.position, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
   camara.camara.updateMatrixWorld();
   proyeccion.multiplyMatrices(camara.camara.projectionMatrix, camara.camara.matrixWorldInverse);
@@ -360,7 +364,7 @@ renderer.setAnimationLoop(() => {
   });
   jugadora.iluminar(claridadEn(jugadora.grupo.position), dt);
   // Se mide donde está la cámara, que es lo que se ve.
-  const sombra = THREE.MathUtils.clamp((1 - claridadEn(camara.camara.position)) / 0.55, 0, 1);
+  const sombra = THREE.MathUtils.clamp((1 - claridadEn(enCasa ? jugadora.grupo.position : camara.camara.position)) / 0.55, 0, 1);
   // Si ella está bajo techo y la cámara al sol, el ojo la mira a ella. Y al norte del palacio nunca da el sol.
   const ella = 0.7 * THREE.MathUtils.clamp((1 - claridadEn(jugadora.grupo.position)) / 0.55, 0, 1);
   const umbria = 0.5 * THREE.MathUtils.smoothstep(-camara.camara.position.z, 49, 54);
@@ -372,11 +376,11 @@ renderer.setAnimationLoop(() => {
   jugadora.mostrar(camara.cercania > 0.9);
   luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
   rayos.actualizar(camara.camara.position);
-  guardarMuebles(escena, camara.camara.position);
+  guardarMuebles(escena, camara.camara.position, jugadora.grupo.position);
   podarArboles(escena, camara.camara.position);
   seguirSombra(sol, jugadora.grupo.position);
   montes.position.set(camara.camara.position.x, camara.camara.position.y - 2, camara.camara.position.z);
-  acabado.render();
+  dibujarSinTapar(jugadora.grupo.position, camara.camara.position, () => acabado.render());
   ajustes.actualizar(cronometro.getDelta()); // Después de dibujar, que es cuando se sabe cuánto se ha dibujado.
   if (cargando) abrirPuertas();
 });
