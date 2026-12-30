@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 import numpy as np
-from scipy.signal import butter, sosfilt, sosfiltfilt
+from scipy.signal import butter, filtfilt, iirnotch, sosfilt, sosfiltfilt
 
 R = 32000
 CADA = 3.0  # Lo mismo en src/cuerda.ts.
@@ -33,10 +33,26 @@ def afinacion(s, m):
     return R / (b + (x - z) / (2 * (x - 2 * y + z)))
 
 
+def limpiar(s, f):
+    """Quita lo que resonaba por detrás al grabarla, de otras cuerdas: en las agudas era un zumbido grave tan fuerte como la nota."""
+    s = sosfiltfilt(butter(6, 0.82 * f, "high", fs=R, output="sos"), s)
+    F = np.fft.rfftfreq(1 << 18, 1 / R)
+    lejos = np.abs(F / f - np.round(F / f)) * f
+    ajeno = (lejos > np.maximum(7, 0.02 * F)) & (F > 0.7 * f) & (F < 3000)
+    for _ in range(14):
+        w = s[int(0.35 * R):int(1.7 * R)]
+        S = np.abs(np.fft.rfft(w * np.hanning(len(w)), 1 << 18))
+        i = np.argmax(S * ajeno)
+        if S[i] < 0.012 * S.max():
+            break
+        s = filtfilt(*iirnotch(F[i], F[i] / 9, fs=R), s)
+    return s
+
+
 def seda(s, hz):
     """La seda pierde el brillo enseguida, da menos metal en el golpe y se apaga antes; la caja ancha devuelve los medios graves."""
     t = np.arange(len(s)) / R
-    claro, oscuro, golpe = filtro(1, min(9 * hz, 3800), "low", s), filtro(2, min(4 * hz, 1500), "low", s), np.exp(-t / 0.16)
+    claro, oscuro, golpe = filtro(1, min(9 * hz, 3800), "low", s), filtro(2, max(1.7 * hz, min(4 * hz, 1500)), "low", s), np.exp(-t / 0.16)
     y = (claro * golpe + oscuro * (1 - golpe)) * np.exp(-t / 1.5)
     y[:90] *= np.linspace(0, 1, 90) ** 0.7
     for f, estrecho, suma in ((165, 1.2, 0.5), (330, 1.4, 0.35)):
@@ -52,10 +68,12 @@ for m, (desde, dura) in SUELTAS.items():
     s = todo[int((desde - 0.05) * R):int((desde + dura) * R)].copy()
     s = s[max(0, np.argmax(np.abs(s) > 0.12 * np.abs(s).max()) - 60):]
     s = sosfiltfilt(butter(2, 45, "high", fs=R, output="sos"), s)
+    suya = afinacion(s, m)
+    s = limpiar(s, suya)
     cola = int(0.35 * R)
     s[-cola:] *= np.linspace(1, 0, cola) ** 2
     s[:40] *= np.linspace(0, 1, 40)
-    cuerdas[m] = (s / np.sqrt((s[:R // 3] ** 2).mean()), afinacion(s, m))
+    cuerdas[m] = (s / np.sqrt((s[:R // 3] ** 2).mean()), suya)
 
 tira = np.zeros(int((EMPIEZA + CADA * 25) * R))
 for k in range(25):

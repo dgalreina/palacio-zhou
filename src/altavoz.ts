@@ -1,8 +1,5 @@
 import { FINURA } from './cuerda';
 
-/** El temblor de una nota que se deja sonar: vueltas por segundo, cuánto sube y baja, y cuándo empieza. */
-const TIEMBLA = { ritmo: 5.3, cuanto: 0.016, desde: 0.3 };
-
 /** Cuánto se oye el eco del salón frente a la voz, y cuánto dura. */
 const ECO = 0.16;
 const DURACION_ECO = 1.1;
@@ -25,8 +22,6 @@ export class Altavoz {
   /** Las cuerdas de la cítara: su sonido ya preparado y, si suena, cómo pararlo. */
   private readonly cuerdas = new Map<number, { audio: AudioBuffer; suena?: { fuente: AudioBufferSourceNode; nivel: GainNode } }>();
   private cuarto?: AudioNode;
-  /** El temblor de la última pulsada: si enseguida viene otra, no llega a empezar. */
-  private temblor?: { cuanto: AudioParam; empieza: number };
 
   /** El navegador solo deja sonar lo que se prepara dentro de un toque. */
   preparar(modo?: 'playback') {
@@ -182,17 +177,6 @@ export class Altavoz {
     // La seda se estira al pulsarla y la nota nace una pizca alta.
     fuente.playbackRate.setValueAtTime(1 + 0.007 * fuerza, t);
     fuente.playbackRate.setTargetAtTime(1, t, 0.05);
-    // Con el puente suelto, la otra mano puede apretar la cuerda al otro lado y hacerla temblar, como en el guzheng de hoy.
-    if (this.temblor && this.temblor.empieza > t) this.temblor.cuanto.cancelScheduledValues(t);
-    const onda = contexto.createOscillator();
-    const cuanto = contexto.createGain();
-    onda.frequency.value = TIEMBLA.ritmo;
-    cuanto.gain.setValueAtTime(0, t);
-    cuanto.gain.setTargetAtTime(TIEMBLA.cuanto * fuerza, t + TIEMBLA.desde, 0.15);
-    cuanto.gain.setTargetAtTime(0, t + TIEMBLA.desde + 0.7, 0.6);
-    onda.connect(cuanto).connect(fuente.playbackRate);
-    onda.start(t);
-    this.temblor = { cuanto: cuanto.gain, empieza: t + TIEMBLA.desde };
     const brillo = contexto.createBiquadFilter();
     brillo.type = 'lowpass';
     brillo.frequency.value = 900 + 7000 * fuerza ** 1.5;
@@ -204,7 +188,6 @@ export class Altavoz {
     const suena = { fuente, nivel };
     cuerda.suena = suena;
     fuente.onended = () => {
-      onda.stop();
       nivel.disconnect();
       if (cuerda.suena === suena) cuerda.suena = undefined;
     };
