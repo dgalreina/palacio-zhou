@@ -206,6 +206,11 @@ export class Personaje {
     for (const [hueso, parte] of [['Spine', 0.3], ['Spine1', 0.3], ['Spine2', 0.1], ['Neck', 0.15], ['Head', 0.15]] as const) this.huesos?.girar(hueso, LADO, cuanto * parte);
   }
 
+  /** Sentado a su mesa, cuál de sus apuntes (src/apuntes.ts) tiene entre manos. */
+  get apunte() {
+    return this.rodillas === 1 ? this.escribano?.apunte : undefined;
+  }
+
   /** Ya estaba así al abrir el juego: sin verle sentarse. */
   yaDeRodillas(giro: number) {
     this.arrodillarse = giro;

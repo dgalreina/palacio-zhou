@@ -121,7 +121,7 @@ export class Ronda {
     shen.caminante.minimo = -Infinity;
     shen.caminante.veda = enCuarto;
     shen.caminante.brio = BRIO;
-    charla.situacion = () => ({ ...donde(), tarde: this.recoge, prisa: this.trato !== 'cara' ? 0 : this.recoge ? (this.entretenido > SE_HACE_TARDE.charla ? 2 : 1) : PACIENCIA.filter((s) => this.entretenido > s).length });
+    charla.situacion = () => ({ ...donde(), apunte: shen.apunte, tarde: this.recoge, prisa: this.trato !== 'cara' ? 0 : this.recoge ? (this.entretenido > SE_HACE_TARDE.charla ? 2 : 1) : PACIENCIA.filter((s) => this.entretenido > s).length });
     const donde = () => {
       const { id } = RONDA[this.parada]!;
       if (this.trato === 'juntos') return { hacia: this.meta!.id, toca: id };

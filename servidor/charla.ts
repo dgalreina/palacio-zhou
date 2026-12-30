@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { APUNTES } from '../src/apuntes.ts';
 import { ESPERA, LUGARES, RONDA, UMBRAL } from '../src/lugares.ts';
 import { cualEs, delDia, deNoche, DIA, MOMENTOS as DEL_DIA, PRISA, RECOGE } from '../src/momentos.ts';
 import { esQuien, PERSONAS, type Locutor, type Persona, type Quien } from './personas.ts';
@@ -146,6 +147,8 @@ export interface Situacion {
   idos?: boolean;
   /** Yun está en su cuarto. */
   enSuCuarto?: boolean;
+  /** Shen está sentado a su mesa: cuál de sus apuntes (src/apuntes.ts) escribe. */
+  apunte?: number;
   /** Segundos que le quedan donde está, si hace la ronda. */
   falta?: number;
   /** Lo que le toca en su ronda, si la ha dejado un momento por ella. */
@@ -274,6 +277,7 @@ function leer(datos: unknown): Peticion {
     hora: typeof s.hora === 'number' && Number.isFinite(s.hora) ? delDia(s.hora) : undefined,
     idos: s.idos === true,
     enSuCuarto: s.enSuCuarto === true,
+    apunte: typeof s.apunte === 'number' && APUNTES[s.apunte] ? s.apunte : undefined,
     falta: typeof s.falta === 'number' && s.falta >= 0 ? Math.min(600, s.falta) : undefined,
     hacia: donde(s.hacia)?.id,
     toca: donde(s.toca)?.id,
@@ -332,6 +336,12 @@ function contarRonda({ lugar, iba, viene: de, luego: sigueEn, falta: queda, entr
     : `Estás en ${esta.nombre}. Aquí te toca ${esta.que}.${falta === undefined ? '' : falta < 15 ? ' Ya deberías estar yéndote al sitio siguiente.' : falta < esta.segundos / 2 ? ' Te queda poco rato aquí.' : ' Aún te queda un buen rato aquí.'}`;
   const sigue = `Después te toca ir a ${luego.nombre} (${luego.que})${despues && despues !== RONDA.at(-1) ? ` y, más tarde, a ${despues.nombre}` : ''}.`;
   return `${ahora} ${viene} ${sigue}`.trim();
+}
+
+/** La tabla que tiene en la mano: sin esto, se inventaba lo que escribía. */
+function contarApunte({ apunte }: Situacion) {
+  if (apunte === undefined) return;
+  return `Estás sentado a tu mesa y en la tablilla que tienes entre manos anotas esto: ${APUNTES[apunte]!.cuenta}. Si te pregunta qué escribes o qué pone, es eso y no otra cosa: se lo cuentas con tus palabras, sin recitarlo, y puedes añadir algo tuyo sobre el asunto. Si no pregunta, no hace falta que lo menciones.`;
 }
 
 /** Metros hasta los que uno oye lo que hablan los otros. */
@@ -554,6 +564,7 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
     // De charla con Dan, la prisa la pone el juego: si sabe que le queda poco, se despide en cada frase.
     (sigue ? undefined : contarRonda(situacion, !entre && (!momento || momento === 'baza'))) ?? (lugar && `Estás en ${donde(lugar)!.nombre}.`),
     contarViaje(situacion, persona),
+    ronda && !entre && contarApunte(situacion),
     ronda && !entre && situacion.enSuCuarto && 'Yun está dentro de su cuarto y tú, fuera, en la puerta: le hablas desde ahí y no entras. No le pides que te saque ni te enseñe cosas, que no puede. Si te dice que pases, se lo agradeces y te quedas donde estás, sin marca.',
     sigue && `Yun te ha pedido que vayas con ella y la acompañas: guía ella, y tú la sigues adonde quiera. Ya vas con ella, no hace falta marca para seguir así. Solo si te pide que te quedes, que vuelvas a lo tuyo o se despide, termina con ${ronda || espera ? '[seguir]' : '[esperar] o con [irse sitio]'}.`,
     hacia && `Vas andando con Yun hacia ${donde(hacia)!.nombre}.`,

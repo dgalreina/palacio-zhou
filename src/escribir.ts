@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { step, texture, uniform, uv, vec3 } from 'three/tsl';
 import { alcanzar, type Brazo } from './alcance';
+import { APUNTES } from './apuntes';
 import type { Animo } from './expresion';
 import { LADO, type Huesos } from './huesos';
 
@@ -32,9 +33,9 @@ const TINTA = V(-0.13, 0.41, 0.455);
 
 /** Tabla de 5 × 23 cm: el ancho de las de cuentas halladas en Liye, y un chi de largo. */
 const TABLA = { ancho: 0.06, largo: 0.232, grueso: 0.008 };
-/** Lo que lleva escrito, de derecha a izquierda. Inventado. */
-const COLUMNAS = ['粟三石二斗付庖人', '脂一斗以給燈燭燎'];
-const LETRAS = COLUMNAS[0]!.length;
+/** Lo que escribe en cada tabla (src/apuntes.ts): dos columnas, todas igual de largas. */
+const COLUMNAS = 2;
+const LETRAS = APUNTES[0].columnas[0].length;
 /** Segundos: en cada letra, en mojar el pincel y en coger o dejar las cosas. */
 const LETRA = 1.1;
 const MOJA = 2.6;
@@ -72,6 +73,10 @@ export class Escribano {
   tira = 0;
   /** De 0 a 1, lo que descansa las manos en los muslos: al sentarse y al levantarse. */
   muslos = 0;
+  /** Cuál de sus apuntes está en la tabla: empieza por uno cualquiera y sigue por orden. */
+  apunte = Math.floor(Math.random() * APUNTES.length);
+  private readonly lienzo = document.createElement('canvas');
+  private readonly tinta = new THREE.CanvasTexture(this.lienzo);
   private readonly brazos: Record<'Left' | 'Right', Brazo>;
   private readonly base = new THREE.Quaternion();
 
@@ -124,7 +129,7 @@ export class Escribano {
     const contesta = animo?.estado === 'habla' || animo?.estado === 'piensa';
     this.atento = THREE.MathUtils.damp(this.atento, contesta ? 1 : 0, 5, dt);
     if (this.descanso > 0) this.descanso -= dt;
-    const acabada = this.reloj >= COLUMNAS.length * (LETRAS * LETRA + MOJA);
+    const acabada = this.reloj >= COLUMNAS * (LETRAS * LETRA + MOJA);
     const coge = quiere && this.descanso <= 0 && !acabada;
     this.cuanto = clamp(this.cuanto + (coge ? dt : -dt) / COGE, 0, 1);
     if (this.cuanto === 1 && !contesta) this.reloj += dt;
@@ -132,6 +137,9 @@ export class Escribano {
     if (acabada && this.cuanto === 0) {
       this.reloj = 0;
       this.descanso = DESCANSA;
+      this.avance.value = 0;
+      this.apunte = (this.apunte + 1) % APUNTES.length;
+      this.rotular();
     }
     const mira = smoothstep(this.cuanto, 0, 0.22) * (1 - this.atento);
     this.huesos.girar('Spine1', LADO, 5 * mira);
@@ -313,7 +321,7 @@ export class Escribano {
 
   /** Por dónde va: la columna, las letras hechas en ella y, si está mojando el pincel, de 0 a 1. Moja antes de cada columna. */
   private momento() {
-    const columna = Math.min(COLUMNAS.length - 1, Math.floor(this.reloj / (LETRAS * LETRA + MOJA)));
+    const columna = Math.min(COLUMNAS - 1, Math.floor(this.reloj / (LETRAS * LETRA + MOJA)));
     const t = this.reloj - columna * (LETRAS * LETRA + MOJA);
     return { columna, letras: clamp((t - MOJA) / LETRA, 0, LETRAS), moja: t < MOJA ? t / MOJA : 0 };
   }
@@ -372,24 +380,29 @@ export class Escribano {
     return { punta, hacia };
   }
 
+  /** Pinta en la tinta el apunte de ahora: sale a la vista según lo va escribiendo. */
+  private rotular() {
+    const c = this.lienzo.getContext('2d')!;
+    c.clearRect(0, 0, this.lienzo.width, this.lienzo.height);
+    c.font = '50px "Kaiti SC", "KaiTi", "Songti SC", serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    APUNTES[this.apunte]!.columnas.forEach((columna, n) => [...columna].forEach((letra, i) => c.fillText(letra, n ? 34 : 94, 36 + i * 72)));
+    this.tinta.needsUpdate = true;
+  }
+
   private crear() {
     const mate = (color: number, rugosidad: number) => new THREE.MeshStandardNodeMaterial({ color, roughness: rugosidad });
     const madera = mate(0xb98d55, 0.6);
     this.tabla.add(new THREE.Mesh(new THREE.BoxGeometry(TABLA.ancho, TABLA.largo, TABLA.grueso), madera));
 
-    const lienzo = document.createElement('canvas');
-    [lienzo.width, lienzo.height] = [128, 576];
-    const c = lienzo.getContext('2d')!;
-    c.font = '50px "Kaiti SC", "KaiTi", "Songti SC", serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    COLUMNAS.forEach((columna, n) => [...columna].forEach((letra, i) => c.fillText(letra, n ? 34 : 94, 36 + i * 72)));
-    const tinta = new THREE.CanvasTexture(lienzo);
+    [this.lienzo.width, this.lienzo.height] = [128, 576];
+    this.rotular();
     const escrito = mate(0x120c08, 0.5);
     escrito.transparent = true;
     escrito.depthWrite = false;
     escrito.colorNode = vec3(0.006, 0.004, 0.003);
-    escrito.opacityNode = texture(tinta).a;
+    escrito.opacityNode = texture(this.tinta).a;
     // La columna de la derecha primero, y cada una de arriba abajo.
     escrito.maskNode = uv().y.oneMinus().lessThan(this.avance.sub(step(uv().x, 0.5)));
     const cara = new THREE.Mesh(new THREE.PlaneGeometry(TABLA.ancho, TABLA.largo), escrito);
