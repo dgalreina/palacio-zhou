@@ -29,6 +29,9 @@ const VALE = [0.55, 1.75] as const;
 /** Lo deprisa que se coloca para la charla, y lo que tarda en volver a ir pegada a ella. */
 const RITMO_CHARLA = 2.6;
 const VUELTA = 1.6;
+/** Segundos que tarda en llegar a un sitio fijo, y lo que se levanta por el camino, para no atravesarla a ella. */
+const TARDA = 1.7;
+const PASA_POR_ENCIMA = 0.45;
 
 /** Cámara en tercera persona que orbita alrededor de un objetivo. */
 export class CamaraOrbital {
@@ -56,12 +59,22 @@ export class CamaraOrbital {
   /** Lo más que se aleja donde está ella. */
   tope = Infinity;
   private sala = DISTANCIA.max;
+  /** Un sitio fijo desde el que mirar, como al tocar la cítara: va hasta él y, cuando se quita, vuelve. */
+  fija?: { ojo: THREE.Vector3; mira: THREE.Vector3 };
+  private ultimaFija?: { ojo: THREE.Vector3; mira: THREE.Vector3 };
+  private va = 0;
+  private readonly haciaFija = new THREE.Vector3();
 
   constructor(private readonly bloques: readonly Bloque[]) {}
 
   /** Distancia real a la protagonista, ya recortada por los muros. */
   get cercania() {
     return this.distancia;
+  }
+
+  /** Está en un sitio fijo, o yendo, o volviendo. */
+  get fijandose() {
+    return this.va > 0;
   }
 
   /** Apunta la cámara con esa inclinación y dice cuánto puede alejarse. */
@@ -139,7 +152,8 @@ export class CamaraOrbital {
 
   /** `otro`: con quién está conversando. `resto`: los demás de la charla, que pueden ponerse por medio. */
   actualizar(objetivo: THREE.Vector3, dt: number, otro?: THREE.Vector3, resto: readonly THREE.Vector3[] = []) {
-    const gesto = leerCamara();
+    const leido = leerCamara();
+    const gesto = this.fija ? { giroX: 0, giroY: 0, zoom: 0 } : leido;
     const { clamp, damp } = THREE.MathUtils;
     this.giro -= gesto.giroX * SENSIBILIDAD;
     this.inclinacion = clamp(
@@ -195,6 +209,11 @@ export class CamaraOrbital {
     // Se acerca de golpe para no atravesar el muro y se aleja con suavidad.
     this.distancia = Math.min(libre, damp(this.distancia, libre, 6, dt));
     this.camara.position.copy(this.mirada).addScaledVector(this.direccion, this.distancia);
-    this.camara.lookAt(this.mirada);
+    this.va = clamp(this.va + (this.fija ? dt : -dt) / TARDA, 0, 1);
+    this.ultimaFija = this.fija ?? this.ultimaFija;
+    if (!this.va || !this.ultimaFija) return this.camara.lookAt(this.mirada);
+    const k = THREE.MathUtils.smootherstep(this.va, 0, 1);
+    this.camara.position.lerp(this.ultimaFija.ojo, k).y += PASA_POR_ENCIMA * Math.sin(Math.PI * k);
+    this.camara.lookAt(this.haciaFija.lerpVectors(this.mirada, this.ultimaFija.mira, k));
   }
 }

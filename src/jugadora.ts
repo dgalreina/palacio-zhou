@@ -31,6 +31,8 @@ export interface Asiento {
   x: number;
   z: number;
   rumbo: number;
+  /** Es el de la cítara. */
+  toca?: boolean;
 }
 
 /** La protagonista. El origen del grupo está en los pies y mira hacia +Z. */
@@ -113,6 +115,11 @@ export class Jugadora {
   /** Está sentada, o sentándose, o levantándose. */
   get enElSuelo() {
     return !!this.asiento || this.baja > 0;
+  }
+
+  /** Sentada ante la cítara, o casi. */
+  get anteLaCitara() {
+    return !!this.asiento?.toca && this.baja > 0.5;
   }
 
   /** Lo que mira la cámara: su sitio, más bajo si está sentada. */

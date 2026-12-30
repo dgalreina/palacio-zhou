@@ -6,6 +6,7 @@ import { Salida } from './salida';
 import { podarArboles } from './arboles';
 import { alta, aPosta, elegirCalidad, movil, noPudo, renunciar, vigilarCalidad } from './calidad';
 import { CamaraOrbital } from './camara';
+import { Citara } from './citara';
 import { Charlas } from './charla';
 import { abrir, anunciar, avanzar, ceder, compatible, fallar, romper } from './carga';
 import { Encuentro } from './encuentro';
@@ -103,6 +104,7 @@ const salida = new Salida(andas, palanquin, ronda, gente[1], [mozos[0], mozos[1]
 charlas.hora = () => ({ hora: reloj.hora, idos: salida.fuera });
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda, palanquin);
+const citara = new Citara(escena, renderer.domElement, camara.camara, charlas.altavoz);
 const rayos = new Rayos(escena);
 const acabado = crearAcabado(renderer, escena, camara.camara, rayos);
 
@@ -114,7 +116,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, renderer, piezas: bloques, gente, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, citara, renderer, piezas: bloques, gente, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -275,6 +277,8 @@ function pasarHora(dt: number) {
 }
 const montes = escena.getObjectByName('montes')!;
 
+/** La cítara es de laca oscura: al acercarse a tocarla, el ojo se abre. */
+const DE_CERCA = 1.9;
 /** A esta distancia de uno de sus cojines, el del tocador o el de la cítara, puede sentarse. */
 const CERCA_DEL_COJIN = 1.3;
 const elCojin = () => {
@@ -285,7 +289,10 @@ const elCojin = () => {
   return lejos(cerca) < CERCA_DEL_COJIN ? cerca : undefined;
 };
 const sentarse = ponerSentarse(
-  () => !jugadora.enElSuelo && charlas.hueco && !sueno.enMarcha && !!elCojin(),
+  () => {
+    const cojin = !jugadora.enElSuelo && charlas.hueco && !sueno.enMarcha ? elCojin() : undefined;
+    return cojin && (cojin.toca ? 'Tocar' : 'Sentarse');
+  },
   () => jugadora.sentarse(elCojin()!),
 );
 
@@ -369,6 +376,8 @@ renderer.setAnimationLoop(() => {
   const interlocutor = enCara && !(salida.enMarcha && enCara !== tratos[0]) && !todos[tratos.indexOf(enCara)].caminante.andando ? enCara.sitio : undefined;
   jugadora.actualizar(camara.giro, dt, interlocutor);
   const enCasa = dentro(jugadora.grupo.position);
+  citara.actualizar(dt, jugadora.anteLaCitara && !sueno.enMarcha);
+  camara.fija = citara.tocando ? citara : undefined;
   camara.tope = enCasa ? EN_SU_CUARTO : Infinity;
   camara.suelo = enCasa ? CUARTO.y0 : undefined;
   camara.actualizar(jugadora.mirada, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
@@ -387,10 +396,10 @@ renderer.setAnimationLoop(() => {
   const umbria = 0.5 * THREE.MathUtils.smoothstep(-camara.camara.position.z, 49, 54);
   // Exposición al sol y bajo techo: se adapta al entrar, como el ojo.
   const { patio, salon } = HORA.exposicion;
-  const pedida = THREE.MathUtils.lerp(patio, salon, Math.max(sombra, ella, umbria));
+  const pedida = THREE.MathUtils.lerp(patio, salon, Math.max(sombra, ella, umbria)) * (citara.tocando ? DE_CERCA : 1);
   renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, pedida, 2.5, dt);
   sol.intensity = THREE.MathUtils.damp(sol.intensity, THREE.MathUtils.lerp(HORA.fuerza, HORA.dentro, sombra) * brilla, 2.5, dt);
-  jugadora.mostrar(camara.cercania > 0.9);
+  jugadora.mostrar(camara.cercania > 0.9 || camara.fijandose);
   luces.actualizar(jugadora.grupo.position, claridadEn(jugadora.grupo.position), dt);
   rayos.actualizar(camara.camara.position);
   guardarMuebles(escena, camara.camara.position, jugadora.grupo.position);

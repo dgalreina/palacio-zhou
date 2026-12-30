@@ -5,7 +5,16 @@ const GIRO = { x: 520, y: 320 };
 const ZOOM = 7;
 /** Botones del mando normalizado del navegador; en el de PlayStation, ✕, ○, L2, R2, Options y la cruceta. */
 const [EQUIS, CIRCULO, L2, R2, OPTIONS, ARRIBA, ABAJO, IZQUIERDA, DERECHA] = [0, 1, 6, 7, 9, 12, 13, 14, 15];
+/** Con la cítara: ✕ □ △ ○ R1, las cinco notas; L1 y L2, más aguda y más grave. */
+const CINCO = [0, 2, 3, 1, 5];
+const L1 = 4;
 const MUERTA = 0.12;
+
+/** Quien recibe los botones mientras se toca la cítara. */
+export interface Pulsador {
+  nota: (n: number) => void;
+  altura: (cuanto: number) => void;
+}
 
 /** La palanca de la cámara: fina cerca del centro y rápida al fondo. */
 const curva = (v: number) => {
@@ -21,7 +30,10 @@ export class Mando {
   lado = 0;
   frente = 0;
   corre = false;
+  pulsador?: Pulsador;
   private antes: number[] = [];
+  /** Los de la cítara que ya estaban apretados. */
+  private sujetos: number[] = [];
 
   constructor() {
     // Manda lo último que se toca: con el mando en uso se esconde el joystick de la pantalla.
@@ -51,7 +63,17 @@ export class Mando {
     const apretados = [EQUIS, CIRCULO, OPTIONS].filter((b) => boton(b) > 0.5);
     const recien = (b: number) => apretados.includes(b) && !this.antes.includes(b);
     const enAjustes = !!document.querySelector('.ajustes.visible');
-    if (recien(EQUIS)) window.dispatchEvent(new Event(enAjustes ? 'mando-marcar' : 'mando-hablar'));
+    const sujetos = [...CINCO, L1, L2].filter((b) => boton(b) > 0.5);
+    const toca = enAjustes ? undefined : this.pulsador;
+    if (toca) {
+      for (const b of sujetos) {
+        if (this.sujetos.includes(b)) continue;
+        if (CINCO.includes(b)) toca.nota(CINCO.indexOf(b));
+        else toca.altura(b === L1 ? 1 : -1);
+      }
+    }
+    this.sujetos = sujetos;
+    if (!toca && recien(EQUIS)) window.dispatchEvent(new Event(enAjustes ? 'mando-marcar' : 'mando-hablar'));
     if (this.antes.includes(EQUIS) && !apretados.includes(EQUIS)) window.dispatchEvent(new Event('mando-soltar'));
     if (recien(OPTIONS) || (enAjustes && recien(CIRCULO))) window.dispatchEvent(new Event('mando-ajustes'));
     this.antes = apretados;
@@ -63,7 +85,7 @@ export class Mando {
     return {
       giroX: curva(camaraX) * GIRO.x * dt,
       giroY: curva(camaraY) * GIRO.y * dt,
-      zoom: (boton(L2) - boton(R2)) * ZOOM * dt,
+      zoom: toca ? 0 : (boton(L2) - boton(R2)) * ZOOM * dt,
     };
   }
 }

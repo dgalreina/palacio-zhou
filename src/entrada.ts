@@ -1,5 +1,5 @@
 import { Joystick } from './joystick';
-import { Mando } from './mando';
+import { Mando, type Pulsador } from './mando';
 
 // Teclado, ratón, pantalla táctil y mando de consola. El resto del juego solo lee el estado.
 const PIXELES_POR_PASO_DE_ZOOM = 30;
@@ -102,6 +102,14 @@ export function iniciarEntrada(lienzo: HTMLCanvasElement) {
     },
     { passive: false },
   );
+}
+
+/** Ese punto de la pantalla es del joystick. */
+export const enJoystick = (x: number, y: number) => joystick.alcanza(x, y);
+
+/** Mientras se toca la cítara, los botones del mando son sus notas. */
+export function tocarConMando(pulsador?: Pulsador) {
+  mando.pulsador = pulsador;
 }
 
 /** El mando no avisa de nada: hay que mirarlo en cada fotograma. */

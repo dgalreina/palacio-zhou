@@ -92,7 +92,7 @@ export function trazarCuarto() {
     /** Dónde se sienta: en el cojín del tocador, mirando al espejo, y en el de la cítara. Un poco atrás, que las rodillas van por delante. */
     asientos: [
       { x: en('cojin').x, z: en('cojin').z - 0.06, rumbo: 0 },
-      { x: en('cojin-citara').x, z: en('cojin-citara').z + 0.06, rumbo: Math.PI },
+      { x: en('cojin-citara').x, z: en('cojin-citara').z + 0.06, rumbo: Math.PI, toca: true },
     ],
     /** De dónde sale la luz de noche. */
     llamas: [{ ...en('arbol'), y: SUELO + 1.45 }, { ...en('candil'), y: SUELO + 0.62 }],

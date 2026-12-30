@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Lo que usan las herramientas de desarrollo. No forma parte del juego.",
+  "dependencies": { "draco3dgltf": "^1.5.7", "playwright-core": "^1.50.0" }
+}

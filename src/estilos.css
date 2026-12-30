@@ -548,12 +548,45 @@ canvas {
 #hablar[hidden],
 #acostarse[hidden],
 #sentarse[hidden],
+#como-se-toca[hidden],
 #aviso[hidden] {
   display: none;
 }
 
 .ajustes a {
   color: inherit;
+}
+
+/* Cómo se toca la cítara: se va solo. */
+#como-se-toca {
+  position: fixed;
+  z-index: 5;
+  top: calc(108px + env(safe-area-inset-top));
+  left: 50%;
+  width: max-content;
+  max-width: min(86vw, 640px);
+  margin: 0;
+  padding: 0.55em 1.1em;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgb(30 17 8 / 0.6);
+  color: #fff3dc;
+  font: 1rem Georgia, serif;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 1.2s;
+}
+
+/* En un móvil, por debajo del nombre de la hora. */
+@media (max-width: 700px) {
+  #como-se-toca {
+    top: calc(138px + env(safe-area-inset-top));
+    border-radius: 1.2em;
+  }
+}
+
+#como-se-toca.leido {
+  opacity: 0;
 }
 
 /* El camino del sol: qué momento del día es. No se toca, y deja pasar los dedos. */
