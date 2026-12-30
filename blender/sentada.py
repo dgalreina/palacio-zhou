@@ -365,8 +365,8 @@ def main():
             suelta = unicos[:, 2] < 1.0
             sentada = np.where(suelta[:, None], sacar(sentada, caras, R, F), sentada)
             gasa = (unicos, caras, sentada)
-        if nombre == "hilo":  # Las costuras, sobre la gasa ya en su sitio.
-            sentada = seguir(unicos, *gasa, 0.001)
+        if nombre in ("hilo", "lazo"):  # Las costuras y los cabos, sobre la gasa ya en su sitio.
+            sentada = seguir(unicos, *gasa, 0.001 if nombre == "hilo" else 0.018)
         datos[nombre] = np.c_[P, sentada[inv], normales(sentada, caras)[inv]].astype(np.float32)
         print("PIEZA", nombre, len(P), sentada.min(0).round(2), sentada.max(0).round(2))
     os.makedirs(args.salida, exist_ok=True)

@@ -275,12 +275,19 @@ function pasarHora(dt: number) {
 }
 const montes = escena.getObjectByName('montes')!;
 
-/** Junto al cojín de su tocador puede sentarse: a esta distancia. */
+/** A esta distancia de uno de sus cojines, el del tocador o el de la cítara, puede sentarse. */
 const CERCA_DEL_COJIN = 1.3;
-const sentarse = ponerSentarse(() => {
+const elCojin = () => {
   const { x, y, z } = jugadora.grupo.position;
-  return !jugadora.enElSuelo && charlas.hueco && !sueno.enMarcha && Math.abs(y - CUARTO.y0) < 1 && Math.hypot(x - CUARTO.asiento.x, z - CUARTO.asiento.z) < CERCA_DEL_COJIN;
-}, () => jugadora.sentarse(CUARTO.asiento));
+  if (Math.abs(y - CUARTO.y0) > 1) return undefined;
+  const lejos = (a: { x: number; z: number }) => Math.hypot(x - a.x, z - a.z);
+  const cerca = CUARTO.asientos.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+  return lejos(cerca) < CERCA_DEL_COJIN ? cerca : undefined;
+};
+const sentarse = ponerSentarse(
+  () => !jugadora.enElSuelo && charlas.hueco && !sueno.enMarcha && !!elCojin(),
+  () => jugadora.sentarse(elCojin()!),
+);
 
 const sueno = new Sueno({
   hora: laHora,

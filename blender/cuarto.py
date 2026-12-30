@@ -1058,6 +1058,12 @@ def citara(obra, metal, telas):
         metal.torno("oro", (x[1] - 0.05, 0.262, c), [(0.011, 0.0), (0.012, 0.012), (0.018, 0.02), (0.018, 0.028), (0.008, 0.036), (0.0, 0.037)], 14)
 
 
+def cojin_citara(metal, telas):
+    """Donde se sienta quien la toca: igual que el del tocador, porque la falda de ella cayó sobre uno así (blender/sentada.py)."""
+    x, z = sitio("cojin-citara")
+    cojin(telas, metal, (sum(x) / 2, 0, sum(z) / 2), 0.58, 0.54, 0.13, "c-jin", "c-carmin", -0.04)
+
+
 def estera(obra, telas, x, z, alto, ribete="c-jin", ancho=0.085):
     """Junco trenzado, con ribete de seda."""
     obra.caja("estera", (x[0] + ancho, x[1] - ancho), (0, alto), (z[0] + ancho, z[1] - ancho), sin=("y-", "x-", "x+", "z-", "z+"))
@@ -1283,6 +1289,7 @@ def construir(sin_telas=False):
     percha(cosas, metal, telas)
     tocador(cosas, metal, telas)
     citara(cosas, metal, telas)
+    cojin_citara(metal, telas)
     arcon(cosas, metal)
     brasero(cosas, metal)
     arbol(cosas, metal)

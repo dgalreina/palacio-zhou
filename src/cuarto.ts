@@ -44,7 +44,8 @@ function amueblar(): Mueble[] {
     mueble('percha', [2.72, 3.2], [2.55, 4.05], 1.7),
     mueble('tocador', [-2.95, -1.7], [0.7, 1.22], 0.45),
     mueble('cojin', [-2.62, -2.02], [1.5, 2.05]),
-    mueble('citara', [-2.95, -1.2], [2.95, 3.35], 0.3),
+    mueble('citara', [-2.95, -1.2], [3.2, 3.6], 0.3),
+    mueble('cojin-citara', [-2.25, -1.65], [2.4, 2.95]),
     mueble('arcon', [-3.3, -2.72], [4.0, 4.85], 0.75),
     mueble('brasero', [-2.05, -1.45], [4.0, 4.6], 0.4),
     mueble('arbol', [-1.55, -1.0], [4.95, 5.5], 1.7),
@@ -88,8 +89,11 @@ export function trazarCuarto() {
     /** Donde amanece ella, al pie de su cama, y la cama. */
     despierta: { x: X(enU(0.6)), y: SUELO, z: Z(enV(3.35)) },
     cama: en('cama'),
-    /** El cojín del tocador, y ella encima, mirando al espejo: por delante la falda ocupa más que por detrás. */
-    asiento: { x: en('cojin').x, z: en('cojin').z - 0.06, rumbo: 0 },
+    /** Dónde se sienta: en el cojín del tocador, mirando al espejo, y en el de la cítara. Un poco atrás, que las rodillas van por delante. */
+    asientos: [
+      { x: en('cojin').x, z: en('cojin').z - 0.06, rumbo: 0 },
+      { x: en('cojin-citara').x, z: en('cojin-citara').z + 0.06, rumbo: Math.PI },
+    ],
     /** De dónde sale la luz de noche. */
     llamas: [{ ...en('arbol'), y: SUELO + 1.45 }, { ...en('candil'), y: SUELO + 0.62 }],
     piezas,
