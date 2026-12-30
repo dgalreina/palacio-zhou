@@ -38,7 +38,7 @@ export class Tunica extends Empuje {
     const delante = vec3(0, max(corre.mul(sube).add(p.z.max(0).mul(tumbada).mul(0.3)), suelo.sub(p.y).add(0.012)), corre.mul(avanza).sub(p.z.max(0).mul(tumbada).mul(0.55)));
     const sobra = suelo.sub(p.y).max(0).mul(k);
     // Lo que sobra por detrás se mete debajo de él: extendido hacia atrás, el bajo hacía un bucle suelto en la estera.
-    const detras = vec3(p.x.sign().mul(sobra).mul(0.05), sobra.add(0.012), sobra.mul(0.2));
+    const detras = vec3(p.x.mul(sobra).mul(-0.9), sobra.add(0.012), sobra.mul(0.2));
     const frente = smoothstep(-0.07, 0.05, p.z);
     return super.nodo().mul(k.oneMinus()).add(mix(detras, delante, frente).mul(smoothstep(0, 0.02, k)));
   }

@@ -1090,12 +1090,18 @@ def vestir(cuerpo, rig, postura):
     mats, hueco, puesto = materiales(), relleno(), telas.copia_en_postura(cuerpo, "puesto")
     perneras = pantalon(rig, puesto, mats["tunica"])
     otra_postura = separadas(rig)
-    paño, final, sitio, otra = ropa.tunica(cuerpo, rig, postura, (60, 60), alarga=alargar(cuerpo), agarra=sujeta, obstaculos=[hueco],
-                                           luego=(otra_postura, (40, 50)), engorda=0.012)
+    # La tercera: escribiendo sentado, con la postura sacada del juego (src/escribir.ts). Si cambia allí, hay que volver a sacarla.
+    escribe = {**postura, **ropaje.apoyado(rig, "escribiendo.json")}
+    paño, final, sitio, caidas = ropa.tunica(cuerpo, rig, postura, (60, 60), alarga=alargar(cuerpo), agarra=sujeta, obstaculos=[hueco],
+                                             luego=[(otra_postura, (40, 50)), (postura, (35, 25)), (escribe, (60, 60))], engorda=0.012)
     bpy.data.objects.remove(hueco, do_unlink=True)
-    sitio, final, otra = ropaje.afinar(paño.data, sitio, final, otra)
+    # Antes de escribir vuelve a colgar: si no, la manga se lleva los dobleces de la segunda.
+    sitio, final, otra, escrita = ropaje.afinar(paño.data, sitio, final, caidas[0], caidas[2])
     volver = ropaje.posar(rig, otra_postura)
     otra = ropaje.rematar(cuerpo, paño.data, otra, sitio, 0.004, (4, 3, 4), 0.06)
+    volver()
+    volver = ropaje.posar(rig, escribe)
+    escrita = ropaje.rematar(cuerpo, paño.data, escrita, sitio, 0.004, (4, 3, 4), 0.06)
     volver()
     final = ropaje.rematar(cuerpo, paño.data, final, sitio)
     final = enfrentar(paño.data, final, sitio)
@@ -1105,9 +1111,15 @@ def vestir(cuerpo, rig, postura):
     abierto = paño.copy()
     abierto.data = paño.data.copy()
     bpy.context.scene.collection.objects.link(abierto)
+    escribiendo = abierto.copy()
+    escribiendo.data = abierto.data.copy()
+    bpy.context.scene.collection.objects.link(escribiendo)
     ropa.colocar(abierto, otra, reparto)
+    ropa.colocar(escribiendo, escrita, reparto)
     ropa.colocar(paño, final, reparto)
     ropaje.segunda_caida(paño, abierto, rig, sitio, otra_postura)
+    ropaje.segunda_caida(paño, escribiendo, rig, sitio, escribe, "_escribe")
+    bpy.data.objects.remove(escribiendo, do_unlink=True)
     luz_abierta(paño, abierto)
     bpy.data.objects.remove(abierto, do_unlink=True)
 

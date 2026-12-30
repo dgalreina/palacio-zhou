@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, positionLocal } from 'three/tsl';
+import { attribute, positionGeometry, positionLocal, smoothstep as entre, vec3 } from 'three/tsl';
 import { PASEO } from './andar';
 import { type Empuje, Faldon } from './empuje';
 import { ALTO, FRENTE, LADO, type Huesos } from './huesos';
@@ -385,7 +385,13 @@ export class Paso {
       o.geometry.setAttribute('cuelga', new THREE.BufferAttribute(cuelga, 1));
       if (vistos.has(material)) return;
       vistos.add(material);
-      material.positionNode = positionLocal.add(this.tela.nodo().mul(attribute<'float'>('cuelga', 'float')));
+      let mueve = this.tela.nodo();
+      // Sentado, las capas se posan a la misma altura: por los lados y por detrás, la de dentro se mete un poco para que no asome por la de fuera.
+      if (this.tela instanceof Tunica && /musgo/.test(material.name)) {
+        const p = positionGeometry;
+        mueve = mueve.add(vec3(p.x, 0, p.z).mul(-0.25).mul(entre(0.12, 0, p.z)).mul(this.tela.sienta));
+      }
+      material.positionNode = positionLocal.add(mueve.mul(attribute<'float'>('cuelga', 'float')));
     });
   }
 

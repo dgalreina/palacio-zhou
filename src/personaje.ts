@@ -7,7 +7,7 @@ import { Expresion, type Animo } from './expresion';
 import { Figura } from './figura';
 import { Gestos, type Carga } from './gestos';
 import { Huesos, LADO } from './huesos';
-import { AL_SOL } from './lugares';
+import { AL_SOL, RONDA } from './lugares';
 import { Mangas } from './mangas';
 import { Manos } from './manos';
 import { crearManiqui } from './maniqui';
@@ -20,6 +20,7 @@ import { medir } from './registro';
 import { Parpadeo } from './parpadeo';
 import { AIRES, medirPierna, Paso } from './paso';
 import { Sentarse } from './sentarse';
+import { Escribano } from './escribir';
 import { PROPIAS, Rostro } from './semblante';
 import type { Puesto } from './plano';
 import type { Rutas } from './rutas';
@@ -28,6 +29,13 @@ const ALTURA = 1.8;
 /** Sentarse sobre los talones: lo que tarda, en segundos, y los grados que se echa hacia delante a medio camino. */
 const TARDA_EN_SENTARSE = 1.8;
 const SE_INCLINA = 26;
+/** Lo mismo a su mesa, sin prisa: se echa más y carga las manos en los muslos. */
+const A_SU_MESA = { tarda: 2.5, inclina: 36 };
+/** A su mesa no se sienta pegado: las rodillas cortaban el tablero al bajar. Se sienta un poco atrás y se arrima de rodillas; para irse, al revés. */
+const ARRIMA = 0.25;
+const TARDA_EN_ARRIMARSE = 3;
+/** Lo que sube al sentarse en su estera, que abulta: sin esto el bajo se hundía en ella. */
+const ESTERA = 0.018;
 /** Hasta dónde gira la cabeza, sumando cuello y cabeza. */
 const GIRO_MAXIMO = 1.1;
 
@@ -79,6 +87,14 @@ export class Personaje {
   /** Hacia dónde mira cuando se sienta en su sitio; sin decirlo, está de pie. */
   arrodillarse?: number;
   private rodillas = 0;
+  /** De 0 a 1, lo que se ha arrimado a su mesa; y lo que lo lleva, con su cuerpo dentro. */
+  private arrimado = 0;
+  private readonly arrimo = new THREE.Group();
+  /** Solo quien tiene mesa en que escribir. */
+  private escribano?: Escribano;
+  private escribiendo = false;
+  /** Lo suyo que no lleva encima y se queda en su sitio: va suelto en la escena. */
+  readonly cosas = new THREE.Group();
   private sentarse?: Sentarse;
   /** Otra cosa que mirar, antes que a ella. */
   mira?: THREE.Vector3;
@@ -127,7 +143,7 @@ export class Personaje {
     for (const clip of animations) if (clip !== separadas) this.mezclador.clipAction(clip).play();
     // En su postura desde ya: la tela se ajusta a ella al cargar.
     this.mezclador.update(0);
-    this.grupo.add(scene);
+    this.grupo.add(this.arrimo.add(scene));
     this.huesos = new Huesos(scene, this.grupo);
     this.expresion = new Expresion(scene, this.huesos, modelo in EXPRESIVO);
     // Con las manos juntas y la túnica por la rodilla se anda de otra manera.
@@ -144,7 +160,14 @@ export class Personaje {
     }
     else this.andar = new Andar(scene, this.huesos);
     if (separadas && this.andar instanceof Paso) this.sentarse = new Sentarse(this.huesos, this.grupo, this.andar.tela);
-    if (separadas) this.brazos = new Brazos(scene, this.huesos, separadas);
+    const mesa = RONDA.find((p) => p.deRodillas);
+    // Donde queda ya arrimado.
+    const arrimado = mesa && { ...mesa, x: mesa.x + Math.sin(mesa.giro) * ARRIMA, z: mesa.z + Math.cos(mesa.giro) * ARRIMA };
+    if (separadas) this.brazos = new Brazos(scene, this.huesos, separadas, arrimado);
+    if (separadas && arrimado) {
+      this.escribano = new Escribano(this.huesos, arrimado);
+      this.cosas.add(this.escribano.objeto);
+    }
     else this.manos = new Manos(scene, this.huesos, this.grupo);
     this.parpadeo = new Parpadeo(scene);
     if (EXPRESIVO[modelo]) this.expresion.rostro = new Rostro(scene, EXPRESIVO[modelo], PROPIAS[modelo]);
@@ -187,6 +210,7 @@ export class Personaje {
   yaDeRodillas(giro: number) {
     this.arrodillarse = giro;
     this.rodillas = 1;
+    if (this.escribano) this.arrimado = 1;
   }
 
   /** Se sienta cuando está quieto y vuelto hacia allí; hasta que no se levanta del todo, no anda ni se gira. */
@@ -194,7 +218,20 @@ export class Personaje {
     const { caminante, grupo } = this;
     const giro = this.arrodillarse;
     const baja = giro !== undefined && !caminante.andando && (this.rodillas > 0 || Math.cos(grupo.rotation.y - giro) > 0.99);
-    this.rodillas = THREE.MathUtils.clamp(this.rodillas + (baja ? dt : -dt) / TARDA_EN_SENTARSE, 0, 1);
+    // Primero se sienta y luego se arrima; al irse suelta las cosas, se aparta y se levanta.
+    if (!baja && this.escribano?.ocupado) {
+      // Aún tiene algo en las manos.
+    } else if (!baja && this.arrimado > 0) this.arrimado = Math.max(0, this.arrimado - dt / TARDA_EN_ARRIMARSE);
+    else {
+      this.rodillas = THREE.MathUtils.clamp(this.rodillas + (baja ? dt : -dt) / (this.escribano ? A_SU_MESA.tarda : TARDA_EN_SENTARSE), 0, 1);
+      if (baja && this.rodillas === 1 && this.escribano) this.arrimado = Math.min(1, this.arrimado + dt / TARDA_EN_ARRIMARSE);
+    }
+    if (this.escribano) {
+      this.arrimo.position.z = ARRIMA * this.escribano.arrastrar(this.arrimado);
+      // A cada tirón la cadera se despega un poco.
+      this.arrimo.position.y = ESTERA * THREE.MathUtils.smoothstep(this.rodillas, 0, 0.5) + 0.007 * this.escribano.tira;
+      this.escribano.muslos = THREE.MathUtils.smoothstep(this.rodillas, 0.25, 0.65);
+    }
     if (this.rodillas === 0) caminante.actualizar(dt, objetivo);
     else caminante.rapidez = caminante.giro = 0;
   }
@@ -220,14 +257,29 @@ export class Personaje {
     this.gestos?.avanzar(dt);
     if (this.andar instanceof Paso) this.andar.actualizar(dt, rapidez, giro, escalera, this.gestos?.agachado);
     else this.andar?.actualizar(dt, rapidez, giro, cuesta);
-    const k = THREE.MathUtils.smoothstep(this.rodillas, 0, 1);
+    // A su mesa arranca despacio al levantarse, y se posa despacio.
+    const k = THREE.MathUtils.smoothstep(this.escribano ? this.rodillas ** 0.75 : this.rodillas, 0, 1);
+    const inclina = this.escribano ? A_SU_MESA.inclina * Math.sin(Math.PI * this.rodillas ** 1.3) : SE_INCLINA * Math.sin(Math.PI * k);
     // Al sentarse y al levantarse se echa hacia delante.
-    if (k > this.asiento) this.sentarse?.aplicar(k, SE_INCLINA * Math.sin(Math.PI * k) + 3 * k);
+    if (k > this.asiento) this.sentarse?.aplicar(k, inclina + 3 * k);
     else this.sentarse?.aplicar(this.asiento, this.echa);
     this.gestos?.aplicar();
     this.manos?.inclinar(dt);
+    const { escribano } = this;
+    escribano?.actualizar(dt, this.arrimado === 1 && this.arrodillarse !== undefined, animo);
+    if (escribano && this.brazos) {
+      // Para escribir saca las manos de las mangas, y al acabar las vuelve a juntar.
+      if (escribano.ocupado || this.arrimado > 0 || (this.rodillas > 0.1 && k > this.asiento)) this.brazos.separa = this.escribiendo = true;
+      else if (this.escribiendo) this.brazos.separa = this.escribiendo = false;
+    }
+    if (this.brazos && escribano) {
+      // Las manos adelante, para escribir o para apoyarse: las mangas, las de esa caída.
+      this.brazos.escribe = Math.max(escribano.manos, escribano.apoyado);
+      this.brazos.enLaMesa.value = this.brazos.escribe > 0.02 ? 1 : 0;
+    }
     this.brazos?.actualizar(dt);
-    if (this.brazos && this.expresion) this.expresion.libres = this.brazos.abiertos;
+    // Con las cosas en las manos no gesticula con ellas.
+    if (this.brazos && this.expresion) this.expresion.libres = this.brazos.abiertos * (1 - Math.max(escribano?.manos ?? 0, escribano?.apoyado ?? 0));
     const apoyado = (this.manos?.apoyo ?? 0) > 0.5;
     // Con los dedos en la boca, los labios se abren un poco alrededor.
     if (this.gestos?.haciendo === 'silba') animo ??= SILBIDO;
@@ -251,7 +303,7 @@ export class Personaje {
     // Apoyado, busca el sol con la cara y a ratos mira a otro lado.
     const sol = Math.atan2(Math.sin(AL_SOL - this.grupo.rotation.y), Math.cos(AL_SOL - this.grupo.rotation.y));
     if (apoyado && Math.abs(sol) < GIRO_MAXIMO) this.aire = sol + THREE.MathUtils.clamp(this.aire - sol, -0.12, 0.12);
-    const pedido = alcanza ? THREE.MathUtils.clamp(angulo, -GIRO_MAXIMO, GIRO_MAXIMO) : this.aire;
+    const pedido = alcanza ? THREE.MathUtils.clamp(angulo, -GIRO_MAXIMO, GIRO_MAXIMO) : escribano?.ocupado ? 0 : this.aire;
     this.giro = THREE.MathUtils.damp(this.giro, pedido, alcanza ? 3.5 : 1.2, dt);
 
     for (const hueso of this.mirada) {
@@ -262,6 +314,7 @@ export class Personaje {
       hueso.quaternion.premultiply(this.q.setFromAxisAngle(this.eje, this.giro / this.mirada.length));
     }
     this.manos?.colocar();
+    this.escribano?.colocar();
     this.gestos?.alcanzar();
     this.mangas?.actualizar();
     for (const cae of this.melena) {

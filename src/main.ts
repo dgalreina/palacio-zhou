@@ -78,7 +78,7 @@ const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
 /** Los del palanquín. */
 const mozos = porteadores.map((puesto) => new Personaje(puesto, luces, rutas));
 const todos = [...gente, ...mozos];
-for (const { grupo } of todos) escena.add(grupo);
+for (const { grupo, cosas } of todos) escena.add(grupo, cosas);
 await traida; // Lo que recuerdan se lee al crearlos.
 const charlas = new Charlas();
 /** En el orden de `todos`. */
