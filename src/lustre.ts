@@ -62,13 +62,16 @@ export function lustrar(escena: THREE.Scene, fotos: Luces['fotos']) {
   const suyo = new Set<THREE.Object3D>();
   escena.getObjectByName('cuarto-yun')!.traverse((o) => suyo.add(o));
   const deCuarto = { ...fotos, patio: fotos.cuarto, oeste: fotos.cuarto, este: fotos.cuarto };
+  const deShen = new Set<THREE.Object3D>();
+  escena.getObjectByName('despacho-shen')!.traverse((o) => deShen.add(o));
+  const deDespacho = { ...fotos, patio: fotos.despacho, oeste: fotos.despacho, este: fotos.despacho };
   escena.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o instanceof THREE.SkinnedMesh) return;
     const original = o.material as THREE.MeshStandardMaterial;
     const pulido = PULIDOS[original.name];
     if (!pulido) return;
     let material = hechos.get(original);
-    if (!material) hechos.set(original, (material = pulir(original, pulido, suyo.has(o) ? deCuarto : fotos)));
+    if (!material) hechos.set(original, (material = pulir(original, pulido, suyo.has(o) ? deCuarto : deShen.has(o) ? deDespacho : fotos)));
     o.material = material;
     pulidas.push([o, original, material]);
   });

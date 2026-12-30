@@ -12,14 +12,14 @@ import { abrir, anunciar, avanzar, ceder, compatible, fallar, romper } from './c
 import { Encuentro } from './encuentro';
 import { aquietar, iniciarEntrada, leerMando } from './entrada';
 import { Clepsidra } from './clepsidra';
-import { ADORNOS_CUARTO, CAPA_CUARTO, CAPA_SOL, claridadEn, crearEscena, guardarMuebles, moverSol, ponerBruma, seguirSombra, sombraLejana } from './escena';
+import { ADORNOS_CUARTO, ADORNOS_DESPACHO, CAPA_CUARTO, CAPA_SOL, claridadEn, crearEscena, guardarMuebles, moverSol, ponerBruma, seguirSombra, sombraLejana } from './escena';
 import { moverAstros } from './fondo';
 import { brilla, EMPIEZA, EMPIEZA_EL_DIA, HORA, pedida, ponerHora, repasarMapas } from './hora';
 import { ponerCama } from './figura';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
-import { dentro, dibujarSinTapar } from './maqueta';
+import { dentro, dentroDelDespacho, dibujarSinTapar } from './maqueta';
 import { cargarCon, soltarDescompresor } from './modelos';
 import { Mozos } from './mozos';
 import { Nitidez } from './nitidez';
@@ -27,7 +27,7 @@ import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { delDia, PRISA, PUESTA } from './momentos';
-import { CUARTO, enCuarto, escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
+import { CUARTO, DESPACHO, enCuarto, escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
 import { compartir, traida } from './partida';
 import { apuntar, porDondeIba, type Gente } from './regreso';
 import { Reloj } from './reloj';
@@ -172,7 +172,7 @@ async function prepararTodo() {
   escena.traverse((o) => o.layers.enable(CAPA_SOL));
   for (const p of todos) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
   // Lo de dentro del cuarto de Yun está bajo techo: el sol no lo dibuja otra vez.
-  for (const cual of ADORNOS_CUARTO) escena.getObjectByName(cual)?.traverse((o) => o.layers.disable(CAPA_SOL));
+  for (const cual of [...ADORNOS_CUARTO, ...ADORNOS_DESPACHO]) escena.getObjectByName(cual)?.traverse((o) => o.layers.disable(CAPA_SOL));
   for (const g of personas) g.traverse((o) => o.layers.enable(CAPA_CUARTO));
   const ocultables: THREE.Object3D[] = [];
   escena.traverse((o) => {
@@ -207,6 +207,8 @@ const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
 const { cielo, clepsidra } = await prepararTodo();
 /** Lo que se aleja la cámara en su cuarto, y desde dónde la mira al despertar: del lado por el que entra el sol, con la cama detrás. */
 const EN_SU_CUARTO = 3.4;
+/** El despacho de Shen es más grande. */
+const EN_EL_DESPACHO = 4.4;
 const DE_FRENTE = 0.5;
 /** Desde dónde la mira en la cama: por delante y algo por encima, bajo el faldón del dosel. */
 {
@@ -400,8 +402,9 @@ renderer.setAnimationLoop(() => {
   const enCasa = dentro(jugadora.grupo.position);
   citara.actualizar(dt, jugadora.anteLaCitara && !sueno.enMarcha);
   camara.fija = citara.tocando ? citara : jugadora.acostandose ? mirarLaCama() : undefined;
-  camara.tope = enCasa ? EN_SU_CUARTO : Infinity;
-  camara.suelo = enCasa ? CUARTO.y0 : undefined;
+  const conShen = dentroDelDespacho(jugadora.grupo.position);
+  camara.tope = enCasa ? EN_SU_CUARTO : conShen ? EN_EL_DESPACHO : Infinity;
+  camara.suelo = enCasa ? CUARTO.y0 : conShen ? DESPACHO.y0 : undefined;
   camara.actualizar(jugadora.mirada, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
   camara.camara.updateMatrixWorld();
   proyeccion.multiplyMatrices(camara.camara.projectionMatrix, camara.camara.matrixWorldInverse);

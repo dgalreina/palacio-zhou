@@ -115,7 +115,7 @@ export interface Fachada {
   puertas: number[];
   /** Una pared pintada: sin la banda de media altura y con los postes justo ahí. */
   postes?: number[];
-  /** Tramo que va en una malla suelta («fachada-cuarto»). */
+  /** Tramo, a lo largo de su eje, que va en una malla suelta («fachada-cuarto»): el de un cuarto abierto. */
   aparte?: Rango;
 }
 

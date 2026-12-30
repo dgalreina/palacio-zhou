@@ -49,6 +49,8 @@ El modelo es el de Yun: `src/cuarto.ts`, `blender/cuarto.py`, `blender/texturas/
 6. **Hornear las dos versiones** (`--calidad alta` y `normal`). Cada paño, en una sola pieza del mapa de luz (`desplegar`): a trozos salen motas negras.
 7. En un cuarto pequeño, la cámara atraviesa paredes y techo (`src/maqueta.ts`).
 
+Un segundo cuarto no se copia entero: `blender/despacho.py` importa `cuarto.py`, le cambia las medidas (`c.PLANO`, `c.OX`…) y usa sus piezas. El orden de `--ojo` y `--mira` es a, alto, b.
+
 ## Texturas
 
 - Fotos de telas y superficies: OpenAI o Poly Haven (CC0), apuntadas en `blender/texturas/LEEME.md`.

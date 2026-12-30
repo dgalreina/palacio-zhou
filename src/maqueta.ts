@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { CUARTO } from './plano';
+import { CUARTO, DESPACHO } from './plano';
 import { trocear } from './trocear';
 
 // El cuarto de Yun es pequeño: la cámara atraviesa sus paredes y su techo, y lo que se pondría por delante no se dibuja, como en una casa de muñecas.
@@ -9,18 +9,22 @@ type Lado = 'hojas' | 'sur' | 'norte' | 'oeste' | 'este' | 'techo' | 'dosel' | '
 const PARED = 0.3;
 /** Lo que se meten en el cuarto las hojas de la puerta, abiertas, y lo que se apartan de su eje. */
 const HOJAS = { fondo: 0.85, medio: 0.96 };
-/** Lo que se puede salir la cámara, en metros. */
-const ARRIMADA = 2.9;
-/** Desde aquí arriba, las vigas y el artesonado. */
-const VIGAS = 3.6;
 
-const partes: Record<Lado, THREE.Object3D[]> = { hojas: [], sur: [], norte: [], oeste: [], este: [], techo: [], dosel: [], percha: [] };
-/** La mitad del oeste entera: lo que rodea el cuarto. */
-const alrededor: THREE.Object3D[] = [];
-const { x0, x1, z0, z1 } = CUARTO;
+/** Cada cuarto abierto: sus trozos por lados, lo que se puede salir la cámara y desde qué altura son vigas y techo. */
+const casa = (plano: typeof CUARTO | typeof DESPACHO, arrimada: number, vigas: number) => ({
+  ...plano,
+  arrimada,
+  vigas: plano.y0 + vigas,
+  partes: { hojas: [], sur: [], norte: [], oeste: [], este: [], techo: [], dosel: [], percha: [] } as Record<Lado, THREE.Object3D[]>,
+  /** La mitad del oeste entera: lo que rodea el cuarto. */
+  alrededor: [] as THREE.Object3D[],
+});
+type Casa = ReturnType<typeof casa>;
+const DE_YUN = casa(CUARTO, 2.9, 2.66);
+const DE_SHEN = casa(DESPACHO, 4.6, 2.75);
 
-const deCaja = (x: number, y: number, z: number): Lado | 'suelo' =>
-  z < z1 - 0.06 && z > z1 - HOJAS.fondo && y > CUARTO.y0 + 0.03 && Math.abs(x - CUARTO.puerta.x) < HOJAS.medio ? 'hojas' : z > z1 - PARED ? 'sur' : z < z0 + PARED ? 'norte' : x < x0 + PARED ? 'oeste' : x > x1 - PARED ? 'este' : y > VIGAS ? 'techo' : 'suelo';
+const deCaja = ({ x0, x1, z0, z1, y0, vigas, puerta }: Casa, x: number, y: number, z: number): Lado | 'suelo' =>
+  z < z1 - 0.06 && z > z1 - HOJAS.fondo && y > y0 + 0.03 && Math.abs(x - puerta.x) < HOJAS.medio ? 'hojas' : z > z1 - PARED ? 'sur' : z < z0 + PARED ? 'norte' : x < x0 + PARED ? 'oeste' : x > x1 - PARED ? 'este' : y > vigas ? 'techo' : 'suelo';
 
 const mueble = (que: string, mas: number) => {
   const m = CUARTO.muebles.find((q) => q.que === que)!;
@@ -56,15 +60,16 @@ function cruza(p: Planta, a: THREE.Vector3, b: THREE.Vector3) {
   return desde < hasta;
 }
 
-/** Parte el cuarto por sus lados. Los trozos comparten puntos y materiales: no hay nada más que descargar ni que preparar. */
-export function desarmar(cuarto: THREE.Object3D, palacio: THREE.Object3D) {
-  cuarto.updateWorldMatrix(true, true);
-  const mallas = (nombre: string) => {
+/** Parte cada cuarto por sus lados, y el palacio por alturas. Los trozos comparten puntos y materiales: no hay nada más que descargar ni que preparar. */
+export function desarmar(cuarto: THREE.Object3D, despacho: THREE.Object3D, palacio: THREE.Object3D) {
+  const mallas = (de: THREE.Object3D, nombre: string) => {
+    de.updateWorldMatrix(true, true);
     const lista: THREE.Mesh[] = [];
-    cuarto.getObjectByName(nombre)?.traverse((o) => o instanceof THREE.Mesh && lista.push(o));
+    de.getObjectByName(nombre)?.traverse((o) => o instanceof THREE.Mesh && lista.push(o));
     return lista;
   };
-  const partir = (malla: THREE.Mesh, lado: (x: number, y: number, z: number) => string) => {
+  /** Parte una malla según `lado` y reparte sus trozos. */
+  const partir = (malla: THREE.Mesh, lado: (x: number, y: number, z: number) => string, poner: (cual: string, trozo: THREE.Mesh) => void) => {
     const p = new THREE.Vector3();
     const claves: string[] = [];
     const grupo = trocear(malla, (x, y, z) => {
@@ -73,22 +78,29 @@ export function desarmar(cuarto: THREE.Object3D, palacio: THREE.Object3D) {
       if (!claves.includes(cual)) claves.push(cual);
       return cual;
     });
-    const trozos = [...grupo.children];
+    const trozos = [...grupo.children] as THREE.Mesh[];
     trozos.forEach((trozo, i) => {
       trozo.name = malla.name;
       trozo.position.copy(malla.position);
       trozo.quaternion.copy(malla.quaternion);
       trozo.scale.copy(malla.scale);
       malla.parent!.add(trozo);
-      partes[claves[i] as Lado]?.push(trozo);
-      if (claves[i] === 'encima') alrededor.push(trozo);
+      poner(claves[i]!, trozo);
     });
     malla.removeFromParent();
   };
-  for (const malla of mallas('cuarto')) partir(malla, deCaja);
-  for (const malla of mallas('metal-cuarto')) partir(malla, (x, y, z) => (z > z1 - HOJAS.fondo ? deCaja(x, y, z) : y > VIGAS ? 'techo' : deMueble(x, y, z)));
-  for (const adorno of ['telas-cuarto', 'cosas-cuarto']) for (const malla of mallas(adorno)) partir(malla, deMueble);
-  for (const malla of mallas('celosia-cuarto')) partir(malla, (x, y, z) => (deCaja(x, y, z) === 'hojas' ? 'hojas' : 'sur'));
+  const a = (casa: Casa) => (cual: string, trozo: THREE.Mesh) => casa.partes[cual as Lado]?.push(trozo);
+
+  const yun = (x: number, y: number, z: number) => deCaja(DE_YUN, x, y, z);
+  for (const malla of mallas(cuarto, 'cuarto')) partir(malla, yun, a(DE_YUN));
+  for (const malla of mallas(cuarto, 'metal-cuarto')) partir(malla, (x, y, z) => (z > CUARTO.z1 - HOJAS.fondo ? yun(x, y, z) : y > DE_YUN.vigas ? 'techo' : deMueble(x, y, z)), a(DE_YUN));
+  for (const adorno of ['telas-cuarto', 'cosas-cuarto']) for (const malla of mallas(cuarto, adorno)) partir(malla, deMueble, a(DE_YUN));
+  for (const malla of mallas(cuarto, 'celosia-cuarto')) partir(malla, (x, y, z) => (yun(x, y, z) === 'hojas' ? 'hojas' : 'sur'), a(DE_YUN));
+  // En el despacho, lo colgado de una pared y sus postes se van con ella; los muebles se quedan.
+  const shen = (x: number, y: number, z: number) => deCaja(DE_SHEN, x, y, z);
+  for (const nombre of ['despacho', 'cosas-despacho', 'telas-despacho', 'metal-despacho']) for (const malla of mallas(despacho, nombre)) partir(malla, shen, a(DE_SHEN));
+  for (const malla of mallas(despacho, 'fachada-despacho')) partir(malla, (x, _, z) => (z > DESPACHO.z1 && x > DESPACHO.x0 ? 'sur' : 'oeste'), a(DE_SHEN));
+
   // El suelo del patio y el de los porches se quedan: se ven por la puerta. Lo demás del palacio está al lado o encima.
   palacio.updateWorldMatrix(true, true);
   const suyas: THREE.Mesh[] = [];
@@ -96,25 +108,43 @@ export function desarmar(cuarto: THREE.Object3D, palacio: THREE.Object3D) {
   for (const malla of suyas) {
     const donde = malla.parent!.name;
     if (malla.name === 'patio' || donde === 'camino') continue;
-    if (donde === 'terraza' && (malla.material as THREE.Material).name === 'ladrillo') partir(malla, (_, y) => (y > CUARTO.y0 + 0.1 ? 'encima' : 'abajo'));
-    else alrededor.push(malla);
+    if (donde !== 'terraza') {
+      DE_YUN.alrededor.push(malla);
+      DE_SHEN.alrededor.push(malla);
+      continue;
+    }
+    // La terraza, por alturas: del cuarto de Yun se ve su porche de ladrillo, y del despacho, la terraza entera por debajo.
+    const ladrillo = (malla.material as THREE.Material).name === 'ladrillo';
+    partir(
+      malla,
+      (_, y) => (y > DESPACHO.y0 + 0.1 ? 'arriba' : y > CUARTO.y0 + 0.1 ? 'medio' : 'abajo'),
+      (cual, trozo) => {
+        if (cual === 'arriba') DE_SHEN.alrededor.push(trozo);
+        if (cual !== 'abajo' || !ladrillo) DE_YUN.alrededor.push(trozo);
+      },
+    );
   }
 }
 
+const esta = ({ x0, x1, z0, z1, y0, y1 }: Casa, { x, y, z }: THREE.Vector3) => x > x0 && x < x1 && z > z0 && z < z1 && y > y0 - 0.5 && y < y1;
 /** Está dentro del todo, no en el umbral. */
-export const dentro = ({ x, y, z }: THREE.Vector3) => x > x0 && x < x1 && z > z0 && z < z1 && y > CUARTO.y0 - 0.5 && y < CUARTO.y1;
+export const dentro = (p: THREE.Vector3) => esta(DE_YUN, p);
+export const dentroDelDespacho = (p: THREE.Vector3) => esta(DE_SHEN, p);
 
-/** Dibuja sin lo que tapa: si ella está en su cuarto y la cámara se ha salido, ni ese lado ni el palacio que lo rodea. */
+/** Dibuja sin lo que tapa: si ella está en un cuarto y la cámara se ha salido, ni ese lado ni el palacio que lo rodea. */
 export function dibujarSinTapar(ella: THREE.Vector3, camara: THREE.Vector3, dibujar: () => void) {
   const { x, y, z } = camara;
   const tapa = (p: Planta) => cruza(p, camara, ella);
-  const fuera: Record<Lado, boolean> = { hojas: z > z1 - HOJAS.fondo - 0.25, sur: z > z1 - 0.1, norte: z < z0 + 0.15, oeste: x < x0 + 0.15, este: x > x1 - 0.15, techo: y > VIGAS - 0.1, dosel: tapa(DOSEL), percha: tapa(PERCHA) };
+  const casa = dentroDelDespacho(ella) || dentroDelDespacho(camara) ? DE_SHEN : DE_YUN;
+  const { x0, x1, z0, z1, vigas } = casa;
+  const yun = casa === DE_YUN;
+  const fuera: Record<Lado, boolean> = { hojas: z > z1 - HOJAS.fondo - 0.25, sur: z > z1 - 0.1, norte: z < z0 + 0.15, oeste: x < x0 + 0.15, este: x > x1 - 0.15, techo: y > vigas - 0.1, dosel: yun && tapa(DOSEL), percha: yun && tapa(PERCHA) };
   // Al salir ella, la cámara cruza el cuarto detrás: el dosel tampoco puede taparla.
-  const [ellaDentro, camaraDentro] = [dentro(ella), dentro(camara)];
+  const [ellaDentro, camaraDentro] = [esta(casa, ella), esta(casa, camara)];
   // Al entrar por la puerta la cámara viene de más lejos: hasta que se arrima, el cuarto se vería como una caja en el vacío.
-  const cerca = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)) < ARRIMADA;
+  const cerca = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)) < casa.arrimada;
   const lados = (Object.keys(fuera) as Lado[]).filter((l) => fuera[l] && ((ellaDentro && cerca) || (camaraDentro && (l === 'dosel' || l === 'percha'))));
-  const ocultas = lados.length ? [...(ellaDentro && cerca && (fuera.sur || fuera.norte || fuera.oeste || fuera.este || fuera.techo) ? alrededor : []), ...lados.flatMap((l) => partes[l])] : [];
+  const ocultas = lados.length ? [...(ellaDentro && cerca && (fuera.sur || fuera.norte || fuera.oeste || fuera.este || fuera.techo) ? casa.alrededor : []), ...lados.flatMap((l) => casa.partes[l])] : [];
   for (const o of ocultas) o.layers.disable(0);
   dibujar();
   for (const o of ocultas) o.layers.enable(0);

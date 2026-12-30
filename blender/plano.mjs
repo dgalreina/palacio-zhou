@@ -1,6 +1,6 @@
 // Vuelca a JSON la mitad oeste de src/plano.ts para que la lea blender/palacio.py.
 import { writeFileSync } from 'node:fs';
-import { CUARTO, mitad, RECINTO, SALON } from '../src/plano.ts';
+import { CUARTO, DESPACHO, mitad, RECINTO, SALON } from '../src/plano.ts';
 import { palacio2 } from '../src/palacio2.ts';
 import { palacio3 } from '../src/palacio3.ts';
 import { palacio5 } from '../src/palacio5.ts';
@@ -20,5 +20,6 @@ const camino = { ...CAMINO, zs: tramos, y: tramos.map((z) => -hondura(z)) };
 
 writeFileSync(new URL('./plano.json', import.meta.url), JSON.stringify({ ...mitad, salon: SALON, recinto: { ...RECINTO, x1: 0 }, patio, camino }, null, 1));
 writeFileSync(new URL('./plano-cuarto.json', import.meta.url), JSON.stringify(CUARTO, null, 1));
+writeFileSync(new URL('./plano-despacho.json', import.meta.url), JSON.stringify({ ...DESPACHO, fachadas: mitad.fachadas.filter((f) => f.aparte && f.suelo === DESPACHO.y0) }, null, 1));
 for (const [cual, palacio] of [[2, palacio2], [3, palacio3], [5, palacio5]]) writeFileSync(new URL(`./plano${cual}.json`, import.meta.url), JSON.stringify(palacio, null, 1));
 console.log(`${mitad.piezas.length} piezas, ${mitad.tejados.length} tejados, ${mitad.faldones.length} faldones`);

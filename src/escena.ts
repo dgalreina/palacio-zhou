@@ -2,8 +2,8 @@ import * as THREE from 'three/webgpu';
 import { float, Fn, int, ivec2, Loop, materialColor, mx_noise_float, positionWorld, smoothstep, texture, textureLoad, uniform, vec2 } from 'three/tsl';
 import { plantarArboles } from './arboles';
 import { alta } from './calidad';
-import { CUARTO as CUAL } from './carga';
-import { dentro, desarmar } from './maqueta';
+import { CUARTO as CUAL, DESPACHO as CUAL_DESPACHO } from './carga';
+import { dentro, dentroDelDespacho, desarmar } from './maqueta';
 import { crearHogueras } from './hogueras';
 import { Cielo } from './cielo';
 import { crearMontes, crearRio } from './fondo';
@@ -13,7 +13,7 @@ import { alumbrar, brilla, HORA, LUZ } from './hora';
 import { cargarMapaDeLuz, cargarModelo, cargarTextura } from './modelos';
 import { crearMuralla } from './muralla';
 import { traerPalanquin } from './palanquin';
-import { ALTURA, CUARTO, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
+import { ALTURA, CUARTO, cubiertas, DESPACHO, RECINTO, SALON, SALON_ALTO } from './plano';
 import { guardarLejana, SombraDelSol } from './sombra';
 import { CAMINO, LLANO, MURALLA, terreno } from './terreno.ts';
 
@@ -28,15 +28,17 @@ export const CAPA_SOL = 1;
 export const CAPA_CUARTO = 2;
 /** Lo que hay dentro de ese cuarto, sin la caja ni la celosía. */
 export const ADORNOS_CUARTO = ['cosas-cuarto', 'telas-cuarto', 'metal-cuarto', 'incienso'];
+/** Y lo que hay dentro del despacho de Shen. */
+export const ADORNOS_DESPACHO = ['cosas-despacho', 'telas-despacho', 'metal-despacho'];
 
 /** Cuánta luz del cielo llega a lo que no está en el mapa de luz. */
-const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.55, muebles: 0.55, armadura: 0.3, 'alero-cuarto': 0.55, 'celosia-cuarto': 0.4, 'metal-cuarto': 0.4 };
+const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.55, muebles: 0.55, armadura: 0.3, 'alero-cuarto': 0.55, 'celosia-cuarto': 0.4, 'metal-cuarto': 0.4, 'metal-despacho': 0.4, 'fachada-despacho': 0.55 };
 
-const BAJO_TECHO = new Set(['alero', 'muebles', 'alero-cuarto', 'celosia-cuarto', 'metal-cuarto']);
+const BAJO_TECHO = new Set(['alero', 'muebles', 'alero-cuarto', 'celosia-cuarto', 'metal-cuarto', 'metal-despacho', 'fachada-despacho']);
 const LACADOS = new Set(['laca', 'negro', 'friso', 'seda']);
 const TEJAS = new Set(['canal', 'cobija', 'disco']);
 /** Lo que ocupa mucho y es liso cambia de tono de un sitio a otro, para que no se note que el dibujo se repite. */
-const VARIAN: Record<string, number> = { piso: 0.3, ladrillo: 0.2, cinabrio: 0.22, revoque: 0.16, tapial: 0.24 };
+const VARIAN: Record<string, number> = { piso: 0.3, ladrillo: 0.2, cinabrio: 0.22, revoque: 0.16, tapial: 0.24, 'c-enlucido': 0.14, 'c-suelo': 0.06 };
 /** Suelos al pie de las paredes: ahí el revoque se ensucia. */
 const PIES = [0, 4.9, 8.9];
 /** La luz del cielo volvía azules las tejas que no ven el sol. */
@@ -64,7 +66,7 @@ export function ponerBruma({ fog }: THREE.Scene) {
 }
 
 /** Los mapas de luz de un palacio, de todas las horas. */
-async function cargarLuces(cual: 'palacio' | (typeof OTROS)[number] | typeof CUAL) {
+async function cargarLuces(cual: 'palacio' | (typeof OTROS)[number] | typeof CUAL | typeof CUAL_DESPACHO) {
   // Comprimidas: entre las cuatro ocupan lo que una sin comprimir.
   const [tarde, manana, atardecer, noche] = await Promise.all((['', '-manana', '-atardecer', '-noche'] as const).map((h) => cargarMapaDeLuz(`${cual}-luz${h}.webp`)));
   return alumbrar({ manana, tarde, atardecer, noche });
@@ -75,7 +77,7 @@ async function levantarPalacio(escena: THREE.Scene) {
     velo.wrapS = THREE.RepeatWrapping;
     return new Cielo(velo);
   });
-  const [cielo, luz, palacio, otros, arboles, palanquin, cuarto, luzCuarto] = await Promise.all([
+  const [cielo, luz, palacio, otros, arboles, palanquin, cuarto, luzCuarto, despacho, luzDespacho] = await Promise.all([
     cielos,
     cargarLuces('palacio'),
     cargarModelo('palacio.glb'),
@@ -84,6 +86,8 @@ async function levantarPalacio(escena: THREE.Scene) {
     cielos.then(({ luz }) => traerPalanquin(luz)),
     cargarModelo(`${CUAL}.glb`),
     cargarLuces(CUAL),
+    cargarModelo(`${CUAL_DESPACHO}.glb`),
+    cargarLuces(CUAL_DESPACHO),
   ]);
   escena.backgroundNode = cielo.fondo;
   // Los otros palacios vienen sin dibujos: usan los del nuestro, y así comparten materiales y programas.
@@ -105,9 +109,14 @@ async function levantarPalacio(escena: THREE.Scene) {
   reflejo.getObjectByName('camino')?.removeFromParent();
   // Al oeste, ese trozo de fachada lo pone el cuarto de Yun, con su puerta abierta.
   for (const suya of ['fachada-cuarto', 'alero-cuarto']) palacio.scene.getObjectByName(suya)?.removeFromParent();
+  // Los dibujos del cuarto de Yun que también lleva el despacho se toman de él, antes de vestirlo.
+  const delCuarto = new Map<string, THREE.Material>();
+  cuarto.scene.traverse((o) => o instanceof THREE.Mesh && delCuarto.set(o.material.name, o.material));
+  vestirDespacho(despacho.scene, new Map([...delCuarto, ...crudos]), luzDespacho, cielo, copias);
   vestirCuarto(cuarto.scene, palacio.scene, crudos, luzCuarto, cielo, copias);
+  desarmar(cuarto.scene, despacho.scene, palacio.scene);
   if (alta) cuarto.scene.add((await import('./incienso')).crearIncienso());
-  escena.add(palacio.scene, reflejo, cuarto.scene, ...otros.map((o) => o.modelo), crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(cielo.templado), crearCiudad(cielo.luz), crearRio(cielo.luz), crearMontes(), palanquin, arboles, crearHogueras(cielo.luz));
+  escena.add(palacio.scene, reflejo, cuarto.scene, despacho.scene, ...otros.map((o) => o.modelo), crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(cielo.templado), crearCiudad(cielo.luz), crearRio(cielo.luz), crearMontes(), palanquin, arboles, crearHogueras(cielo.luz));
   return cielo;
 }
 
@@ -335,7 +344,7 @@ function variar(original: THREE.MeshStandardMaterial, fuerza: number) {
   let pie: THREE.Node<'float'> = float(0);
   for (const y of PIES) pie = pie.add(smoothstep(0.6, 0.2, positionWorld.y.sub(y)).mul(smoothstep(-0.02, 0, positionWorld.y.sub(y))));
   tono = tono.mul(pie.mul(uniform(original.name === 'revoque' ? -0.22 : 0)).add(1));
-  material.colorNode = materialColor.mul(tono);
+  material.colorNode = materialColor.mul(tono).add(uniform(new THREE.Vector3(...(SUMAN[original.name] ?? [0, 0, 0]))));
   // Los tipos de Three.js los separan, pero el de nodos tiene todo lo del otro.
   return material as unknown as THREE.MeshStandardMaterial;
 }
@@ -396,10 +405,37 @@ function vestirCuarto(cuarto: THREE.Object3D, palacio: THREE.Object3D, crudos: M
   // En alta, las dos caras de cada paño van casi pegadas: que se vea solo la de este lado. En la normal costaría seis programas más,
   // y lleva una sola hoja (`coser`, en blender/cuarto.py).
   if (alta) cuarto.getObjectByName('telas-cuarto')!.traverse((o) => o instanceof THREE.Mesh && (o.material.side = THREE.FrontSide));
-  desarmar(cuarto, palacio);
   cuarto.traverse((o) => o.layers.enable(CAPA_CUARTO));
 }
 
+/** Los colores del despacho que son del palacio, teñidos: la misma cuenta que `tenidos`, en blender/despacho.py. */
+const TINTES: [nombre: string, de: string, tinte: [number, number, number]][] = [
+  ['c-miel', 'madera', [3, 2.4, 1.6]],
+  ['c-suelo', 'madera', [1.36, 1.2, 0.96]],
+  ['c-enlucido', 'revoque', [1.25, 1.12, 0.9]],
+];
+/** Lo que se suma al suelo, para que sus tablas queden calmadas. */
+const SUMAN: Record<string, [number, number, number]> = { 'c-suelo': [0.17, 0.105, 0.052] };
+
+/** El despacho de Shen: igual que el cuarto, pero con los materiales del palacio y los dibujos que comparte con el de Yun. */
+function vestirDespacho(despacho: THREE.Object3D, crudos: Map<string, THREE.Material>, luz: THREE.Texture, cielo: Cielo, copias: Copias) {
+  despacho.name = 'despacho-shen';
+  const tenidos = new Map(
+    TINTES.map(([nombre, de, tinte]) => {
+      const mat = (crudos.get(de) as THREE.MeshStandardMaterial).clone();
+      mat.name = nombre;
+      mat.color.multiply(new THREE.Color().setRGB(...tinte));
+      return [nombre, mat as THREE.Material];
+    }),
+  );
+  despacho.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.material = tenidos.get(o.material.name) ?? crudos.get(o.material.name) ?? o.material;
+  });
+  vestirPalacio(despacho, luz, cielo, copias);
+  despacho.traverse((o) => o.layers.enable(CAPA_CUARTO));
+}
+
+const cajaDespacho = new THREE.Box3(new THREE.Vector3(DESPACHO.x0, DESPACHO.y0, DESPACHO.z0), new THREE.Vector3(DESPACHO.x1, DESPACHO.y1, DESPACHO.z1));
 const cajaCuarto = new THREE.Box3(new THREE.Vector3(CUARTO.x0, CUARTO.y0, CUARTO.z0), new THREE.Vector3(CUARTO.x1, CUARTO.y1, CUARTO.z1));
 /** Desde más lejos, o desde arriba, por su celosía no se distingue lo que hay dentro. */
 const CUARTO_LEJOS = 18;
@@ -416,6 +452,12 @@ export function guardarMuebles(escena: THREE.Scene, camara: THREE.Vector3, ella:
   for (const cual of ADORNOS_CUARTO) {
     const suyo = cuarto?.getObjectByName(cual);
     if (suyo) suyo.visible = seVe;
+  }
+  const despacho = escena.getObjectByName('despacho-shen');
+  const seVeElDespacho = dentroDelDespacho(ella) || (camara.y > DESPACHO.y0 - 1 && cajaDespacho.distanceToPoint(camara) < CUARTO_LEJOS);
+  for (const cual of ADORNOS_DESPACHO) {
+    const suyo = despacho?.getObjectByName(cual);
+    if (suyo) suyo.visible = seVeElDespacho;
   }
   for (const mitad of escena.children) {
     const muebles = mitad.getObjectByName('muebles');

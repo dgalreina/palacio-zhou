@@ -91,8 +91,8 @@ class _Sitio:
 def materiales():
     mats = p.crear_materiales()
     for nombre, (archivo, _, rugoso) in PROPIAS.items():
-        color = os.path.join(AQUI, "texturas", archivo + ("-color" if archivo.startswith("cuarto") else "") + ".webp")
-        relieve = os.path.join(AQUI, "texturas", (archivo if archivo.startswith("cuarto") else "canamo") + "-normal.webp")
+        color = os.path.join(AQUI, "texturas", archivo + ("-color" if archivo.startswith(("cuarto", "despacho")) else "") + ".webp")
+        relieve = os.path.join(AQUI, "texturas", (archivo if archivo.startswith(("cuarto", "despacho")) else "canamo") + "-normal.webp")
         if not os.path.exists(relieve):
             relieve = os.path.join(AQUI, "texturas", "seda-normal.jpg")
         mat = bpy.data.materials.new(nombre)

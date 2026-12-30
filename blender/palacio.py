@@ -693,33 +693,36 @@ def faldon(fuera, alero, f):
 class Partida:
     """Reparte entre dos obras lo que cae dentro y fuera de un tramo de X: lo largo se corta por el borde."""
 
-    def __init__(self, fuera, dentro, tramo):
-        self.fuera, self.dentro, self.tramo = fuera, dentro, tramo
+    def __init__(self, fuera, dentro, tramo, eje=0):
+        self.fuera, self.dentro, self.tramo, self.eje = fuera, dentro, tramo, eje
 
     def caja(self, material, x, y, z, sin=(), encima=None):
         a, b = self.tramo
-        cortes = [x[0], *(c for c in (a, b) if x[1] - x[0] > 0.6 and x[0] < c < x[1]), x[1]]
+        k = self.eje
+        e, letra = (x, y, z)[k], "xyz"[k]
+        cortes = [e[0], *(c for c in (a, b) if e[1] - e[0] > 0.6 and e[0] < c < e[1]), e[1]]
         for p, q in zip(cortes, cortes[1:]):
-            quita = (*sin, *(("x-",) if p > x[0] else ()), *(("x+",) if q < x[1] else ()))
-            (self.dentro if a < (p + q) / 2 < b else self.fuera).caja(material, (p, q), y, z, quita, encima)
+            quita = (*sin, *((letra + "-",) if p > e[0] else ()), *((letra + "+",) if q < e[1] else ()))
+            (self.dentro if a < (p + q) / 2 < b else self.fuera).caja(material, *((p, q) if i == k else t for i, t in enumerate((x, y, z))), quita, encima)
 
     def cara(self, material, puntos, uvs, lisa=False):
         a, b = self.tramo
-        x0, x1 = min(p[0] for p in puntos), max(p[0] for p in puntos)
+        e = self.eje
+        x0, x1 = min(p[e] for p in puntos), max(p[e] for p in puntos)
         if x1 - x0 < 0.6:
             return (self.dentro if a < (x0 + x1) / 2 < b else self.fuera).cara(material, puntos, uvs, lisa)
         for p, q, obra in ((x0, a, self.fuera), (a, b, self.dentro), (b, x1, self.fuera)):
             # Es un rectángulo: basta con llevar cada punto, y su dibujo, al corte.
-            t = [((q if k[0] == x1 else p) - x0) / (x1 - x0) for k in puntos]
-            u0, u1 = (next(uv[0] for k, uv in zip(puntos, uvs) if k[0] == x) for x in (x0, x1))
-            obra.cara(material, [(q if k[0] == x1 else p, k[1], k[2]) for k in puntos], [(u0 + (u1 - u0) * s, uv[1]) for s, uv in zip(t, uvs)], lisa)
+            t = [((q if k[e] == x1 else p) - x0) / (x1 - x0) for k in puntos]
+            u0, u1 = (next(uv[0] for k, uv in zip(puntos, uvs) if k[e] == x) for x in (x0, x1))
+            obra.cara(material, [tuple((q if k[e] == x1 else p) if i == e else v for i, v in enumerate(k)) for k in puntos], [(u0 + (u1 - u0) * s, uv[1]) for s, uv in zip(t, uvs)], lisa)
 
 
 def fachada(base, alero, f, cuarto=None):
     """Pared encalada con postes y zócalo; con `puertas`, dos hojas de celosía en un vano de cada dos."""
     eje, a, b, g, fuera_, suelo, techo = (f[k] for k in ("eje", "desde", "hasta", "cara", "fuera", "suelo", "techo"))
     if cuarto and "aparte" in f:
-        base, alero = (Partida(o, d, f["aparte"]) for o, d in zip((base, alero), cuarto))
+        base, alero = (Partida(o, d, f["aparte"], 0 if eje == "x" else 2) for o, d in zip((base, alero), cuarto))
     capa = lambda d0, d1: tuple(sorted((g + fuera_ * d0, g + fuera_ * d1)))
     atras = ("z-" if fuera_ > 0 else "z+") if eje == "x" else ("x-" if fuera_ > 0 else "x+")
     caja_eje(base, "revoque", eje, (a, b), (suelo, techo), capa(0, 0.05), sin=("y-", "y+", atras))

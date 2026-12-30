@@ -18,8 +18,8 @@ import {
 import { con } from './acabado';
 import { alta } from './calidad';
 import { LUZ, U } from './hora';
-import { porLaCelosia } from './luz';
-import { CUARTO, enMitadEste, enPisoAlto, hastaCuarto, puertas, type Puerta } from './plano';
+import { porElOeste, porLaCelosia } from './luz';
+import { CUARTO, DESPACHO, enMitadEste, enPisoAlto, hastaCuarto, hastaDespacho, puertas, type Puerta } from './plano';
 
 /** Luz que devuelve cada metro de aire iluminado. */
 const AIRE = 0.019;
@@ -46,6 +46,12 @@ const VENTANAS: Puerta[] = (alta ? CUARTO.vanos.map((v) => ({ ...v })) : [{ cent
   alero: { hasta: CUARTO.puerta.z, y: 99 },
 }));
 
+/** Y el del despacho de Shen, detrás: su celosía mira al oeste. */
+const DE_SHEN = 5;
+const DEL_DESPACHO: Puerta[] = DESPACHO.vanos
+  .filter((v) => v.pared === 'oeste')
+  .map(({ centro, medio, y0, y1 }) => ({ eje: 'z', centro: DESPACHO.z1 - centro, ancho: 2 * medio, cara: DESPACHO.x0, y: DESPACHO.y0 + y0, alto: y1 - y0, alero: { hasta: DESPACHO.x0, y: 99 } }));
+
 /** Ninguna parte. */
 const APAGADO = [new THREE.Vector4(0, 0, 0, -1), new THREE.Vector4(0, 0, 0, -1), new THREE.Vector4(0, 0, 0, -1)];
 
@@ -55,7 +61,7 @@ const APAGADO = [new THREE.Vector4(0, 0, 0, -1), new THREE.Vector4(0, 0, 0, -1),
  * Todas miran al sur, y por el sur van siempre el sol y la luna.
  */
 function prisma(p: Puerta): Fila[] {
-  const s = VENTANAS.includes(p) ? porLaCelosia(porAqui) : LUZ;
+  const s = VENTANAS.includes(p) ? porLaCelosia(porAqui) : DEL_DESPACHO.includes(p) ? porElOeste(porAqui) : LUZ;
   const fondo = p.eje === 'x' ? s.z : s.x;
   // El alero tapa el sol de arriba.
   const lejos = Math.abs(p.alero.hasta - p.cara) / Math.abs(fondo);
@@ -70,15 +76,16 @@ function prisma(p: Puerta): Fila[] {
 
 /** Rayos de sol por las puertas y el polvo que flota en ellos. */
 export class Rayos {
-  private readonly salones = [0, 1, 2, 3, DE_YUN].map((cual) => {
-    const suyas = cual === DE_YUN ? VENTANAS : puertas.filter((p) => salonEn(p.eje === 'x' ? p.centro : p.cara, p.y) === cual);
-    return { suyas, motas: this.crearMotas(suyas) };
+  private readonly salones = [0, 1, 2, 3, DE_YUN, DE_SHEN].map((cual) => {
+    const suyas = cual === DE_YUN ? VENTANAS : cual === DE_SHEN ? DEL_DESPACHO : puertas.filter((p) => salonEn(p.eje === 'x' ? p.centro : p.cara, p.y) === cual);
+    // En el despacho, sin motas: flotan según el sol de verdad, y ahí la luz entra por otro lado.
+    return { suyas, motas: cual === DE_SHEN ? undefined : this.crearMotas(suyas) };
   });
   /** Las del que más tiene; los demás dejan las que les sobran apagadas. */
   private readonly filas = Array.from({ length: 3 * Math.max(...this.salones.map((s) => s.suyas.length)) }, () => uniform(APAGADO[0].clone()));
 
   constructor(escena: THREE.Scene) {
-    if (con('rayos')) escena.add(...this.salones.map((s) => s.motas));
+    if (con('rayos')) escena.add(...this.salones.flatMap((s) => s.motas ?? []));
   }
 
   /** Luz que suma el aire entre la cámara y lo que se ve en cada punto de la pantalla. */
@@ -164,9 +171,9 @@ export class Rayos {
   }
 
   actualizar(camara: THREE.Vector3) {
-    const salon = this.salones[hastaCuarto(camara) < 3 ? DE_YUN : salonEn(camara.x, camara.y)];
+    const salon = this.salones[hastaCuarto(camara) < 3 ? DE_YUN : hastaDespacho(camara) < 3 ? DE_SHEN : salonEn(camara.x, camara.y)];
     const suyas = salon.suyas.flatMap(prisma);
     this.filas.forEach((f, i) => f.value.copy(suyas[i] ?? APAGADO[0]));
-    for (const s of this.salones) s.motas.visible = s === salon;
+    for (const s of this.salones) if (s.motas) s.motas.visible = s === salon;
   }
 }

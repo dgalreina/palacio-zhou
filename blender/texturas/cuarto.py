@@ -104,4 +104,5 @@ def main():
         guardar(f"cuarto-{n}-normal.webp", relieve(a, fuerza), 88, True)
 
 
-main()
+if __name__ == "__main__":
+    main()

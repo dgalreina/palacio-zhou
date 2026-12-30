@@ -10,7 +10,9 @@ import { acabar, anotar, avisarPasos, bajado, empezarA, paso as acabaPaso, porDo
 const LUCES = (['palacio', 'palacio2', 'palacio3', 'palacio5'] as const).flatMap((cual) => [`${cual}-luz.webp`, `${cual}-luz-manana.webp`, `${cual}-luz-atardecer.webp`, `${cual}-luz-noche.webp`] as const);
 /** El cuarto de Yun, lo mismo en las dos calidades, con más o menos detalle. */
 export const CUARTO = alta ? 'cuarto-alta' : 'cuarto';
-const MODELOS = ['palacio.glb', 'yun.glb', 'yun-sentada.bin', 'yun-cama.bin', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'cielo-velo.webp', 'palacio2.glb', 'palacio3.glb', 'palacio5.glb', ...LUCES, `${CUARTO}.glb`, `${CUARTO}-luz.webp`, `${CUARTO}-luz-manana.webp`, `${CUARTO}-luz-atardecer.webp`, `${CUARTO}-luz-noche.webp`] as const;
+/** El despacho de Shen, igual. */
+export const DESPACHO = alta ? 'despacho-alta' : 'despacho';
+const MODELOS = ['palacio.glb', 'yun.glb', 'yun-sentada.bin', 'yun-cama.bin', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'cielo-velo.webp', 'palacio2.glb', 'palacio3.glb', 'palacio5.glb', ...LUCES, `${CUARTO}.glb`, `${CUARTO}-luz.webp`, `${CUARTO}-luz-manana.webp`, `${CUARTO}-luz-atardecer.webp`, `${CUARTO}-luz-noche.webp`, `${DESPACHO}.glb`, `${DESPACHO}-luz.webp`, `${DESPACHO}-luz-manana.webp`, `${DESPACHO}-luz-atardecer.webp`, `${DESPACHO}-luz-noche.webp`] as const;
 export type Archivo = (typeof MODELOS)[number];
 
 /** Parte de la barra que se lleva la descarga. */

@@ -4,7 +4,7 @@ import { hogueras, pintar } from './hogueras';
 import { brilla, HORA, LUZ, U } from './hora';
 import { quitarLustre } from './lustre';
 import { luminance, mix, pmremTexture, uniform, vec3 } from 'three/tsl';
-import { CENTRO_SALON, CUARTO, enCuarto, enMitadEste, enPisoAlto, hastaCuarto, piezas, rampas, SALON, SALON_ALTO } from './plano';
+import { CENTRO_SALON, CUARTO, DESPACHO, enCuarto, enDespacho, hastaDespacho, enMitadEste, enPisoAlto, hastaCuarto, piezas, rampas, SALON, SALON_ALTO } from './plano';
 
 /** Sitios desde los que se fotografía la luz que recibe la gente. */
 const SITIOS = {
@@ -14,12 +14,13 @@ const SITIOS = {
   oesteAlto: new THREE.Vector3(CENTRO_SALON.x + 1.2, SALON_ALTO.y0 + 1.5, CENTRO_SALON.z + 1.2),
   esteAlto: new THREE.Vector3(-CENTRO_SALON.x - 1.2, SALON_ALTO.y0 + 1.5, CENTRO_SALON.z + 1.2),
   cuarto: new THREE.Vector3(CUARTO.puerta.x - 0.3, CUARTO.y0 + 1.45, CUARTO.z1 - 2.4),
+  despacho: new THREE.Vector3(DESPACHO.puerta.x + 0.8, DESPACHO.y0 + 1.5, DESPACHO.z1 - 2),
 };
 type Sitio = keyof typeof SITIOS;
 const LADO_FOTO = 256;
 
 /** Centro y suelo de cada salón. */
-const SALONES: Record<Exclude<Sitio, 'patio' | 'cuarto'>, [centro: number, suelo: number]> = {
+const SALONES: Record<Exclude<Sitio, 'patio' | 'cuarto' | 'despacho'>, [centro: number, suelo: number]> = {
   oeste: [CENTRO_SALON.x, SALON.y0],
   este: [-CENTRO_SALON.x, SALON.y0],
   oesteAlto: [CENTRO_SALON.x, SALON_ALTO.y0],
@@ -52,8 +53,16 @@ export function porLaCelosia(hacia: THREE.Vector3) {
   return hacia.set(Math.sin(rumbo) * Math.cos(alto), Math.sin(alto), Math.cos(rumbo) * Math.cos(alto));
 }
 
+/** Igual por la celosía del despacho, que mira al oeste: siempre algo desde el sur. Como `por_donde`, en blender/despacho.py. */
+export function porElOeste(hacia: THREE.Vector3) {
+  const rumbo = THREE.MathUtils.clamp(Math.atan2(LUZ.z, Math.abs(LUZ.x)) * 0.5, 0.2, 0.6);
+  const alto = THREE.MathUtils.clamp(Math.asin(LUZ.y), (20 * Math.PI) / 180, (36 * Math.PI) / 180);
+  return hacia.set(-Math.cos(rumbo) * Math.cos(alto), Math.sin(alto), Math.sin(rumbo) * Math.cos(alto));
+}
+
 const salonDe = (p: THREE.Vector3): Sitio => {
   if (enCuarto(p)) return 'cuarto';
+  if (enDespacho(p)) return 'despacho';
   const lado = enMitadEste(p.x) ? 'este' : 'oeste';
   return enPisoAlto(p.y) ? (`${lado}Alto` as const) : lado;
 };
@@ -94,16 +103,16 @@ export class Luces {
   private readonly soportes = piezas
     .filter((p) => p.forma === 'lampara')
     .map((p) => new THREE.Vector3((p.x0 + p.x1) / 2, p.y0 + LLAMA_ALTURA, (p.z0 + p.z1) / 2))
-    .concat(CUARTO.llamas.map(({ x, y, z }) => new THREE.Vector3(x, y, z)));
+    .concat([...CUARTO.llamas, ...DESPACHO.llamas].map(({ x, y, z }) => new THREE.Vector3(x, y, z)));
   private tiempo = 0;
   private salon = '';
 
   constructor(private readonly escena: THREE.Scene) {
     const camara = () =>
       new THREE.CubeCamera(0.1, 300, new THREE.CubeRenderTarget(LADO_FOTO, { type: THREE.HalfFloatType }));
-    this.camaras = { patio: camara(), oeste: camara(), este: camara(), oesteAlto: camara(), esteAlto: camara(), cuarto: camara() };
+    this.camaras = { patio: camara(), oeste: camara(), este: camara(), oesteAlto: camara(), esteAlto: camara(), cuarto: camara(), despacho: camara() };
     const foto = (s: Sitio) => this.camaras[s].renderTarget.texture;
-    this.fotos = { patio: foto('patio'), oeste: foto('oeste'), este: foto('este'), oesteAlto: foto('oesteAlto'), esteAlto: foto('esteAlto'), cuarto: foto('cuarto') };
+    this.fotos = { patio: foto('patio'), oeste: foto('oeste'), este: foto('este'), oesteAlto: foto('oesteAlto'), esteAlto: foto('esteAlto'), cuarto: foto('cuarto'), despacho: foto('despacho') };
 
     this.foco.castShadow = true;
     this.foco.shadow.mapSize.setScalar(2048);
@@ -177,10 +186,11 @@ export class Luces {
   }
 
   /** La luz del sol, o de la luna, que cruza la celosía y la dibuja en el suelo. */
-  private entrarPorLaCelosia(cuanto: number) {
+  private entrarPorLaCelosia(cuanto: number, deShen: boolean) {
     const { foco } = this;
-    foco.target.position.set(CUARTO.puerta.x, CUARTO.y0 + 1.1, CUARTO.puerta.z);
-    porLaCelosia(foco.position).multiplyScalar(LEJOS_CELOSIA).add(foco.target.position);
+    if (deShen) foco.target.position.set(DESPACHO.x0 + 1.9, DESPACHO.y0 + 0.6, DESPACHO.z1 - 2.5);
+    else foco.target.position.set(CUARTO.puerta.x, CUARTO.y0 + 1.1, CUARTO.puerta.z);
+    (deShen ? porElOeste : porLaCelosia)(foco.position).multiplyScalar(LEJOS_CELOSIA).add(foco.target.position);
     foco.color.fromArray(HORA.color);
     foco.intensity = HORA.dentro * brilla * cuanto * 2.2;
     Object.assign(foco, CERRADO);
@@ -197,14 +207,15 @@ export class Luces {
 
   /** `claridad`: la del sitio de la protagonista. Al aire libre la sombra del salón no cambia. */
   actualizar(p: THREE.Vector3, claridad: number, dt: number) {
-    const falta = hastaCuarto(p);
-    const deYun = falta < CUARTO_CERCA;
-    const salon = deYun ? 'cuarto' : salonDe(p);
+    const [aYun, aShen] = [hastaCuarto(p), hastaDespacho(p)];
+    const falta = Math.min(aYun, aShen);
+    const deYun = falta < CUARTO_CERCA; // En uno de los dos cuartos, o cerca.
+    const salon = !deYun ? salonDe(p) : aShen < aYun ? 'despacho' : 'cuarto';
     const cambia = salon !== this.salon;
     this.salon = salon;
     this.foco.shadow.autoUpdate = claridad < 0.98;
     if (cambia) this.foco.shadow.needsUpdate = true;
-    if (salon === 'cuarto') this.entrarPorLaCelosia(THREE.MathUtils.smoothstep(-falta, -CUARTO_CERCA, -CUARTO_ENTERO));
+    if (deYun) this.entrarPorLaCelosia(THREE.MathUtils.smoothstep(-falta, -CUARTO_CERCA, -CUARTO_ENTERO), salon === 'despacho');
     else this.entrarPorLasPuertas(...SALONES[salon as keyof typeof SALONES]);
     this.tiempo += dt;
     const rampa = rampas.find((r) => p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1 && p.y > SALON.y0 - 1);
