@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { bordeLiso } from './escena';
+import { bordeLiso, CAPA_CUARTO } from './escena';
 import { hogueras, pintar } from './hogueras';
-import { HORA, LUZ, U } from './hora';
+import { brilla, HORA, LUZ, U } from './hora';
 import { quitarLustre } from './lustre';
 import { luminance, mix, pmremTexture, uniform, vec3 } from 'three/tsl';
-import { CENTRO_SALON, enMitadEste, enPisoAlto, piezas, rampas, SALON, SALON_ALTO } from './plano';
+import { CENTRO_SALON, CUARTO, enCuarto, enMitadEste, enPisoAlto, hastaCuarto, piezas, rampas, SALON, SALON_ALTO } from './plano';
 
 /** Sitios desde los que se fotografía la luz que recibe la gente. */
 const SITIOS = {
@@ -13,12 +13,13 @@ const SITIOS = {
   este: new THREE.Vector3(-CENTRO_SALON.x - 1.2, SALON.y0 + 1.5, CENTRO_SALON.z + 1.2),
   oesteAlto: new THREE.Vector3(CENTRO_SALON.x + 1.2, SALON_ALTO.y0 + 1.5, CENTRO_SALON.z + 1.2),
   esteAlto: new THREE.Vector3(-CENTRO_SALON.x - 1.2, SALON_ALTO.y0 + 1.5, CENTRO_SALON.z + 1.2),
+  cuarto: new THREE.Vector3(CUARTO.puerta.x - 0.3, CUARTO.y0 + 1.45, CUARTO.z1 - 2.4),
 };
 type Sitio = keyof typeof SITIOS;
 const LADO_FOTO = 256;
 
 /** Centro y suelo de cada salón. */
-const SALONES: Record<Exclude<Sitio, 'patio'>, [centro: number, suelo: number]> = {
+const SALONES: Record<Exclude<Sitio, 'patio' | 'cuarto'>, [centro: number, suelo: number]> = {
   oeste: [CENTRO_SALON.x, SALON.y0],
   este: [-CENTRO_SALON.x, SALON.y0],
   oesteAlto: [CENTRO_SALON.x, SALON_ALTO.y0],
@@ -30,9 +31,29 @@ const REBOTE_COLOR = 0.45;
 /** Las antorchas del patio alumbran más y más lejos que un candil. */
 const HOGUERA = { fuerza: 13, alcance: 15 };
 const LLAMA_ALTURA = 1.38;
+/** Cómo se abre el foco en los salones y cuando hace de sol tras la celosía. */
+const ABIERTO = { angle: 0.98, penumbra: 1, distance: 18, decay: 1.4 };
+const CERRADO = { angle: 0.34, penumbra: 0.1, distance: 30, decay: 0 };
 const CANDIL_ALCANCE = 3.9;
 
-const salonDe = (p: THREE.Vector3) => {
+/** Desde aquí, en metros, el foco del salón pasa a ser la luz que entra por la celosía del cuarto de Yun; y desde dónde alumbra del todo. */
+const CUARTO_CERCA = 4;
+const CUARTO_ENTERO = 1.6;
+/** Metros a los que se pone esa luz: lejos, para que las sombras de la celosía salgan casi paralelas. */
+const LEJOS_CELOSIA = 11;
+
+/**
+ * Por dónde entra la luz en el cuarto. De verdad, el tejado de la galería taparía el sol casi siempre: aquí se hace como si no
+ * estuviera, y sin que el sol entre nunca rasante ni a plomo. blender/cuarto.py hace la misma cuenta (`por_donde`).
+ */
+export function porLaCelosia(hacia: THREE.Vector3) {
+  const rumbo = THREE.MathUtils.clamp(Math.atan2(LUZ.x, LUZ.z), -0.8, 0.8);
+  const alto = THREE.MathUtils.clamp(Math.asin(LUZ.y), (20 * Math.PI) / 180, (36 * Math.PI) / 180);
+  return hacia.set(Math.sin(rumbo) * Math.cos(alto), Math.sin(alto), Math.cos(rumbo) * Math.cos(alto));
+}
+
+const salonDe = (p: THREE.Vector3): Sitio => {
+  if (enCuarto(p)) return 'cuarto';
   const lado = enMitadEste(p.x) ? 'este' : 'oeste';
   return enPisoAlto(p.y) ? (`${lado}Alto` as const) : lado;
 };
@@ -72,16 +93,17 @@ export class Luces {
   private readonly llamas: THREE.PointLight[] = [];
   private readonly soportes = piezas
     .filter((p) => p.forma === 'lampara')
-    .map((p) => new THREE.Vector3((p.x0 + p.x1) / 2, p.y0 + LLAMA_ALTURA, (p.z0 + p.z1) / 2));
+    .map((p) => new THREE.Vector3((p.x0 + p.x1) / 2, p.y0 + LLAMA_ALTURA, (p.z0 + p.z1) / 2))
+    .concat(CUARTO.llamas.map(({ x, y, z }) => new THREE.Vector3(x, y, z)));
   private tiempo = 0;
   private salon = '';
 
   constructor(private readonly escena: THREE.Scene) {
     const camara = () =>
       new THREE.CubeCamera(0.1, 300, new THREE.CubeRenderTarget(LADO_FOTO, { type: THREE.HalfFloatType }));
-    this.camaras = { patio: camara(), oeste: camara(), este: camara(), oesteAlto: camara(), esteAlto: camara() };
+    this.camaras = { patio: camara(), oeste: camara(), este: camara(), oesteAlto: camara(), esteAlto: camara(), cuarto: camara() };
     const foto = (s: Sitio) => this.camaras[s].renderTarget.texture;
-    this.fotos = { patio: foto('patio'), oeste: foto('oeste'), este: foto('este'), oesteAlto: foto('oesteAlto'), esteAlto: foto('esteAlto') };
+    this.fotos = { patio: foto('patio'), oeste: foto('oeste'), este: foto('este'), oesteAlto: foto('oesteAlto'), esteAlto: foto('esteAlto'), cuarto: foto('cuarto') };
 
     this.foco.castShadow = true;
     this.foco.shadow.mapSize.setScalar(2048);
@@ -142,24 +164,52 @@ export class Luces {
     this.foco.shadow.needsUpdate = true;
   }
 
+  /** El foco entra alto, desde las puertas, del lado del sol, y cruza hasta el fondo. */
+  private entrarPorLasPuertas(centro: number, suelo: number) {
+    const { foco } = this;
+    const lado = THREE.MathUtils.clamp(LUZ.x * 2.5, -1, 1);
+    foco.position.set(centro + 2.6 * lado, suelo + 3.1, SALON.z1 - 0.5);
+    foco.target.position.set(centro - 1.8 * lado, suelo + 0.2, SALON.z1 - 5.6);
+    foco.color.fromArray(HORA.foco.color);
+    foco.intensity = HORA.foco.fuerza;
+    Object.assign(foco, ABIERTO);
+    this.enfocar(0, 1.5);
+  }
+
+  /** La luz del sol, o de la luna, que cruza la celosía y la dibuja en el suelo. */
+  private entrarPorLaCelosia(cuanto: number) {
+    const { foco } = this;
+    foco.target.position.set(CUARTO.puerta.x, CUARTO.y0 + 1.1, CUARTO.puerta.z);
+    porLaCelosia(foco.position).multiplyScalar(LEJOS_CELOSIA).add(foco.target.position);
+    foco.color.fromArray(HORA.color);
+    foco.intensity = HORA.dentro * brilla * cuanto * 2.2;
+    Object.assign(foco, CERRADO);
+    this.enfocar(CAPA_CUARTO, LEJOS_CELOSIA - 4);
+  }
+
+  private enfocar(capa: number, cerca: number) {
+    const camara = this.foco.shadow.camera;
+    if (camara.near === cerca) return;
+    camara.layers.set(capa);
+    camara.near = cerca;
+    camara.updateProjectionMatrix();
+  }
+
   /** `claridad`: la del sitio de la protagonista. Al aire libre la sombra del salón no cambia. */
   actualizar(p: THREE.Vector3, claridad: number, dt: number) {
-    const salon = salonDe(p);
+    const falta = hastaCuarto(p);
+    const deYun = falta < CUARTO_CERCA;
+    const salon = deYun ? 'cuarto' : salonDe(p);
     const cambia = salon !== this.salon;
     this.salon = salon;
     this.foco.shadow.autoUpdate = claridad < 0.98;
     if (cambia) this.foco.shadow.needsUpdate = true;
-    // El foco entra alto, desde las puertas, del lado del sol, y cruza hasta el fondo.
-    const [centro, suelo] = SALONES[salon];
-    const lado = THREE.MathUtils.clamp(LUZ.x * 2.5, -1, 1);
-    this.foco.position.set(centro + 2.6 * lado, suelo + 3.1, SALON.z1 - 0.5);
-    this.foco.target.position.set(centro - 1.8 * lado, suelo + 0.2, SALON.z1 - 5.6);
-    this.foco.color.fromArray(HORA.foco.color);
-    this.foco.intensity = HORA.foco.fuerza;
+    if (salon === 'cuarto') this.entrarPorLaCelosia(THREE.MathUtils.smoothstep(-falta, -CUARTO_CERCA, -CUARTO_ENTERO));
+    else this.entrarPorLasPuertas(...SALONES[salon as keyof typeof SALONES]);
     this.tiempo += dt;
     const rampa = rampas.find((r) => p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1 && p.y > SALON.y0 - 1);
     const lejos = (q: THREE.Vector3Like) => Math.abs(q.z - p.z);
-    const enPatio = U.fuego.value > 0 && !rampa && p.y < SALON.y0 - 1;
+    const enPatio = U.fuego.value > 0 && !rampa && !deYun && p.y < SALON.y0 - 1;
     const cercanas = enPatio ? [...hogueras].sort((a, b) => a.distanceTo(p) - b.distanceTo(p)) : rampa ? [...rampa.candiles].sort((a, b) => lejos(a) - lejos(b)) : this.soportes.filter((q) => salonDe(q) === salon);
     const vivas = [0, 0, 0, 0];
     this.llamas.forEach((llama, i) => {
@@ -172,7 +222,7 @@ export class Luces {
       if (enPatio) vivas[hogueras.indexOf(cercanas[i] as THREE.Vector3)] = cerca;
       const t = this.tiempo * 1.7 + i * 5;
       llama.distance = enPatio ? HOGUERA.alcance : 7;
-      llama.intensity = (enPatio ? HOGUERA.fuerza * U.fuego.value : HORA.llama) * cerca * (1 + 0.07 * Math.sin(t * 5.1) + 0.05 * Math.sin(t * 8.3 + 1) + 0.04 * Math.sin(t * 13.7));
+      llama.intensity = (enPatio ? HOGUERA.fuerza * U.fuego.value : HORA.llama * (deYun ? 0.45 + 0.55 * HORA.noche : 1)) * cerca * (1 + 0.07 * Math.sin(t * 5.1) + 0.05 * Math.sin(t * 8.3 + 1) + 0.04 * Math.sin(t * 13.7));
     });
     pintar(vivas.map((v) => 1 - v));
   }

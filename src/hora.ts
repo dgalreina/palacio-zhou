@@ -112,30 +112,56 @@ export function ponerHora(minuto: number) {
   mapas.mezcla.value = mt;
   mapas.blancoA.value = horas[ma].mapa;
   mapas.blancoB.value = horas[mb].mapa;
-  for (const { a: na, b: nb, suyos } of alumbrados.values()) [na.value, nb.value] = [suyos[ma], suyos[mb]];
+  [deAhora.a, deAhora.b] = [ma, mb];
 }
 
 // --- La luz que rebota, ya calculada -----------------------------------------------------
 
 type Suyos = Record<ConMapa, THREE.Texture>;
 /** Los mapas de cada palacio. La clave es el de la tarde, que es el que llevan puesto sus materiales. */
-const alumbrados = new Map<THREE.Texture, { suyos: Suyos; a: THREE.TextureNode; b: THREE.TextureNode }>();
+const alumbrados = new Map<THREE.Texture, Suyos>();
+/** Entre qué dos horas se está. */
+const deAhora: { a: ConMapa; b: ConMapa } = { a: 'tarde', b: 'noche' };
+/**
+ * El mapa de una de esas dos horas, el del palacio de lo que se esté dibujando. Se mira en cada objeto: dos materiales iguales de dos
+ * palacios comparten programa, y con el mapa puesto fijo en él, uno se alumbraba con la luz del otro.
+ */
+const suMapa = (cual: 'a' | 'b', primero: THREE.Texture) =>
+  texture(primero).onObjectUpdate(({ material }) => {
+    const mapa = (material as THREE.MeshStandardMaterial | null)?.lightMap;
+    return (mapa && alumbrados.get(mapa)?.[deAhora[cual]]) ?? undefined;
+  }) as unknown as THREE.TextureNode;
+let nodos: { a: THREE.TextureNode; b: THREE.TextureNode } | undefined;
 
 /** Da a un palacio sus mapas de luz. Devuelve el que hay que poner en los materiales. */
 export function alumbrar(suyos: Suyos) {
+  alumbrados.set(suyos.tarde, suyos);
   // Todos usan los segundos puntos de dibujo, y `texture` lo sabe por su canal.
-  alumbrados.set(suyos.tarde, { suyos, a: texture(suyos.tarde), b: texture(suyos.noche) });
+  nodos ??= { a: suMapa('a', suyos.tarde), b: suMapa('b', suyos.noche) };
   return suyos.tarde;
+}
+
+let vistos = '';
+let roces = 0;
+/**
+ * Al cambiar de mapas. Three.js no vuelve a mirar los materiales sencillos mientras no cambie nada suyo, y seguirían con el mapa de antes
+ * (al empezar, con el que hubiera al prepararlos): se les roza la fuerza, lo justo para que se entere.
+ */
+export function repasarMapas(escena: THREE.Object3D) {
+  if (vistos === (vistos = deAhora.a + deAhora.b)) return;
+  const fuerza = 1 - (++roces % 100) * 1e-5;
+  escena.traverse((o) => {
+    if (o instanceof THREE.Mesh) for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) if (m.lightMap) m.lightMapIntensity = fuerza;
+  });
 }
 
 // Three.js solo mira un mapa de luz. Se le enseña a mezclar los dos de ahora, en todos los materiales que llevan uno.
 const deSerie = THREE.NodeMaterial.prototype.setupLightMap;
 THREE.NodeMaterial.prototype.setupLightMap = function (builder) {
   const mapa = (builder.material as THREE.MeshStandardMaterial).lightMap;
-  const suyo = mapa && alumbrados.get(mapa);
-  if (suyo) {
+  if (nodos && mapa && alumbrados.has(mapa)) {
     // Blender guarda luz reflejada (E/π) y Three.js espera la recibida (E).
-    this.lightMapNode = mix(suyo.a.rgb.mul(mapas.blancoA), suyo.b.rgb.mul(mapas.blancoB), mapas.mezcla).mul(Math.PI) as unknown as THREE.Node;
+    this.lightMapNode = mix(nodos.a.rgb.mul(mapas.blancoA), nodos.b.rgb.mul(mapas.blancoB), mapas.mezcla).mul(Math.PI) as unknown as THREE.Node;
   }
   return deSerie.call(this, builder);
 };

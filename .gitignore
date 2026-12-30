@@ -7,6 +7,7 @@ dist/
 __pycache__/
 blender/plano.json
 blender/plano[0-9].json
+blender/plano-cuarto.json
 cdk.out/
 # Son de otras personas y el repositorio es público.
 referencias/*

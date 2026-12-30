@@ -113,11 +113,15 @@ class Obra:
                     pts, uv = pts[:3], uv[:3]
                 self.cara(material, pts, uv, True)
 
+    def antes_de_unir(self, malla):
+        """Para quien herede: aquí las caras siguen en el orden en que se hicieron."""
+
     def objeto(self, materiales):
         malla = bpy.data.meshes.new(self.nombre)
         malla.from_pydata(self.vertices, [], self.caras)
         capa = malla.uv_layers.new(name="UVMap")
         capa.data.foreach_set("uv", [c for cara in self.uvs for uv in cara for c in uv])
+        self.antes_de_unir(malla)
         nombres = sorted(set(self.materiales))
         for n in nombres:
             malla.materials.append(materiales[n])
@@ -686,9 +690,36 @@ def faldon(fuera, alero, f):
         cabrio(alero, "z" if en_x else "x", q, hondo, f["y"] - 0.15)
 
 
-def fachada(base, alero, f):
+class Partida:
+    """Reparte entre dos obras lo que cae dentro y fuera de un tramo de X: lo largo se corta por el borde."""
+
+    def __init__(self, fuera, dentro, tramo):
+        self.fuera, self.dentro, self.tramo = fuera, dentro, tramo
+
+    def caja(self, material, x, y, z, sin=(), encima=None):
+        a, b = self.tramo
+        cortes = [x[0], *(c for c in (a, b) if x[1] - x[0] > 0.6 and x[0] < c < x[1]), x[1]]
+        for p, q in zip(cortes, cortes[1:]):
+            quita = (*sin, *(("x-",) if p > x[0] else ()), *(("x+",) if q < x[1] else ()))
+            (self.dentro if a < (p + q) / 2 < b else self.fuera).caja(material, (p, q), y, z, quita, encima)
+
+    def cara(self, material, puntos, uvs, lisa=False):
+        a, b = self.tramo
+        x0, x1 = min(p[0] for p in puntos), max(p[0] for p in puntos)
+        if x1 - x0 < 0.6:
+            return (self.dentro if a < (x0 + x1) / 2 < b else self.fuera).cara(material, puntos, uvs, lisa)
+        for p, q, obra in ((x0, a, self.fuera), (a, b, self.dentro), (b, x1, self.fuera)):
+            # Es un rectángulo: basta con llevar cada punto, y su dibujo, al corte.
+            t = [((q if k[0] == x1 else p) - x0) / (x1 - x0) for k in puntos]
+            u0, u1 = (next(uv[0] for k, uv in zip(puntos, uvs) if k[0] == x) for x in (x0, x1))
+            obra.cara(material, [(q if k[0] == x1 else p, k[1], k[2]) for k in puntos], [(u0 + (u1 - u0) * s, uv[1]) for s, uv in zip(t, uvs)], lisa)
+
+
+def fachada(base, alero, f, cuarto=None):
     """Pared encalada con postes y zócalo; con `puertas`, dos hojas de celosía en un vano de cada dos."""
     eje, a, b, g, fuera_, suelo, techo = (f[k] for k in ("eje", "desde", "hasta", "cara", "fuera", "suelo", "techo"))
+    if cuarto and "aparte" in f:
+        base, alero = (Partida(o, d, f["aparte"]) for o, d in zip((base, alero), cuarto))
     capa = lambda d0, d1: tuple(sorted((g + fuera_ * d0, g + fuera_ * d1)))
     atras = ("z-" if fuera_ > 0 else "z+") if eje == "x" else ("x-" if fuera_ > 0 else "x+")
     caja_eje(base, "revoque", eje, (a, b), (suelo, techo), capa(0, 0.05), sin=("y-", "y+", atras))
@@ -1054,7 +1085,7 @@ def campanas(base, alero, p):
         campana(alero, x[0] + 0.34 + (x[1] - x[0] - 0.68) * k / (n - 1), y[0] + 1.85, c, 0.42 - 0.015 * k)
 
 
-def citara(base, alero, p):
+def citara(base, alero, p, cuerdas=True):
     """Cítara de 25 cuerdas («se»): caja de laca algo combada, con sus cuerdas y puentes."""
     x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
     n = 10
@@ -1067,7 +1098,7 @@ def citara(base, alero, p):
     for a in (x[0] + 0.10, x[1] - 0.16):
         base.caja("negro", (a, a + 0.05), (y[1] - 0.04, y[1] + 0.012), (z[0] + 0.03, z[1] - 0.03), sin=("y-",))
         base.caja("laca", (a, a + 0.06), (y[0], y[1] - 0.13), (z[0] + 0.05, z[1] - 0.05), sin=("y-", "y+"))
-    for k in range(17):
+    for k in range(17 if cuerdas else 0):
         c = z[0] + 0.05 + (z[1] - z[0] - 0.10) * k / 16
         alero.caja("oro", (x[0] + 0.12, x[1] - 0.12), (y[1] + 0.012, y[1] + 0.0145), (c - 0.0012, c + 0.0012), sin=("y-", "x-", "x+"))
         a = x[0] + 0.45 + 0.75 * k / 16
@@ -1099,6 +1130,8 @@ def biombo(base, p):
 
 def construir(plano):
     base, fuera, alero, tierra, dentro, enseres = (Obra(n) for n in ("estructura", "exterior", "alero", "terraza", "armadura", "muebles"))
+    # La fachada del cuarto de Yun: al oeste la pone blender/cuarto.py, abierta.
+    cuarto = Obra("fachada-cuarto"), Obra("alero-cuarto")
     muros = [p for p in plano["piezas"] if p["forma"] == "muro"]
     for p in plano["piezas"]:
         x, y, z = (p["x0"], p["x1"]), (p["y0"], p["y1"]), (p["z0"], p["z1"])
@@ -1158,7 +1191,7 @@ def construir(plano):
     for e in plano["escaleras"]:
         escalinata(tierra, e)
     for f in plano["fachadas"]:
-        fachada(base, alero, f)
+        fachada(base, alero, f, cuarto)
     for f in plano["faldones"]:
         faldon(fuera, alero, f)
         # Filo de la terraza sobre las galerías de abajo.
@@ -1180,7 +1213,7 @@ def construir(plano):
         mural(base, m["eje"], m["centro"], m["cara"], m["fuera"], m["y"], m["ancho"], m["escena"], m["volver"])
     for v in plano["vigas"]:
         viga_pintada(alero, v["eje"], (v["desde"], v["hasta"]), (v["y0"], v["y1"]), (v["cara"] - 0.1, v["cara"] + 0.1), v["herrajes"])
-    return base, fuera, alero, tierra, dentro, enseres
+    return base, fuera, alero, tierra, dentro, enseres, *cuarto
 
 
 def malla_suelo(nombre, vertices, caras, uvs, tonos, materiales, cuales, lisas=True):
@@ -1607,13 +1640,13 @@ def main():
     mats = crear_materiales()
     if args.otro:
         return otro_palacio(plano, mats, args)
-    base, fuera, alero, tierra, dentro, enseres = (obra.objeto(mats) for obra in construir(plano))
+    base, fuera, alero, tierra, dentro, enseres, pared, puertas = (obra.objeto(mats) for obra in construir(plano))
     suelo, hondo = patio(plano, mats), camino(plano, mats)
-    con_mapa = [base, tierra, suelo, hondo]
+    con_mapa = [base, tierra, suelo, hondo, pared]
     desplegar(con_mapa)
     # La otra mitad del palacio también da sombra y rebota la luz.
     reflejo = []
-    todo = (base, fuera, alero, tierra, dentro, enseres, suelo, hondo)
+    todo = (base, fuera, alero, tierra, dentro, enseres, pared, puertas, suelo, hondo)
     for o in todo[:-1]:  # El camino va entero.
         q = bpy.data.objects.new(o.name + "-reflejo", o.data)
         q.scale.x = -1
@@ -1635,4 +1668,5 @@ def main():
     exportar(todo, os.path.join(args.salida, "palacio.glb"))
 
 
-main()
+if __name__ == "__main__":
+    main()

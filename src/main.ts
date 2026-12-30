@@ -11,9 +11,9 @@ import { abrir, anunciar, avanzar, ceder, compatible, fallar, romper } from './c
 import { Encuentro } from './encuentro';
 import { iniciarEntrada, leerMando } from './entrada';
 import { Clepsidra } from './clepsidra';
-import { CAPA_SOL, claridadEn, crearEscena, guardarMuebles, moverSol, ponerBruma, seguirSombra, sombraLejana } from './escena';
+import { ADORNOS_CUARTO, CAPA_CUARTO, CAPA_SOL, claridadEn, crearEscena, guardarMuebles, moverSol, ponerBruma, seguirSombra, sombraLejana } from './escena';
 import { moverAstros } from './fondo';
-import { brilla, EMPIEZA, HORA, pedida, ponerHora } from './hora';
+import { brilla, EMPIEZA, HORA, pedida, ponerHora, repasarMapas } from './hora';
 import { Jugadora } from './jugadora';
 import { lustrar } from './lustre';
 import { Luces } from './luz';
@@ -165,6 +165,9 @@ async function prepararTodo() {
   lustrar(escena, luces.fotos);
   escena.traverse((o) => o.layers.enable(CAPA_SOL));
   for (const p of todos) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
+  // Lo de dentro del cuarto de Yun está bajo techo: el sol no lo dibuja otra vez.
+  for (const cual of ADORNOS_CUARTO) escena.getObjectByName(cual)?.traverse((o) => o.layers.disable(CAPA_SOL));
+  for (const g of personas) g.traverse((o) => o.layers.enable(CAPA_CUARTO));
   const ocultables: THREE.Object3D[] = [];
   escena.traverse((o) => {
     if (o.frustumCulled) ocultables.push(o);
@@ -243,6 +246,7 @@ let paraRetocar = 0;
 function pasarHora(dt: number) {
   reloj.actualizar(dt);
   ponerHora(reloj.minuto);
+  repasarMapas(escena);
   moverSol(sol);
   ponerBruma(escena);
   moverAstros(montes);

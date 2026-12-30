@@ -2,12 +2,15 @@
  * La pantalla de carga: descarga todo a la vez, dice qué está haciendo y por qué tanto por
  * ciento va, y si algo falla lo enseña en vez de quedarse parada.
  */
+import { alta } from './calidad';
 import { encenderCaja, mandar, mandarFallo } from './caja';
 import { acabar, anotar, avisarPasos, bajado, empezarA, paso as acabaPaso, porDonde } from './registro';
 
 /** La luz de cada palacio en cada momento del día. La de la tarde no lleva apellido. */
 const LUCES = (['palacio', 'palacio2', 'palacio3', 'palacio5'] as const).flatMap((cual) => [`${cual}-luz.webp`, `${cual}-luz-manana.webp`, `${cual}-luz-atardecer.webp`, `${cual}-luz-noche.webp`] as const);
-const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'cielo-velo.webp', 'palacio2.glb', 'palacio3.glb', 'palacio5.glb', ...LUCES] as const;
+/** El cuarto de Yun, lo mismo en las dos calidades, con más o menos detalle. */
+export const CUARTO = alta ? 'cuarto-alta' : 'cuarto';
+const MODELOS = ['palacio.glb', 'yun.glb', 'principe.glb', 'principe-pliegues.webp', 'funcionario.glb', 'palanquin.glb', 'douzi.glb', 'shitou.glb', 'arboles.glb', 'hojas.webp', 'cielo-velo.webp', 'palacio2.glb', 'palacio3.glb', 'palacio5.glb', ...LUCES, `${CUARTO}.glb`, `${CUARTO}-luz.webp`, `${CUARTO}-luz-manana.webp`, `${CUARTO}-luz-atardecer.webp`, `${CUARTO}-luz-noche.webp`] as const;
 export type Archivo = (typeof MODELOS)[number];
 
 /** Parte de la barra que se lleva la descarga. */

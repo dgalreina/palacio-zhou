@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { float, Fn, int, ivec2, Loop, materialColor, mx_noise_float, positionWorld, smoothstep, texture, textureLoad, uniform, vec2 } from 'three/tsl';
 import { plantarArboles } from './arboles';
 import { alta } from './calidad';
+import { CUARTO as CUAL } from './carga';
 import { crearHogueras } from './hogueras';
 import { Cielo } from './cielo';
 import { crearMontes, crearRio } from './fondo';
@@ -11,7 +12,7 @@ import { alumbrar, brilla, HORA, LUZ } from './hora';
 import { cargarMapaDeLuz, cargarModelo, cargarTextura } from './modelos';
 import { crearMuralla } from './muralla';
 import { traerPalanquin } from './palanquin';
-import { ALTURA, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
+import { ALTURA, CUARTO, cubiertas, RECINTO, SALON, SALON_ALTO } from './plano';
 import { guardarLejana, SombraDelSol } from './sombra';
 import { CAMINO, LLANO, MURALLA, terreno } from './terreno.ts';
 
@@ -22,10 +23,15 @@ const RUEDO = 88;
 
 /** Capa de lo que puede dar sombra al sol. Quien vive bajo techo no está en ella. */
 export const CAPA_SOL = 1;
+/** La de lo que da sombra a la luz que entra por la celosía del cuarto de Yun: solo lo suyo y quien ande por allí. */
+export const CAPA_CUARTO = 2;
+/** Lo que hay dentro de ese cuarto, sin la caja ni la celosía. */
+export const ADORNOS_CUARTO = ['cosas-cuarto', 'telas-cuarto', 'metal-cuarto', 'incienso'];
 
 /** Cuánta luz del cielo llega a lo que no está en el mapa de luz. */
-const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.55, muebles: 0.55, armadura: 0.3 };
+const CIELO_POR_MALLA: Record<string, number> = { exterior: 0.8, alero: 0.55, muebles: 0.55, armadura: 0.3, 'alero-cuarto': 0.55, 'celosia-cuarto': 0.4, 'metal-cuarto': 0.4 };
 
+const BAJO_TECHO = new Set(['alero', 'muebles', 'alero-cuarto', 'celosia-cuarto', 'metal-cuarto']);
 const LACADOS = new Set(['laca', 'negro', 'friso', 'seda']);
 const TEJAS = new Set(['canal', 'cobija', 'disco']);
 /** Lo que ocupa mucho y es liso cambia de tono de un sitio a otro, para que no se note que el dibujo se repite. */
@@ -57,7 +63,7 @@ export function ponerBruma({ fog }: THREE.Scene) {
 }
 
 /** Los mapas de luz de un palacio, de todas las horas. */
-async function cargarLuces(cual: 'palacio' | (typeof OTROS)[number]) {
+async function cargarLuces(cual: 'palacio' | (typeof OTROS)[number] | typeof CUAL) {
   // Comprimidas: entre las cuatro ocupan lo que una sin comprimir.
   const [tarde, manana, atardecer, noche] = await Promise.all((['', '-manana', '-atardecer', '-noche'] as const).map((h) => cargarMapaDeLuz(`${cual}-luz${h}.webp`)));
   return alumbrar({ manana, tarde, atardecer, noche });
@@ -68,13 +74,15 @@ async function levantarPalacio(escena: THREE.Scene) {
     velo.wrapS = THREE.RepeatWrapping;
     return new Cielo(velo);
   });
-  const [cielo, luz, palacio, otros, arboles, palanquin] = await Promise.all([
+  const [cielo, luz, palacio, otros, arboles, palanquin, cuarto, luzCuarto] = await Promise.all([
     cielos,
     cargarLuces('palacio'),
     cargarModelo('palacio.glb'),
     Promise.all(OTROS.map(async (cual) => { const [modelo, suLuz] = await Promise.all([cargarModelo(`${cual}.glb`), cargarLuces(cual)]); return { cual, modelo: modelo.scene, suLuz }; })),
     cielos.then(({ luz }) => plantarArboles(luz)),
     cielos.then(({ luz }) => traerPalanquin(luz)),
+    cargarModelo(`${CUAL}.glb`),
+    cargarLuces(CUAL),
   ]);
   escena.backgroundNode = cielo.fondo;
   // Los otros palacios vienen sin dibujos: usan los del nuestro, y así comparten materiales y programas.
@@ -94,7 +102,11 @@ async function levantarPalacio(escena: THREE.Scene) {
   enderezarSuelos(reflejo);
   // El camino pasa justo por el eje y va entero.
   reflejo.getObjectByName('camino')?.removeFromParent();
-  escena.add(palacio.scene, reflejo, ...otros.map((o) => o.modelo), crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(cielo.templado), crearCiudad(cielo.luz), crearRio(cielo.luz), crearMontes(), palanquin, arboles, crearHogueras(cielo.luz));
+  // Al oeste, ese trozo de fachada lo pone el cuarto de Yun, con su puerta abierta.
+  for (const suya of ['fachada-cuarto', 'alero-cuarto']) palacio.scene.getObjectByName(suya)?.removeFromParent();
+  vestirCuarto(cuarto.scene, crudos, luzCuarto, cielo, copias);
+  if (alta) cuarto.scene.add((await import('./incienso')).crearIncienso());
+  escena.add(palacio.scene, reflejo, cuarto.scene, ...otros.map((o) => o.modelo), crearCampo(palacio.scene.getObjectByName('patio') as THREE.Mesh), crearMuralla(palacio.scene), crearHierba(cielo.templado), crearCiudad(cielo.luz), crearRio(cielo.luz), crearMontes(), palanquin, arboles, crearHogueras(cielo.luz));
   return cielo;
 }
 
@@ -346,7 +358,7 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: Cielo
       if (claridad === undefined) {
         material.lightMap = luz; // De qué hora, y con cuánta fuerza, lo lleva src/hora.ts.
       } else {
-        const bajoTecho = grupo === 'alero' || grupo === 'muebles';
+        const bajoTecho = BAJO_TECHO.has(grupo);
         const lacado = bajoTecho && LACADOS.has(original.name);
         material.envMap = lacado ? cielo.templado : cielo.luz;
         material.envMapIntensity = claridad;
@@ -367,6 +379,29 @@ function vestirPalacio(palacio: THREE.Object3D, luz: THREE.Texture, cielo: Cielo
   });
 }
 
+/** Lo que tiñe la madera del palacio para que haga de suelo lacado. */
+const TABLA = new THREE.Color().setRGB(0.72, 0.52, 0.42);
+
+/** El cuarto de Yun viene con sus telas y pinturas; lo demás (laca, bronce, madera…) es lo del palacio, y así comparte sus programas. */
+function vestirCuarto(cuarto: THREE.Object3D, crudos: Map<string, THREE.Material>, luz: THREE.Texture, cielo: Cielo, copias: Copias) {
+  cuarto.name = 'cuarto-yun';
+  const tabla = (crudos.get('madera') as THREE.MeshStandardMaterial).clone();
+  tabla.name = 'c-tabla';
+  tabla.color.multiply(TABLA);
+  cuarto.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.material = o.material.name === tabla.name ? tabla : (crudos.get(o.material.name) ?? o.material);
+  });
+  vestirPalacio(cuarto, luz, cielo, copias);
+  // En alta, las dos caras de cada paño van casi pegadas: que se vea solo la de este lado. En la normal costaría seis programas más,
+  // y lleva una sola hoja (`coser`, en blender/cuarto.py).
+  if (alta) cuarto.getObjectByName('telas-cuarto')!.traverse((o) => o instanceof THREE.Mesh && (o.material.side = THREE.FrontSide));
+  cuarto.traverse((o) => o.layers.enable(CAPA_CUARTO));
+}
+
+const cajaCuarto = new THREE.Box3(new THREE.Vector3(CUARTO.x0, CUARTO.y0, CUARTO.z0), new THREE.Vector3(CUARTO.x1, CUARTO.y1, CUARTO.z1));
+/** Desde más lejos, o desde arriba, por su celosía no se distingue lo que hay dentro. */
+const CUARTO_LEJOS = 18;
+
 /** Desde más lejos, por una puerta no se distinguen los muebles del salón. */
 const MUEBLES_LEJOS = 20;
 const cajaSalon = new THREE.Box3(new THREE.Vector3(SALON.x0, SALON.y0 - 1, SALON.z0), new THREE.Vector3(SALON.x1, SALON_ALTO.cumbre, SALON.z1));
@@ -374,6 +409,12 @@ const enSuMitad = new THREE.Vector3();
 
 /** Los muebles de cada mitad solo se dibujan cerca de su salón: son muchos y casi siempre están tapados. */
 export function guardarMuebles(escena: THREE.Scene, camara: THREE.Vector3) {
+  const cuarto = escena.getObjectByName('cuarto-yun');
+  const seVe = camara.y < CUARTO.y1 && camara.z > CUARTO.z0 && cajaCuarto.distanceToPoint(camara) < CUARTO_LEJOS;
+  for (const cual of ADORNOS_CUARTO) {
+    const suyo = cuarto?.getObjectByName(cual);
+    if (suyo) suyo.visible = seVe;
+  }
   for (const mitad of escena.children) {
     const muebles = mitad.getObjectByName('muebles');
     if (!muebles) continue;

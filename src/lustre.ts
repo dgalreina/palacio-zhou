@@ -31,6 +31,16 @@ const PULIDOS: Record<string, { rugoso: number; fuerza: number }> = {
   placa: { rugoso: 0.3, fuerza: 1 },
   friso: { rugoso: 0.3, fuerza: 0.03 },
   seda: { rugoso: 0.55, fuerza: 0.012 },
+  // Lo del cuarto de Yun.
+  'c-bandas': { rugoso: 0.2, fuerza: 0.038 },
+  'c-biombo': { rugoso: 0.2, fuerza: 0.038 },
+  'c-tabla': { rugoso: 0.16, fuerza: 0.05 },
+  'c-jade': { rugoso: 0.2, fuerza: 0.05 },
+  'c-espejo': { rugoso: 0.1, fuerza: 1 },
+  'c-seda': { rugoso: 0.5, fuerza: 0.016 },
+  'c-carmin': { rugoso: 0.5, fuerza: 0.014 },
+  'c-marfil': { rugoso: 0.6, fuerza: 0.01 },
+  'c-jin': { rugoso: 0.6, fuerza: 0.01 },
   // El suelo rojo de los salones. En alta, laca pulida: se ven en él las llamas y quien está de pie.
   cinabrio: alta ? { rugoso: 0.13, fuerza: 0.06 } : { rugoso: 0.35, fuerza: 0.022 },
 };
@@ -48,13 +58,17 @@ export function quitarLustre(quitar: boolean) {
 export function lustrar(escena: THREE.Scene, fotos: Luces['fotos']) {
   if (!con('lustre')) return;
   const hechos = new Map<THREE.Material, THREE.Material>();
+  // Lo del cuarto de Yun refleja siempre su cuarto. Con el mismo programa: solo cambian las fotos.
+  const suyo = new Set<THREE.Object3D>();
+  escena.getObjectByName('cuarto-yun')!.traverse((o) => suyo.add(o));
+  const deCuarto = { ...fotos, patio: fotos.cuarto, oeste: fotos.cuarto, este: fotos.cuarto };
   escena.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o instanceof THREE.SkinnedMesh) return;
     const original = o.material as THREE.MeshStandardMaterial;
     const pulido = PULIDOS[original.name];
     if (!pulido) return;
     let material = hechos.get(original);
-    if (!material) hechos.set(original, (material = pulir(original, pulido, fotos)));
+    if (!material) hechos.set(original, (material = pulir(original, pulido, suyo.has(o) ? deCuarto : fotos)));
     o.material = material;
     pulidas.push([o, original, material]);
   });

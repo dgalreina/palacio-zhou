@@ -25,9 +25,11 @@ encargó a cientos de sabios y que se terminó en Xianyang hacia ese mismo año.
 Unos 25 años. Su nombre es Yun («nube»); la llaman Zhao Yun, «Yun, la de Zhao», por su reino.
 
 - Es de Handan. De niña conoció allí a Zheng y a Dan, y fueron amigos los tres.
-- Ahora es concubina de Zheng. El niño que conoció ha cambiado: es cortés, distante y desconfiado.
+- Ahora es concubina de Zheng, con rango de *meiren*: la segunda entre sus mujeres. Por encima tiene a la *furen*. El niño que conoció ha cambiado: es cortés, distante y desconfiado.
 - Su reino está en guerra con Qin. Vive en la casa del enemigo y todos lo recuerdan.
 - No se conserva el nombre de ninguna de las mujeres de Zheng, así que inventarla no contradice nada.
+- Zheng todavía no tiene reina. Las fuentes no nombran a ninguna, y en palacio se rumorea quién será. Si hace falta, se puede inventar.
+- La *furen* (inventada, aún sin nombre) duerme arriba, cerca del rey; Yun, abajo y en la otra mitad. *Furen*, *meiren* y *liangren* son rangos auténticos.
 - La maneja quien juega: sus respuestas no están escritas.
 
 ## Dan, príncipe de Yan (histórico; su trato con ella, inventado)
@@ -71,6 +73,18 @@ los soldados y los rumores; de lo que pasa dentro del palacio saben poco, y preg
 - **Lo que esconde Shitou:** está enamorado de Zhao Yun. No se lo dice a nadie y menos a ella: con ella se pone tímido y a
   veces tartamudea; con los demás habla normal.
 - Los nombres son un guiño a los protagonistas de la película «Adiós a mi concubina».
+
+## Quién vive en cada sitio
+
+El plano está en referencias/palacio-distribucion.png (no se sube a git). El reparto es nuestro; la mitad este, un reflejo de la excavada.
+
+- **Mitad oeste, la de la corte.** Arriba: el salón del trono, donde el rey habla con la corte, con la música en el piso alto; el vestidor
+  del rey, y en el ala del oeste el despacho de Shen, el cuarto de Dan y los escribas. Abajo, al sur, de oeste a este: doncellas, otra
+  concubina de menos rango, un cuarto libre, **el de Yun** y el baño de las mujeres. Abajo, al norte: despensas y servicio.
+- **Mitad este, la del rey.** Arriba: su salón privado, su alcoba y los aposentos de la *furen*. Abajo: su baño, sus ropas, la guardia, el tesoro y las armas.
+- **Los otros palacios.** El de poniente: grandes ceremonias, y la reina si llega. El de los despachos: el canciller y los escribas. La casa del norte: invitados.
+- Hay quien interpreta los cinco cuartos de abajo como dormitorios de las mujeres del rey y un baño con chimenea; no es seguro.
+- A un rehén no lo alojarían tan cerca del salón del trono: licencia nuestra.
 
 ## El peligro
 

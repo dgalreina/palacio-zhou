@@ -1,5 +1,6 @@
 import type { Quien } from '../servidor/personas';
 import { CAMINO, MURALLA, PATIO, PUERTA, terreno } from './terreno.ts';
+import { HUECO, trazarCuarto } from './cuarto.ts';
 import { palacio2 } from './palacio2.ts';
 import { palacio3 } from './palacio3.ts';
 import { palacio5 } from './palacio5.ts';
@@ -113,10 +114,19 @@ const COLUMNAS = {
 
 // --- La terraza y sus galerías -----------------------------------------------------
 
+/** Lo que en la mitad del este sigue macizo donde, al oeste, está el cuarto de Yun. */
+let relleno: Pieza;
+
 function terraza() {
   const alto: Rango = [0, TERRAZA];
   const { sur, hastaU, norte, desdeN, hastaN, y } = PORCHE;
-  bloque('oculta', [0, ANCHO_NORTE], alto, [sur, norte]);
+  const [[c0, c1], [, fondo]] = HUECO;
+  bloque('oculta', [0, c0], alto, [sur, norte]);
+  bloque('oculta', [c1, ANCHO_NORTE], alto, [sur, norte]);
+  bloque('oculta', [c0, c1], alto, [fondo, norte]);
+  // Al oeste, aquí está el cuarto de Yun.
+  bloque('oculta', [c0, c1], alto, [sur, fondo]);
+  relleno = mitad.piezas.at(-1)!;
   bloque('oculta', [hastaU, ANCHO_NORTE], alto, [0, sur]);
   bloque('oculta', [0, desdeN], alto, [norte, FONDO]);
   bloque('oculta', [hastaN, ANCHO_NORTE], alto, [norte, FONDO]);
@@ -135,7 +145,11 @@ function terraza() {
     suelo('ladrillo', u, v, y);
     // Un candil entre puerta y puerta: ahí debajo no llega el sol.
     for (let i = 1; i < puertas.length; i++) mitad.candiles.push({ x: X((puertas[i - 1] + puertas[i]) / 2), y: y + 1.75, z: Z(pared), dx: 0, dz: -s });
-    if (s < 0) fachada([u[0], pared], [u[1], pared], y, TERRAZA - 0.4, puertas);
+    if (s < 0) {
+      fachada([u[0], pared], [u[1], pared], y, TERRAZA - 0.4, puertas);
+      // El trozo del cuarto de Yun va aparte: solo se ve en la mitad del este.
+      mitad.fachadas.at(-1)!.aparte = [X(18.725), X(25.625)];
+    }
     else fachada([u[1], pared], [u[0], pared], y, TERRAZA - 0.4, puertas);
     const filo = borde - s * 0.2;
     hilera([u[0] + 0.2, filo], [u[1] - 0.2, filo], y, TERRAZA - 0.4 - y, sitios, 0.17);
@@ -628,6 +642,13 @@ export const rodeo: Pieza[] = [PALANQUIN].map(({ x, z, vara }) => {
 
 /** Dónde están clavadas las antorchas del patio (src/hogueras.ts). */
 export const HOGUERAS: [x: number, z: number][] = [[-6.6, -4.5], [6.6, -4.5], [-6.6, 25], [6.6, 25]];
+/** El cuarto de Yun, abajo, en la mitad del oeste. */
+export const CUARTO = trazarCuarto();
+/** Metros que faltan para llegar a él; dentro, cero. */
+export const hastaCuarto = ({ x, y, z }: { x: number; y: number; z: number }) =>
+  y > CUARTO.y1 || y < CUARTO.y0 - 1.2 ? Infinity : Math.hypot(Math.max(CUARTO.x0 - x, 0, x - CUARTO.x1), Math.max(CUARTO.z0 - z, 0, z - CUARTO.z1));
+/** ¿Está dentro, o en su puerta? */
+export const enCuarto = (p: { x: number; y: number; z: number }) => hastaCuarto(p) < 0.3;
 const antorchas = HOGUERAS.map(([x, z]): Pieza => ({ forma: 'oculta', x0: x - 0.24, x1: x + 0.24, z0: z - 0.24, z1: z + 0.24, y0: terreno(x, z) - 0.2, y1: terreno(x, z) + 1.9, dejaVer: true }));
 
 /** La clepsidra, en el salón principal del oeste (src/clepsidra.ts): entre las dos puertas del sur, de cara al salón. */
@@ -656,8 +677,10 @@ const vecinos = [palacio2, palacio3, palacio5];
 const andas = palanquin();
 /** Lo que ocupa el palanquín en su sitio. Al salir, src/andas.ts lo quita de en medio, y al volver lo pone. */
 export const posado: Pieza[] = [...andas, ...rodeo];
-export const piezas: Pieza[] = [...mitad.piezas, ...mitad.piezas.map(espejo), ...vecinos.flatMap((p) => p.piezas), ...arboles.map(tronco), ...andas, ...antorchas, clepsidra, ...muralla()];
+export const piezas: Pieza[] = [...mitad.piezas.filter((p) => p !== relleno), ...CUARTO.piezas, ...mitad.piezas.map(espejo), ...vecinos.flatMap((p) => p.piezas), ...arboles.map(tronco), ...andas, ...antorchas, clepsidra, ...muralla()];
 /** Las escaleras que suben a las terrazas, y las rampas al piso alto, de punta a punta: un paso antes del primer peldaño y otro después del último. */
+/** Pasa de sus paredes, donde no se puede estar: así dentro la luz es la de un interior y no la de un porche. */
+const CUBIERTO = { x0: CUARTO.x0 - 3, x1: CUARTO.x1 + 3, z0: CUARTO.z0 - 4, z1: CUARTO.z1 + 1, y: CUARTO.y1 };
 const tramos = [mitad, ...vecinos].flatMap((p) =>
   p.escaleras.map(({ eje, sentido, centro, borde, largo, y0, y1 }) => {
     const en = (d: number, y: number) => (eje === 'x' ? { x: borde + sentido * d, y, z: centro } : { x: centro, y, z: borde + sentido * d });
@@ -674,7 +697,7 @@ for (const r of mitad.rampas) {
   tramos.push({ pie: { x: (r.x0 + r.x1) / 2, y: r.y0, z: r.entrada + 0.7 }, cima: { x: r.x1 + 1.1, y: SALON_ALTO.y0, z }, recta: false });
 }
 export const escaleras = [...tramos, ...tramos.filter((t) => t.pie.x > -78).map(({ pie, cima, recta }) => ({ recta, pie: { ...pie, x: -pie.x }, cima: { ...cima, x: -cima.x } }))];
-export const cubiertas = [...techado, ...techado.map(espejo), ...vecinos.flatMap((p) => p.techado)];
+export const cubiertas = [...techado, ...techado.map(espejo), CUBIERTO, ...vecinos.flatMap((p) => p.techado)];
 export const puertas: Puerta[] = [...sol, ...sol.map((p) => ({ ...p, centro: -p.centro }))];
 /** Las rampas, con los candiles de su pared. */
 export const rampas = mitad.rampas.flatMap((r) => {
