@@ -36,14 +36,14 @@ export class Arrastre {
     });
   }
 
-  /** Después de mover el cuerpo. */
-  actualizar() {
+  /** Después de mover el cuerpo. `sentada`, de 0 a 1: entonces no arrastra nada y el ruedo se queda en su sitio. */
+  actualizar(sentada = 0) {
     this.modelo.updateWorldMatrix(true, false);
     for (const p of this.puntos) {
       this.modelo.localToWorld(meta.copy(p.sitio));
       lejos.subVectors(p.punto, meta).setY(0);
       if (!this.colocado || lejos.length() > SALTO) lejos.set(0, 0, 0);
-      p.punto.copy(meta).add(lejos.clampLength(0, p.holgura));
+      p.punto.copy(meta).add(lejos.clampLength(0, p.holgura * (1 - sentada)));
       p.hueso.position.copy(p.hueso.parent!.worldToLocal(meta.copy(p.punto)));
     }
     this.colocado = true;

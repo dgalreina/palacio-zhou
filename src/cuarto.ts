@@ -88,6 +88,8 @@ export function trazarCuarto() {
     /** Donde amanece ella, al pie de su cama, y la cama. */
     despierta: { x: X(enU(0.6)), y: SUELO, z: Z(enV(3.35)) },
     cama: en('cama'),
+    /** El cojín del tocador, y ella encima, mirando al espejo: por delante la falda ocupa más que por detrás. */
+    asiento: { x: en('cojin').x, z: en('cojin').z - 0.06, rumbo: 0 },
     /** De dónde sale la luz de noche. */
     llamas: [{ ...en('arbol'), y: SUELO + 1.45 }, { ...en('candil'), y: SUELO + 0.62 }],
     piezas,

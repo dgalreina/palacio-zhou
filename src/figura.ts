@@ -156,6 +156,9 @@ function velar(gasa: THREE.MeshStandardNodeMaterial) {
 
 /** Lo que se retira de la cámara cada capa de la falda, en metros: lo que la roza (mangas, manos, joyas) queda siempre por encima. */
 const DETRAS: Record<string, number> = { falda: 0.045, gasa: 0.034, hilo: 0.0325, lazo: 0.025 };
+/** Sentada, estos metros menos: tanto metería la falda en el suelo y en el cojín. */
+const RETIRA = uniform(0);
+const RETIRA_SENTADA = 0.032;
 /** El bajo tapa los zapatos desde aquí: por encima no se dibujan, que al levantar el talón atravesarían la tela. */
 const ALTO_ZAPATO = 0.065;
 /** Con el pie en el aire no se dibuja nada: quedaba una rodaja de suela flotando. Alturas del tobillo y de la punta, en metros. */
@@ -166,7 +169,7 @@ const PUNTA_ALTA = [0.095, 0.125] as const;
 function retirar(material: THREE.MeshStandardNodeMaterial, metros: number) {
   const ojo = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz;
   // Los cabos nacen encima de la faja: solo se retiran al dejarla atrás.
-  const cuanto = mix(1, smoothstep(1.07, 0.98, positionGeometry.y), uniform(material.name === 'lazo' ? 1 : 0)).mul(uniform(metros));
+  const cuanto = mix(1, smoothstep(1.07, 0.98, positionGeometry.y), uniform(material.name === 'lazo' ? 1 : 0)).mul(uniform(metros).sub(RETIRA).max(0));
   material.positionNode = positionLocal.add(positionLocal.sub(ojo).normalize().mul(cuanto));
 }
 
@@ -359,11 +362,12 @@ export class Figura {
     });
   }
 
-  /** Tras cada paso: esconde el zapato que va por el aire. */
-  pisar() {
+  /** Tras cada paso: esconde el zapato que va por el aire, y los dos si está sentada encima (`sentada`, de 0 a 1). */
+  pisar(sentada = 0) {
+    RETIRA.value = RETIRA_SENTADA * sentada;
     const alza = (hueso: THREE.Object3D, [de, a]: readonly [number, number]) => THREE.MathUtils.smoothstep(this.modelo.worldToLocal(hueso.getWorldPosition(sitio)).y, de, a);
     for (const { alto, tobillo, punta } of this.zapatos) {
-      if (tobillo && punta) alto.value = ALTO_ZAPATO * (1 - alza(tobillo, TOBILLO_ALTO)) * (1 - alza(punta, PUNTA_ALTA));
+      if (tobillo && punta) alto.value = sentada > 0.1 ? -1 : ALTO_ZAPATO * (1 - alza(tobillo, TOBILLO_ALTO)) * (1 - alza(punta, PUNTA_ALTA));
     }
   }
 

@@ -305,7 +305,7 @@ canvas {
   display: none;
 }
 
-[data-mando] :is(#hablar, #acostarse)::before {
+[data-mando] :is(#hablar, #acostarse, #sentarse)::before {
   content: '✕';
   margin-right: 0.55em;
   color: #9db8f0;
@@ -475,7 +475,8 @@ canvas {
 /* Deja sitio al aviso del modo compatible. */
 /* Hablar con un personaje: abajo en el centro, sin estorbar al mando. */
 #hablar,
-#acostarse {
+#acostarse,
+#sentarse {
   position: fixed;
   z-index: 5;
   left: 50%;
@@ -516,7 +517,8 @@ canvas {
 /* En vertical, a la derecha del mando táctil. */
 @media (any-pointer: coarse) and (orientation: portrait) {
   #hablar,
-  #acostarse {
+  #acostarse,
+  #sentarse {
     left: auto;
     right: calc(24px + env(safe-area-inset-right));
     bottom: calc(76px + env(safe-area-inset-bottom));
@@ -545,6 +547,7 @@ canvas {
 
 #hablar[hidden],
 #acostarse[hidden],
+#sentarse[hidden],
 #aviso[hidden] {
   display: none;
 }

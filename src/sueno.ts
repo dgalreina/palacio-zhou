@@ -56,6 +56,11 @@ export class Sueno {
     window.addEventListener('mando-hablar', () => this.acostarse());
   }
 
+  /** Le ha vencido el sueño, o se está acostando. */
+  get enMarcha() {
+    return !!this.guion;
+  }
+
   private acostarse() {
     if (!this.boton.hidden) this.guion ??= this.dormir();
   }

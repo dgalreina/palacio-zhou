@@ -31,6 +31,7 @@ import { apuntar, porDondeIba, type Gente } from './regreso';
 import { Reloj } from './reloj';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
+import { ponerSentarse } from './sentarla';
 import { Sueno } from './sueno';
 import { Vida } from './vida';
 
@@ -213,6 +214,7 @@ if (iba) {
 /** La partida nueva, y cada mañana, empiezan en su cuarto, al pie de la cama. */
 function despertar() {
   const { x, y, z } = CUARTO.despierta;
+  jugadora.levantarse(true);
   jugadora.grupo.position.set(x, y, z);
   camara.tope = EN_SU_CUARTO;
   camara.suelo = CUARTO.y0;
@@ -272,6 +274,13 @@ function pasarHora(dt: number) {
   RETOQUES[retoque++ % RETOQUES.length]();
 }
 const montes = escena.getObjectByName('montes')!;
+
+/** Junto al cojín de su tocador puede sentarse: a esta distancia. */
+const CERCA_DEL_COJIN = 1.3;
+const sentarse = ponerSentarse(() => {
+  const { x, y, z } = jugadora.grupo.position;
+  return !jugadora.enElSuelo && charlas.hueco && !sueno.enMarcha && Math.abs(y - CUARTO.y0) < 1 && Math.hypot(x - CUARTO.asiento.x, z - CUARTO.asiento.z) < CERCA_DEL_COJIN;
+}, () => jugadora.sentarse(CUARTO.asiento));
 
 const sueno = new Sueno({
   hora: laHora,
@@ -336,6 +345,7 @@ renderer.setAnimationLoop(() => {
   leerMando(dt);
   if (!cargando) {
     sueno.actualizar(dt);
+    sentarse();
     charlas.actualizar(jugadora.grupo.position, dt, jugadora.enMarcha);
   }
   if (!cargando && !sueno.aOscuras) {
@@ -354,7 +364,7 @@ renderer.setAnimationLoop(() => {
   const enCasa = dentro(jugadora.grupo.position);
   camara.tope = enCasa ? EN_SU_CUARTO : Infinity;
   camara.suelo = enCasa ? CUARTO.y0 : undefined;
-  camara.actualizar(jugadora.grupo.position, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
+  camara.actualizar(jugadora.mirada, dt, interlocutor, interlocutor && charlas.corro(enCara!).filter((c) => c !== enCara).map((c) => c.sitio));
   camara.camara.updateMatrixWorld();
   proyeccion.multiplyMatrices(camara.camara.projectionMatrix, camara.camara.matrixWorldInverse);
   vista.setFromProjectionMatrix(proyeccion, camara.camara.coordinateSystem);

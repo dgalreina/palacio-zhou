@@ -4,10 +4,12 @@ import { alturaSuelo, desplazar, ESCALON, type Bloque } from './colisiones';
 import { leerMovimiento } from './entrada';
 import { Figura } from './figura';
 import { Ambiente, type Luces } from './luz';
+import { archivo } from './carga';
 import { cargarModelo } from './modelos';
 import { medir } from './registro';
 import { Colgante, MANGAS, PELO } from './melena';
 import { Parpadeo } from './parpadeo';
+import { Sentada } from './sentada';
 
 const ANDAR = 2.2;
 const DEPRISA = 6.2;
@@ -17,6 +19,19 @@ const CARRERA = 4.5;
 const PASEO = 1.65;
 const RADIO = 0.3;
 const GRAVEDAD = 12;
+/** Segundos que tarda en sentarse y en levantarse, y lo que se deja para llegar al sitio: si algo estorba, se sienta donde pueda. */
+const SE_SIENTA = 1.9;
+const SE_LEVANTA = 1.5;
+const LLEGA = 4;
+/** Lo que baja la cabeza, sentada. */
+const MAS_BAJA = 0.54;
+
+/** Dónde se sienta, y hacia dónde mira sentada. */
+export interface Asiento {
+  x: number;
+  z: number;
+  rumbo: number;
+}
 
 /** La protagonista. El origen del grupo está en los pies y mira hacia +Z. */
 export class Jugadora {
@@ -39,6 +54,12 @@ export class Jugadora {
   private corre = 0;
   private fase = 0;
   private caida = 0;
+  private sentada?: Sentada;
+  /** Dónde está sentada o va a sentarse, lo que lleva yendo, y de 0, de pie, a 1, sentada. */
+  private asiento?: Asiento;
+  private yendo = 0;
+  private baja = 0;
+  private readonly vista = new THREE.Vector3();
   private readonly velocidad = new THREE.Vector3();
   private readonly pedida = new THREE.Vector3();
   private readonly rumbo = new THREE.Vector3();
@@ -53,11 +74,14 @@ export class Jugadora {
   }
 
   private async cargar() {
+    const caida = archivo('yun-sentada.bin');
+    caida.catch(() => {}); // Si falla, se dice al esperarla.
     const { scene, animations } = await cargarModelo('yun.glb');
-    await medir('Preparar a yun', () => this.montar(scene, animations));
+    const sentada = await (await caida).arrayBuffer();
+    await medir('Preparar a yun', () => this.montar(scene, animations, sentada));
   }
 
-  private montar(scene: THREE.Group, animations: THREE.AnimationClip[]) {
+  private montar(scene: THREE.Group, animations: THREE.AnimationClip[], sentada: ArrayBuffer) {
     this.figura = new Figura(scene, this.ambiente, true);
     this.parpadeo = new Parpadeo(scene);
     this.mezclador = new THREE.AnimationMixer(scene);
@@ -76,6 +100,7 @@ export class Jugadora {
     vestirse?.setEffectiveWeight(1);
     this.mezclador.update(0);
     for (const colgante of this.colgantes) colgante.actualizar(1 / 60);
+    this.sentada = new Sentada(scene, sentada);
     vestirse?.stop();
     reposo?.setEffectiveWeight(1);
   }
@@ -83,6 +108,32 @@ export class Jugadora {
   /** Va andando o corriendo porque lo pide quien juega. */
   get enMarcha() {
     return this.pedida.lengthSq() > 0;
+  }
+
+  /** Está sentada, o sentándose, o levantándose. */
+  get enElSuelo() {
+    return !!this.asiento || this.baja > 0;
+  }
+
+  /** Lo que mira la cámara: su sitio, más bajo si está sentada. */
+  get mirada() {
+    return this.vista.copy(this.grupo.position).setY(this.grupo.position.y - MAS_BAJA * this.bajada);
+  }
+
+  private get bajada() {
+    return THREE.MathUtils.smootherstep(this.baja, 0, 1);
+  }
+
+  /** Va hasta allí y se sienta. Se levanta en cuanto quien juega la mueve. */
+  sentarse(asiento: Asiento) {
+    this.asiento = asiento;
+    this.yendo = 0;
+  }
+
+  /** `deGolpe`: sin que se vea, como al amanecer. */
+  levantarse(deGolpe = false) {
+    this.asiento = undefined;
+    if (deGolpe) this.baja = 0;
   }
 
   get rapidez() {
@@ -98,6 +149,7 @@ export class Jugadora {
       .set(lado * cos - frente * sen, 0, -lado * sen - frente * cos)
       .clampLength(0, 1)
       .multiplyScalar(deprisa ? DEPRISA : ANDAR);
+    const mirar = this.acomodarse(dt);
 
     this.velocidad.lerp(this.pedida, 1 - Math.exp(-12 * dt));
     const posicion = this.grupo.position;
@@ -106,7 +158,7 @@ export class Jugadora {
     this.apoyar(alturaPrevia, dt);
     this.animar(dt);
 
-    const hacia = this.enMarcha ? this.pedida : interlocutor && this.rumbo.subVectors(interlocutor, posicion);
+    const hacia = mirar ?? (this.enMarcha ? this.pedida : this.baja > 0 ? undefined : interlocutor && this.rumbo.subVectors(interlocutor, posicion));
     if (hacia) {
       const rumbo = Math.atan2(hacia.x, hacia.z);
       const actual = this.grupo.rotation.y;
@@ -115,9 +167,35 @@ export class Jugadora {
       this.grupo.rotation.y = actual + diferencia * (1 - Math.exp((this.enMarcha ? -10 : -4) * dt));
     }
     for (const colgante of this.colgantes) colgante.actualizar(dt);
-    this.arrastre?.actualizar();
-    this.figura?.pisar();
+    this.arrastre?.actualizar(this.bajada);
+    this.figura?.pisar(this.bajada);
     this.parpadeo?.actualizar(dt);
+  }
+
+  /** Lleva a quien va a sentarse a su sitio y la sienta; si quien juega la mueve, primero se levanta. Devuelve hacia dónde se vuelve. */
+  private acomodarse(dt: number) {
+    if (this.pedida.lengthSq() > 0) this.asiento = undefined;
+    const sitio = this.asiento;
+    if (!sitio) {
+      this.baja = Math.max(0, this.baja - dt / SE_LEVANTA);
+      if (this.baja > 0) this.pedida.setScalar(0);
+      return undefined;
+    }
+    const { position, rotation } = this.grupo;
+    const mira = this.rumbo.set(Math.sin(sitio.rumbo), 0, Math.cos(sitio.rumbo));
+    const [dx, dz] = [sitio.x - position.x, sitio.z - position.z];
+    const falta = Math.hypot(dx, dz);
+    this.yendo += dt;
+    if (this.baja === 0 && falta > 0.05 && this.yendo < LLEGA) {
+      // Más despacio según llega, para no pasarse.
+      this.pedida.set(dx, 0, dz).multiplyScalar(Math.min(1.1, falta * 4 + 0.15) / falta);
+      return falta > 0.3 ? this.pedida : mira;
+    }
+    position.x += dx * Math.min(1, 6 * dt);
+    position.z += dz * Math.min(1, 6 * dt);
+    const gira = Math.abs(Math.atan2(Math.sin(sitio.rumbo - rotation.y), Math.cos(sitio.rumbo - rotation.y)));
+    if (this.baja > 0 || (gira < 0.06 && this.anda < 0.05)) this.baja = Math.min(1, this.baja + dt / SE_SIENTA);
+    return mira;
   }
 
   /** Mezcla reposo, andar y correr según la velocidad. */
@@ -142,6 +220,7 @@ export class Jugadora {
       accion.time = this.fase * accion.getClip().duration;
     }
     this.mezclador.update(dt);
+    this.sentada?.aplicar(this.bajada);
   }
 
   /** Luz ambiente que recibe: plena en el patio y tenue bajo techo. */
