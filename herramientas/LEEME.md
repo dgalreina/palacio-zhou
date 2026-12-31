@@ -22,6 +22,8 @@ cerrar solo lo que se haya abierto. Si se añade un archivo a public/modelos hay
 | `puntos.py` | Los puntos de una cara en una foto |
 | `cara.py` | Con los puntos del retrato y los de la cabeza, escribe `blender/retratos/QUIEN.json`. Con `--mirar`, solo compara |
 | `lado.py` | Añade la foto de perfil, con los puntos puestos a mano |
+| `tres_vistas.py` | Mide una cara con tres fotos: frente, tres cuartos y perfil. Ejemplo, `ejemplos/miying.json` (sus rutas son de la carpeta temporal: cambiarlas) |
+| `topografia.py` | (Blender) La cabeza en arcilla y en alambre desde cinco sitios, para ver si es una cara humana antes de mirar la piel |
 | `ejemplos/` | Cómo se midió a Yun con tres fotos |
 | `fotos.mjs` | Un personaje en el juego: cara, cuerpo y espalda, en gris o en su sitio, quieto o andando |
 | `sitio.mjs` | Un sitio del juego a cualquier hora y, con `--mide`, fps y programas |

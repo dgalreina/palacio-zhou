@@ -37,3 +37,9 @@ alrededores-mapa.png, alrededores-dibujo.png: propuesta para los alrededores (pa
 originales/: las imágenes de OpenAI tal como salieron, sin comprimir, por personaje o por tema. De ellas salen las de blender/retratos y
   blender/texturas. Los textos con que se pidieron están en guias/encargos, con los mismos nombres.
 despacho-shen-oscuro.png, despacho-shen-claro.png: el despacho de Shen (cuarto 9), dibujado con OpenAI en dos paletas (30-12-2026), el usuario eligió la clara.
+
+furen/: referencias para la furen, Mi Ying (buscadas el 2026-12-31). Verde jade y azul oscuro, pesada y ceremonial (lo eligió el usuario).
+  chu-pintura-dama.jpg: pintura en seda de Chu, dama con dragón y fénix (Chenjiadashan, Changsha; Wikimedia Commons).
+  mashan-bordado.jpg: detalle de bordado sobre gasa de la tumba Mashan 1, de Chu (Commons, «Chinese silk, 4th Century BC.JPG»).
+  jade-colgante-huang.jpg: colgante de jade en arco, 400-300 a. C. (Cleveland Museum of Art, 1952.578, acceso abierto).
+furen-dibujo.png: Mi Ying, dibujada con OpenAI (aprobado el 2026-12-31): vestido de estampado denso verde azulado, filo de la misma tela, mangas cerradas en la muñeca, un solo colgante de jade, pelo suelto atado bajo con anillo de jade. Es la que se modela.

@@ -1,5 +1,5 @@
 // Fotos de un personaje dentro del juego, siempre con las mismas tomas:
-//   node herramientas/fotos.mjs yun|dan|shen|douzi|shitou carpeta [--gris] [--calidad alta] [--hora manana] [--anda]
+//   node herramientas/fotos.mjs yun|dan|shen|douzi|shitou|miying carpeta [--gris] [--calidad alta] [--hora manana] [--anda]
 // Con el juego en marcha (npx vite --port 5187 --strictPort). `--gris`: solo él, con fondo gris y luz pareja, como los retratos, para
 // ponerlos lado a lado con lamina.py. Sin eso, en su sitio y con la luz del juego. `--anda`: doce fotos seguidas andando, de lado y de frente.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -21,12 +21,12 @@ await pagina.waitForFunction(() => window.juego && document.getElementById('carg
 const fotos = await pagina.evaluate(async ({ quien, gris, anda }) => {
   const J = window.juego;
   for (const k of ['palanquin', 'salida', 'ronda', 'vida', 'encuentro', 'reloj']) J[k].actualizar = () => {};
-  const persona = { yun: J.jugadora, dan: J.gente[0], shen: J.gente[1], douzi: J.mozos[0], shitou: J.mozos[1] }[quien];
+  const persona = { yun: J.jugadora, dan: J.gente[0], shen: J.gente[1], douzi: J.mozos[0], shitou: J.mozos[1], miying: J.quietos[0] }[quien];
   const { grupo } = persona;
   const fotogramas = (n) => new Promise((ya) => { const f = () => (n-- ? requestAnimationFrame(f) : ya()); f(); });
   const sitio = { x: -20, y: 0, z: -4 };
   if (persona !== J.jugadora) {
-    for (const p of [...J.gente, ...J.mozos]) p.ausente = p !== persona;
+    for (const p of [...J.gente, ...J.mozos, ...J.quietos]) p.ausente = p !== persona;
     persona.atiende = false;
     const mirar = persona.mirarDesde.bind(persona);
     persona.mirarDesde = (...x) => { mirar(...x); grupo.visible = true; };

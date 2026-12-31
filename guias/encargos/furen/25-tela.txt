@@ -1,0 +1,8 @@
+The first image is a scan of a silk cloth. The second is the painting of the robe made of that same cloth. Redraw the cloth scan so that it matches the painting better. Same kind of image: the silk laid perfectly flat, photographed straight from above, no folds, no wrinkles, no seams, no trim, no perspective, no vignette, perfectly even shadowless lighting, sharp, filling the whole square edge to edge. SEAMLESS TILEABLE TEXTURE: the design continues perfectly from the right edge to the left edge and from the bottom edge to the top edge.
+
+What changes from the first image:
+- The cloud scrolls are SMALLER and closer together, about 60 percent of their size there, more varied and irregular: small lobed clouds, hooks, spirals, little knots, short broken tendrils; still thin worn outlines, ochre, some of them brick red or dull brown-red.
+- FIVE pheasants, each a little LARGER than there, spread evenly over the whole square and never in a grid, each in a different pose, some facing left and some right. They stand out clearly from the ground: solid brick red head, neck, shoulder and tail feathers, pale sand breast with small scales, long tail of several narrow parallel red and pale ochre feathers.
+- The ground is a deeper, more saturated TEAL blue-green, as in the painting, with a few soft darker and browner patches. Not grey.
+
+Keep the very fine almost invisible weave. Palette only: deep teal, brick red, ochre, pale sand. Antique and matte. No bright gold, no black outlines, no text, no border, no other motifs.

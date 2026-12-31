@@ -14,7 +14,7 @@ import { crearManiqui } from './maniqui';
 import { claridadEn } from './escena';
 import { Ambiente, type Luces } from './luz';
 import type { Archivo } from './carga';
-import { Colgante, MANGAS, PELO_DAN } from './melena';
+import { Colgante, MANGAS, PELO, PELO_DAN } from './melena';
 import { cargarModelo, cargarTextura } from './modelos';
 import { medir } from './registro';
 import { Parpadeo } from './parpadeo';
@@ -108,7 +108,7 @@ export class Personaje {
   private readonly eje = new THREE.Vector3();
 
   constructor(
-    { modelo, x, y, z, giro }: Puesto,
+    { modelo, x, y, z, giro }: Omit<Puesto, 'quien'>,
     luces: Luces,
     private readonly rutas: Rutas,
   ) {
@@ -133,14 +133,19 @@ export class Personaje {
   }
 
   private montar(modelo: string, scene: THREE.Group, animations: THREE.AnimationClip[], pliegues?: THREE.Texture) {
-    this.figura = new Figura(scene, this.ambiente, false, pliegues);
+    // Va maquillada y con la ropa de ella: su pelo y sus mangas los mueve la inercia.
+    const dama = modelo === 'miying';
+    this.figura = new Figura(scene, this.ambiente, dama, pliegues);
     for (const nombre of ['mixamorigNeck', 'mixamorigHead']) {
       const hueso = scene.getObjectByName(nombre);
       if (hueso) this.mirada.push(hueso);
     }
     this.mezclador = new THREE.AnimationMixer(scene);
     const separadas = animations.find(({ name }) => name === 'Separadas');
-    for (const clip of animations) if (clip !== separadas) this.mezclador.clipAction(clip).play();
+    for (const clip of animations) {
+      if (dama) clip.tracks = clip.tracks.filter((pista) => !/(Melena|Manga(Left|Right)|Arrastre)\d/.test(pista.name));
+      if (clip !== separadas && (!dama || clip.name === 'Reposo')) this.mezclador.clipAction(clip).play();
+    }
     // En su postura desde ya: la tela se ajusta a ella al cargar.
     this.mezclador.update(0);
     this.grupo.add(this.arrimo.add(scene));
@@ -158,7 +163,7 @@ export class Personaje {
       this.gestos = new Gestos(this.huesos, this.grupo, VIVEZA[modelo]);
       this.mangas = new Mangas(scene, this.huesos);
     }
-    else this.andar = new Andar(scene, this.huesos);
+    else if (!dama) this.andar = new Andar(scene, this.huesos);
     if (separadas && this.andar instanceof Paso) this.sentarse = new Sentarse(this.huesos, this.grupo, this.andar.tela);
     const mesa = RONDA.find((p) => p.deRodillas);
     // Donde queda ya arrimado.
@@ -171,7 +176,18 @@ export class Personaje {
     else this.manos = new Manos(scene, this.huesos, this.grupo);
     this.parpadeo = new Parpadeo(scene);
     if (EXPRESIVO[modelo]) this.expresion.rostro = new Rostro(scene, EXPRESIVO[modelo], PROPIAS[modelo]);
-    this.melena = [...PELO_DAN, ...MANGAS].map((caida) => new Colgante(scene, caida));
+    this.melena = [...(dama ? PELO : PELO_DAN), ...MANGAS].map((caida) => new Colgante(scene, caida));
+    // Un vistazo a la postura en que se cosió la ropa, para aprender cómo cuelga cada cosa.
+    const vestirse = dama ? animations.find(({ name }) => name === 'Vestirse') : undefined;
+    if (vestirse) {
+      this.mezclador.stopAllAction();
+      this.mezclador.clipAction(vestirse).play();
+      this.mezclador.update(0);
+      for (const cae of this.melena) cae.actualizar(1 / 60);
+      this.mezclador.stopAllAction();
+      for (const clip of animations) if (clip.name === 'Reposo') this.mezclador.clipAction(clip).play();
+      this.mezclador.update(0);
+    }
   }
 
   /** Hacia dónde tiene vuelta la cara. */

@@ -105,6 +105,25 @@ arrugas; no se pintan pliegues encima.
 - Las telas, de una muestra con textura de foto (`encargos/telas`): vista plana, luz pareja, que se repita. Con poca escala o contraste quedan de plástico.
 - Quitar el cuerpo que no se ve (`recortar_cuerpo`), aligerar al final y dejar la cara entera.
 - Las manchas negras que salgan en las capturas de Blender pueden ser del visor: mirar en el juego.
+- El talle se mide sin los brazos (`sin_brazos`, en `blender/faisanes.py`): con ellos, los codos ensanchan la faja y sacan una esquina a la falda.
+- El pelo por detrás de la oreja se cose sobre la cabeza sin orejas (`tocado.Orejas(...).craneo`); si no, el paño muerde la oreja.
+- Si la oreja abulta, se gira entera hacia la cabeza por donde nace (`orejas`, en `cascada.py`): aplastada, sale en aleta dentada. Y si asoma por el pelo, se aparta el paño (`libra`),
+  nunca se mete la carne: dejaba un surco en la sien y dientes sobre la oreja. Se comprueba sin pelo, con `topografia.py`.
+- **Mejilla, mandíbula y cuello, en curvas largas.** Los bollos y la «cara de alien» salían de ensanchar y estrechar por franjas, y la bola del cuello, de hundir la piel bajo la ropa y de
+  pegarla al cuello de serie. Lo que se suaviza es el desplazamiento respecto a la cara de serie (`alisar`, en `miying.py`), nunca la malla: ella ya tiene bien los párpados y los labios.
+  Donde la piel atraviese un cuello de tela, se borra la que no se ve (`quitar_tapado`), no se hunde. Y el alambre se mira en los cuadrados de la malla gruesa: en triángulos no se ve por dónde van las líneas.
+- **Rasgos dobles** (dos rayas en la nariz, pestañas sobre el párpado): el retrato proyectado no cae sobre la malla. Se compara el lienzo con la malla vista de frente, en
+  milímetros, y se dobla la imagen, no la cara (`casar`, en `miying.py`): surco de las aletas, borde de los párpados y unión de los labios.
+- **Pelo que parece un casco:** se mide lo que se separa del cráneo. En la raya, 1 a 3 mm; el volumen, hacia los lados y abajo (a Mi Ying le sobraban 30 mm arriba). De perfil,
+  si es mucho, baja recto de la nuca a la espalda (`RECTO`, en `cascada.py`), sin seguir el cuello. Se prueba también con la cabeza girada.
+- **La topografía de la cara se mira antes que la piel:** en arcilla y en alambre, sin textura ni pelo, de frente, tres cuartos, perfil, desde arriba y desde abajo, al lado de la
+  de serie de MPFB (`herramientas/topografia.py`). Ceja, cuenca, párpados que abrazan el globo, pómulo y ni un bulto. La cara de serie ya es humana: se dobla lo justo. En Mi Ying
+  la rompían la hondura de cada punto sacada de la foto de lado (hundía las mejillas hasta 17 mm: cara de cuña), unos ojos anchos y planos y los retoques a mano en el perfil. Ahora
+  `moldear` y `parpados`, en `blender/miying.py`, hacen un solo movimiento liso y giran el párpado sobre un globo redondo; así no le hace falta `redondear.mjs`.
+- **La ropa se cae con el brazo dentro** y se comprueba cortándola: si el molde de la manga se pone a ojo, el brazo queda fuera y, como luego no se dibuja, nadie lo ve, pero la manga
+  parece hueca. En `blender/faisanes.py`, `abombar` la corta alrededor del brazo (`CUELGA`, `ABRE`) y `apoyar` la posa en él.
+- Lo rígido que cuelga de la falda (jades) lleva un solo peso por pieza (`rigido`, en `blender/faisanes.py`): con el de cada punto se dobla como goma al andar.
+- `ajuar.despegar_cuello` está medido para el escote de Yun: en Mi Ying abría un tajo en el pecho, y `blender/miying.py` devuelve la túnica a su sitio después.
 
 ### 8. Sacar el modelo y mirarlo
     blender -b --python blender/NUEVO.py -- --glb public/modelos/NUEVO.glb --capturas carpeta     (en los porteadores, además, --quien)
@@ -112,6 +131,11 @@ arrugas; no se pintan pliegues encima.
 
 `--solo-cara` ahorra tiempo mientras se ajusta la cara, donde lo haya. Apuntar la línea `BOCA` que escribe: hace falta en el paso 9.
 Si de lado o desde arriba los labios hacen pico, `blender/redondear.mjs` con sus medidas en `PERSONAS` (Yun y Dan lo necesitan siempre).
+
+El material de las pestañas tiene que llevar `eyelash` en el nombre: por ahí las busca `src/parpadeo.ts`, y si no, no bajan con el párpado.
+Una piel muy pálida se prueba al sol del juego antes de darla por buena: con la luz de Blender parecía bien y en el patio salía quemada.
+Mi Ying: `blender -b --python blender/miying.py -- --glb public/modelos/miying.glb` (sin `redondear.mjs`: sus labios ya salen redondos). Su ropa está en `blender/faisanes.py` y su pelo, en
+`blender/cascada.py`.
 
 Qué mirar, siempre de cerca y por este orden: ojos, boca, nacimiento del pelo, orejas, cuello, puños, manos, bajo y espalda. A contraluz y de noche también.
 Enseñar al usuario una lámina con el retrato y el modelo, de frente y de lado, y decirle lo que aún se distingue.

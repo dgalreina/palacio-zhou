@@ -27,7 +27,7 @@ import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { delDia, PRISA, PUESTA } from './momentos';
-import { CUARTO, DESPACHO, enCuarto, escaleras, INICIO, personajes, piezas, porteadores, rodeo } from './plano';
+import { CUARTO, DESPACHO, enCuarto, escaleras, INICIO, figurantes, personajes, piezas, porteadores, rodeo } from './plano';
 import { compartir, traida } from './partida';
 import { apuntar, porDondeIba, type Gente } from './regreso';
 import { Reloj } from './reloj';
@@ -78,7 +78,9 @@ const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
 /** Los del palanquín. */
 const mozos = porteadores.map((puesto) => new Personaje(puesto, luces, rutas));
 const todos = [...gente, ...mozos];
-for (const { grupo, cosas } of todos) escena.add(grupo, cosas);
+/** Los que solo están: ni hablan ni andan todavía. */
+const quietos = figurantes.map((puesto) => new Personaje(puesto, luces, rutas));
+for (const { grupo, cosas } of [...todos, ...quietos]) escena.add(grupo, cosas);
 await traida; // Lo que recuerdan se lee al crearlos.
 const charlas = new Charlas();
 /** En el orden de `todos`. */
@@ -90,8 +92,8 @@ const vida = new Vida(gente[0], tratos[0], piezas, laHora);
 /** Lo que hace cada uno, en el orden de `gente`: Dan va a su aire y Shen hace su ronda. */
 const ronda = new Ronda(gente[1], tratos[1], rutas, piezas, laHora);
 const vidas = [vida, ronda];
-for (const p of todos) p.caminante.otros = todos.filter((q) => q !== p).map((q) => q.grupo.position);
-const bloques = [...piezas, ...todos.map((p) => p.caminante.bloque)];
+for (const p of todos) p.caminante.otros = [...todos.filter((q) => q !== p), ...quietos].map((q) => q.grupo.position);
+const bloques = [...piezas, ...[...todos, ...quietos].map((p) => p.caminante.bloque)];
 const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
@@ -117,7 +119,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, citara, renderer, piezas: bloques, gente, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, citara, renderer, piezas: bloques, gente, quietos, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -156,7 +158,7 @@ function tandas() {
 
 /** Dibuja una vez todo el palacio, también lo que no se ve, para que nada aparezca tarde ni dé tirones. */
 async function prepararTodo() {
-  const [cielo] = await Promise.all([palacio, jugadora.lista, ...todos.map((p) => p.lista)]);
+  const [cielo] = await Promise.all([palacio, jugadora.lista, ...[...todos, ...quietos].map((p) => p.lista)]);
   // Antes que nada: src/lustre.ts tiene que pulirla como a los demás muebles.
   const clepsidra = new Clepsidra(escena.getObjectByName('muebles')!, charlas.altavoz);
   ponerHora(reloj.minuto);
@@ -170,7 +172,7 @@ async function prepararTodo() {
   avanzar(0.68, 'Tejiendo sedas y puliendo la laca');
   lustrar(escena, luces.fotos);
   escena.traverse((o) => o.layers.enable(CAPA_SOL));
-  for (const p of todos) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
+  for (const p of [...todos, ...quietos]) p.grupo.traverse((o) => o.layers.disable(CAPA_SOL));
   // Lo de dentro del cuarto de Yun está bajo techo: el sol no lo dibuja otra vez.
   for (const cual of [...ADORNOS_CUARTO, ...ADORNOS_DESPACHO]) escena.getObjectByName(cual)?.traverse((o) => o.layers.disable(CAPA_SOL));
   for (const g of personas) g.traverse((o) => o.layers.enable(CAPA_CUARTO));
@@ -203,7 +205,7 @@ async function prepararTodo() {
   for (const o of ocultables) o.frustumCulled = true;
   return { cielo, clepsidra };
 }
-const personas = [jugadora.grupo, ...todos.map((p) => p.grupo)];
+const personas = [jugadora.grupo, ...[...todos, ...quietos].map((p) => p.grupo)];
 const { cielo, clepsidra } = await prepararTodo();
 /** Lo que se aleja la cámara en su cuarto, y desde dónde la mira al despertar: del lado por el que entra el sol, con la cama detrás. */
 const EN_SU_CUARTO = 3.4;
@@ -416,6 +418,11 @@ renderer.setAnimationLoop(() => {
     p.mirarDesde(camara.camara, vista);
     p.actualizar(jugadora.grupo.position, dt, vidas[i] ? vidas[i].animo() : palanquin.animo(i - vidas.length));
   });
+  for (const p of quietos) {
+    p.mirarDesde(camara.camara, vista);
+    p.atiende = jugadora.grupo.position.distanceTo(p.grupo.position) < 4;
+    p.actualizar(jugadora.grupo.position, dt);
+  }
   // A quien no puede seguir porque ella está en medio, que se lo diga.
   todos.forEach((p, i) => {
     esperas[i] = p.caminante.estorbado ? esperas[i]! - dt : 0;

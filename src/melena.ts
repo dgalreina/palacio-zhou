@@ -254,8 +254,13 @@ export class Colgante {
   /** Lo que sobresale la capa de fuera, la gasa de ella o el manto de él, alrededor del cuerpo. */
   private medirFalda() {
     const bulto = new Float32Array(RUMBOS * PISOS);
+    // Quien no lleva gasa ni manto, como Mi Ying, tiene la falda por fuera.
+    let capa = /^falda$/;
     this.modelo.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || !/^(gasa|manto)$/.test((o.material as THREE.Material).name)) return;
+      if (o instanceof THREE.Mesh && /^(gasa|manto)$/.test((o.material as THREE.Material).name)) capa = /^(gasa|manto)$/;
+    });
+    this.modelo.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !capa.test((o.material as THREE.Material).name)) return;
       const p = o.geometry.getAttribute('position');
       const { skinIndex, skinWeight } = o.geometry.attributes;
       // Las mangas del manto son de la misma pieza: no cuentan.

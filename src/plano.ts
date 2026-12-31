@@ -89,6 +89,9 @@ export const personajes: Puesto[] = [
   { quien: 'shen', modelo: 'funcionario', x: -3.4, y: terreno(-3.4, 12.6), z: 12.6, giro: 0.35 },
 ];
 
+/** Quien ya tiene modelo y todavía no voz ni vida: está ahí de pie. Mi Ying, sola arriba, en la terraza del este, ante el salón de ese lado. */
+export const figurantes: Omit<Puesto, 'quien'>[] = [{ modelo: 'miying', x: -CENTRO_SALON.x, y: TERRAZA, z: -23, giro: 0 }];
+
 /** El palanquín espera posado a la derecha del camino, de cara al sur. Sus medidas son las de blender/palanquin.py. */
 export const PALANQUIN = { x: 4.6, z: 11.2, medio: { x: 0.45, z: 0.67 }, alto: 1.28, vara: { x: 0.487, r: 0.037, largo: 2.16 } };
 

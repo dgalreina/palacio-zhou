@@ -44,6 +44,16 @@ Unos 25 años. Es el joven del salón.
   cuándo se ausenta el rey), pero le cuesta pedírselo porque la pondría en peligro.
 - Según cómo le hable ella, se abre, disimula o miente.
 
+## Mi Ying (羋瑛), la *furen* (inventada)
+
+La primera de las mujeres de Zheng. De Chu; *Mi* es el clan real de ese reino. Todavía no tiene ficha ni modelo.
+
+- Es muy guapa y lo sabe. Lista.
+- Tiene mucho miedo de no llegar a reina y perder aquello por lo que ha luchado. Carga con la presión de su familia y de cuanto la rodea, y por eso a veces es mala.
+- Más adelante se descubre que no lo es tanto: son las circunstancias.
+- Su pasado es duro y está por escribir.
+- Vive arriba, cerca del rey. Tiene dos doncellas (por crear).
+
 ## Shen, intendente del palacio (inventado)
 
 45 años. El funcionario que entra y sale de palacio.

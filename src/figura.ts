@@ -298,7 +298,7 @@ function programable(material: THREE.MeshStandardMaterial, maquillada: boolean, 
       nuevo.normalScale.multiplyScalar(1.5);
       seca = 0.14;
     }
-    if (/^(principe|yun)/.test(nuevo.name)) nuevo.grasa = 0.55; // Con el brillo entero salía gris y de cera.
+    if (/^(principe|yun|miying)/.test(nuevo.name)) nuevo.grasa = 0.55; // Con el brillo entero salía gris y de cera.
     if (CAMPESINA.test(nuevo.name)) {
       nuevo.grasa = 0.4;
       seca = 0.1;

@@ -35,7 +35,7 @@ interface Cara {
   cerrada?: boolean;
 }
 const DAN: Cara = { sube: 0, adelanta: 0, estrecha: 1 };
-const CARAS: Record<string, Cara> = { principe: { sube: 0.0018, adelanta: -0.0145, estrecha: 0.878, dientes: 1.26, cerrada: true }, funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 }, douzi: { sube: 0.1629, adelanta: -0.0045, estrecha: 0.849 }, shitou: { sube: 0.0328, adelanta: -0.005, estrecha: 0.885 } };
+const CARAS: Record<string, Cara> = { principe: { sube: 0.0018, adelanta: -0.0145, estrecha: 0.878, dientes: 1.26, cerrada: true }, funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 }, douzi: { sube: 0.1629, adelanta: -0.0045, estrecha: 0.849 }, shitou: { sube: 0.0328, adelanta: -0.005, estrecha: 0.885 }, miying: { sube: 0.0941, adelanta: 0.0135, estrecha: 1.222, cerrada: true } };
 
 type Puntos = Pick<THREE.BufferAttribute, 'count' | 'getX' | 'getY' | 'getZ'>;
 function llevar(g: THREE.BufferGeometry, { sube, adelanta, estrecha }: Cara): Puntos {
