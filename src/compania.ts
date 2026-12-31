@@ -111,6 +111,10 @@ const HARTO = 90;
 const AGUARDA = 120;
 const LA_BUSCA = 20;
 const PERDIDA = 45;
+/** Por dónde ha pasado ella: cada cuánto se apunta un punto, cuántos se guardan y a cuánto de uno ya va por su rastro. */
+const PISADA = 0.4;
+const PISADAS = 200;
+const EN_EL_RASTRO = 1.2;
 
 /** Ir detrás de ella adonde vaya. */
 export class Escolta {
@@ -124,6 +128,8 @@ export class Escolta {
   private apartado = false;
   private apartandose = false;
   private alUmbral = false;
+  /** Lo que ella ha andado: por ahí se puede pasar, y no hay que buscar camino (en lo alto de una escalera no salía). */
+  private rastro: Punto[] = [];
 
   /** `deja`: a cuánto se queda de ella. `cede`: si la siguen dos, es él quien se hace a un lado. `deprisa`: lo más ligero que va; o cómo lo decide, si sabe correr. */
   constructor(
@@ -137,6 +143,7 @@ export class Escolta {
 
   empezar() {
     this.meta = undefined;
+    this.rastro = [];
     this.alUmbral = false;
     if (typeof this.deprisa !== 'number') this.deprisa.empezar();
     this.corrige = this.parados = this.aguarda = this.perdida = 0;
@@ -150,6 +157,7 @@ export class Escolta {
     const haciaElla = Math.atan2(ella.x - x, ella.z - z);
     this.parados = calla && rapidez < 0.3 ? this.parados + dt : 0;
     if (ella.y < (caminante.minimo ?? SUELO_MINIMO) || caminante.veda(ella)) {
+      this.rastro = [];
       const { umbral } = this;
       if (umbral && Math.hypot(umbral.x - x, umbral.y - y, umbral.z - z) > 0.4 && caminante.veda(ella)) {
         if (!this.alUmbral) void caminante.ir(umbral, umbral.giro);
@@ -163,6 +171,7 @@ export class Escolta {
     }
     this.aguarda = 0;
     this.alUmbral = false;
+    this.apuntar(ella);
     if (this.apartandose && caminante.andando && lejos < this.deja + 2) return 'sigue';
     this.apartandose = false;
     if (lejos < this.deja + (caminante.andando ? 0 : ARRANCA)) {
@@ -184,9 +193,23 @@ export class Escolta {
     if (this.corrige > 0 || this.buscando || (meta && caminante.andando && Math.hypot(ella.x - meta.x, ella.y - meta.y, ella.z - meta.z) < MOVIDA)) return 'sigue';
     this.corrige = CORRIGE;
     this.meta = { x: ella.x, y: ella.y, z: ella.z };
+    // Si está en su rastro, por él, desde lo más adelante que le quede a mano.
+    for (let k = this.rastro.length - 1; k >= 0; k--) {
+      const p = this.rastro[k]!;
+      if (Math.abs(p.y - y) > 0.8 || Math.hypot(p.x - x, p.z - z) > EN_EL_RASTRO) continue;
+      caminante.seguir([...this.rastro.slice(k + 1), this.meta]);
+      return 'sigue';
+    }
     this.buscando = true;
     void caminante.ir(this.meta).finally(() => (this.buscando = false));
     return 'sigue';
+  }
+
+  private apuntar({ x, y, z }: Punto) {
+    const ultimo = this.rastro.at(-1);
+    if (ultimo && Math.hypot(x - ultimo.x, y - ultimo.y, z - ultimo.z) < PISADA) return;
+    this.rastro.push({ x, y, z });
+    if (this.rastro.length > PISADAS) this.rastro.shift();
   }
 
   private apartarse(ella: Punto) {

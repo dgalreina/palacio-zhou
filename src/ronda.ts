@@ -31,6 +31,8 @@ const ULTIMA = RONDA.at(-1)!.id;
 const TRAS_HABLAR = 4;
 /** Segundos de charla con ella hasta decirle que tiene trabajo, y hasta marcharse. */
 const PACIENCIA = [100, 160] as const;
+/** A cuánto de donde se sienta se considera que está en su mesa. */
+const A_SU_SITIO = 0.6;
 /** Lo que la espera, si ella se lo pide. */
 const ESPERA = 90;
 /** Sentado no se gira: si ella se le pone a más de estos radianes de donde mira, se levanta. Con holgura, para que no suba y baje. */
@@ -93,6 +95,8 @@ export class Ronda {
   /** Ella está en su cuarto, donde él no entra; y si ya le ha dicho que la espera en la puerta. */
   private enSuCuarto = false;
   private avisada = false;
+  /** Ha llegado con ella a su mesa, o ella le ha pedido que se siente: se sienta aunque la tenga a la espalda. */
+  private seQueda = false;
   /** Si se va nada más abrir, la saluda a la vuelta. */
   private reencuentro = true;
   private sinTrato = 0;
@@ -121,7 +125,7 @@ export class Ronda {
     shen.caminante.minimo = -Infinity;
     shen.caminante.veda = enCuarto;
     shen.caminante.brio = BRIO;
-    charla.situacion = () => ({ ...donde(), apunte: shen.apunte, tarde: this.recoge, prisa: this.trato !== 'cara' ? 0 : this.recoge ? (this.entretenido > SE_HACE_TARDE.charla ? 2 : 1) : PACIENCIA.filter((s) => this.entretenido > s).length });
+    charla.situacion = () => ({ ...donde(), apunte: shen.apunte, enPie: this.enSuMesa && shen.arrodillarse === undefined, tarde: this.recoge, prisa: this.trato !== 'cara' ? 0 : this.recoge ? (this.entretenido > SE_HACE_TARDE.charla ? 2 : 1) : PACIENCIA.filter((s) => this.entretenido > s).length });
     const donde = () => {
       const { id } = RONDA[this.parada]!;
       if (this.trato === 'juntos') return { hacia: this.meta!.id, toca: id };
@@ -220,19 +224,34 @@ export class Ronda {
 
   /** Si está en un sitio donde se sienta, hacia dónde mira: mientras no lo levante nada. */
   private sentado(haciaElla: number, lejos: number) {
-    const { x, y, z, giro, deRodillas } = RONDA[this.parada]!;
-    const p = this.shen.grupo.position;
-    if (!deRodillas || this.estado !== 'esta' || this.desvio || this.trato === 'juntos' || this.trato === 'sigue') return;
-    if (Math.hypot(p.x - x, p.z - z) > 0.3 || Math.abs(p.y - y) > 0.5) return;
+    if (!this.enSuMesa) return;
+    const aqui = RONDA[this.parada]!;
+    const { giro } = aqui;
+    const { caminante, grupo } = this.shen;
+    const p = grupo.position;
     const con = this.trato === 'cruce' ? this.aQuien && Math.atan2(this.aQuien.x - p.x, this.aQuien.z - p.z) : this.trato === 'cara' && lejos < SE_VA ? haciaElla : undefined;
     const tope = A_SU_ESPALDA[this.shen.arrodillarse === undefined ? 0 : 1];
-    if (con !== undefined && Math.cos(con - giro) < Math.cos(tope)) return;
+    if (!this.seQueda && con !== undefined && Math.cos(con - giro) < Math.cos(tope)) return;
+    // Con ella se da por llegado a unos palmos: antes de sentarse da los pasos que le faltan, o se queda de pie.
+    if (this.shen.arrodillarse === undefined && Math.hypot(p.x - aqui.x, p.z - aqui.z) > 0.1) {
+      if (!caminante.andando) caminante.seguir([aqui], giro);
+      return;
+    }
     return giro;
+  }
+
+  /** En el sitio donde se sienta, sin nada que lo esté llevando a otro lado. */
+  private get enSuMesa() {
+    const { x, y, z, deRodillas } = RONDA[this.parada]!;
+    const p = this.shen.grupo.position;
+    if (!deRodillas || this.estado !== 'esta' || this.desvio || this.trato === 'juntos' || this.trato === 'sigue') return false;
+    return Math.hypot(p.x - x, p.z - z) <= A_SU_SITIO && Math.abs(p.y - y) <= 0.5;
   }
 
   /** Se va la luz: deja la ronda donde esté y se va a por el palanquín, despidiéndose antes de ella si están juntos. */
   private recoger() {
     this.recoge = true;
+    this.seQueda = false;
     this.venia = this.parada;
     this.parada = RONDA.length - 1;
     this.pendiente = this.desvio = undefined;
@@ -387,7 +406,8 @@ export class Ronda {
 
   /** Cara a cara: no insiste si no le contestan, y se despide cuando le toca irse. */
   private tratar(dt: number, lejos: number, haciaElla: number) {
-    this.shen.caminante.mirar(haciaElla);
+    // Si se va a sentar, mira a su mesa (la cabeza sí la sigue): vuelto hacia ella no se sentaba nunca.
+    this.shen.caminante.mirar(this.shen.arrodillarse ?? haciaElla);
     if (this.charla.activa || this.charla.enCorro) {
       this.calla = 0;
       return;
@@ -443,6 +463,7 @@ export class Ronda {
         this.estado = 'esta';
         this.resta = RONDA[suya]!.segundos;
         this.desvio = undefined;
+        this.seQueda = !!RONDA[suya]!.deRodillas;
         this.preparar();
       } else this.desvio = meta;
       void this.charla.tomarLaPalabra('llegada');
@@ -455,6 +476,7 @@ export class Ronda {
     const [que, id] = hace.split(' ');
     if (que === 'seguir') this.seguir();
     else if (this.recoge) return; // Ya no se entretiene con nada.
+    else if (que === 'sentarse') this.seQueda = true;
     else if (que === 'esperar') {
       this.resta = Math.max(this.resta, ESPERA);
       this.aguarda = ESPERA;
@@ -465,6 +487,7 @@ export class Ronda {
       this.shen.caminante.parar();
     } else if (que === 'venir') {
       this.trato = 'sigue';
+      this.seQueda = false;
       this.avisada = this.enSuCuarto; // Se lo acaba de decir.
       this.pendiente = this.desvio = undefined;
       this.aguarda = 0;
@@ -474,6 +497,7 @@ export class Ronda {
       const meta = sitioDe(id);
       if (!meta) return;
       this.trato = 'juntos';
+      this.seQueda = false;
       this.meta = meta;
       this.pendiente = undefined;
       this.compania.empezar(meta);
@@ -486,6 +510,7 @@ export class Ronda {
     const aqui = RONDA[this.parada]!;
     const { pendiente } = this;
     this.trato = this.pendiente = this.desvio = undefined;
+    this.seQueda = false;
     this.aguarda = 0;
     caminante.brio = BRIO;
     const movido = Math.hypot(grupo.position.x - aqui.x, grupo.position.z - aqui.z) > 0.6 || Math.abs(grupo.position.y - aqui.y) > 1;

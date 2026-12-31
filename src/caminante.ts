@@ -10,6 +10,11 @@ const DOBLA = 0.45;
 const LLEGA = 0.025;
 /** Lo que frena en una escalera, para ir de peldaño en peldaño. */
 const FRENA_ESCALERA = 0.4;
+/** Ella está en medio si la tiene delante a menos de esto, o si está donde él va y ya ha llegado a su lado. */
+const EN_MEDIO = 1;
+const EN_SU_META = [0.6, 1.3] as const;
+/** Segundos sin avanzar por su culpa para darlo por hecho. */
+const ESTORBA = 1.2;
 const { damp, clamp, smoothstep } = THREE.MathUtils;
 const vuelta = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -24,6 +29,10 @@ export class Caminante {
   cuesta = 0;
   /** De 0 a 1, si va por una escalera. */
   escalera = 0;
+  /** No puede seguir porque ella está en medio: se para, la mira y espera a que se quite. */
+  estorbado = false;
+  private frenado = 0;
+  private mejor = Infinity;
   /** Lo que estorba a los demás. */
   readonly bloque: Bloque = { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0, dejaVer: true };
   /** Cuánto aprieta el paso: 1 es pasear a solas. */
@@ -137,12 +146,19 @@ export class Caminante {
   actualizar(dt: number, ella: Punto) {
     if (this.llevado) {
       this.llevado = false;
+      this.estorbado = false;
       return;
     }
     const destino = this.camino[0];
     const antes = { ...this.pie };
     let quiere = 0;
     let rumbo = this.mira;
+    const enMedio = this.enMedio(ella);
+    // Lo que le queda de camino: si con ella ahí no baja, es que no le deja.
+    const queda = enMedio ? this.camino.reduce((suma, p, i) => suma + Math.hypot(p.x - (this.camino[i - 1] ?? this.pie).x, p.z - (this.camino[i - 1] ?? this.pie).z), 0) : Infinity;
+    if (!enMedio || queda < this.mejor - 0.15) [this.mejor, this.frenado] = [queda, 0];
+    else this.frenado += dt;
+    this.estorbado = this.frenado > ESTORBA;
     if (destino) {
       let [dx, dz] = [destino.x - this.pie.x, destino.z - this.pie.z];
       const falta = Math.hypot(dx, dz);
@@ -165,6 +181,7 @@ export class Caminante {
       // Primero se vuelve y luego anda; al llegar, frena.
       quiere = PASEO * this.brio * smoothstep(1.3 - torcido, 0, 0.9) * (ultimo ? clamp(falta / 0.6, 0.25, 1) : 1) * (1 - FRENA_ESCALERA * this.escalera);
       this.escalera = damp(this.escalera, this.haySaltos(dx, dz) ? 1 : 0, 5, dt);
+      if (this.estorbado) [quiere, rumbo] = [0, Math.atan2(ella.x - this.pie.x, ella.z - this.pie.z)];
     }
     this.rapidez = damp(this.rapidez, quiere, quiere > this.rapidez ? 3 : 6, dt);
     if (this.rapidez > 0.01 && destino && rumbo !== undefined) {
@@ -176,7 +193,7 @@ export class Caminante {
     const hecho = Math.hypot(this.pie.x - antes.x, this.pie.z - antes.z);
     if (dt > 0) this.cuesta = damp(this.cuesta, hecho > 0.001 ? (this.pie.y - antes.y) / hecho : 0, 5, dt);
     // Atascado: se rinde, y quien le mande ya elegirá otra cosa.
-    this.atasco = destino && hecho < 0.1 * dt ? this.atasco + dt : 0;
+    this.atasco = destino && !enMedio && hecho < 0.1 * dt ? this.atasco + dt : 0;
     if (this.atasco > 5) this.parar();
 
     if (rumbo !== undefined) {
@@ -198,6 +215,14 @@ export class Caminante {
       return alturaSuelo(this.rutas.cerca(p), p);
     });
     return Math.abs(delante! - atras!) > 0.3;
+  }
+
+  private enMedio(ella: Punto) {
+    const [sigue, meta] = [this.camino[0], this.camino.at(-1)];
+    if (!sigue || !meta || Math.abs(ella.y - this.pie.y) > 1) return false;
+    const [ex, ez] = [ella.x - this.pie.x, ella.z - this.pie.z];
+    if (Math.hypot(ex, ez) < EN_MEDIO && ex * (sigue.x - this.pie.x) + ez * (sigue.z - this.pie.z) > 0) return true;
+    return Math.hypot(ella.x - meta.x, ella.z - meta.z) < EN_SU_META[0] && Math.hypot(meta.x - this.pie.x, meta.z - this.pie.z) < EN_SU_META[1];
   }
 
   private ocupar() {

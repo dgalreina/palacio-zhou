@@ -815,6 +815,13 @@ export class Charla {
     return frases && (await this.soltar(frases, { alEmpezar })) ? aTexto(frases) : undefined;
   }
 
+  /** No puede seguir porque ella está en medio: se lo pide, si no pisa a nadie, y lo recuerda. */
+  async pedirPaso() {
+    if (this.comun.ocupada || this.comun.duerme) return;
+    const texto = await this.terciar('quita');
+    if (texto) this.apuntar({ de: 'personaje', texto });
+  }
+
   private volverAEscuchar() {
     this.comun.interrumpida = undefined;
     if (this.activa || !this.cerca || this.enMarcha || !this.comun.oidoSolo) return;

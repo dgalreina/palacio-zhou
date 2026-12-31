@@ -68,6 +68,7 @@ const BAZA =
 
 /** Por qué habla él sin que ella le haya dicho nada. */
 export const MOMENTOS = {
+  quita: 'Vas a un sitio y no puedes seguir porque Yun está justo en medio. Pídele que se quite, a tu manera, en una frase de menos de diez palabras. Sin marcas.',
   saludo: 'Yun se acerca y la ves. Salúdala tú, con naturalidad y en una frase corta, y si acaso interésate por ella o por qué hace aquí. Si hace poco que habéis hablado, no la saludes como si no la hubieras visto.',
   silencio: 'Le has hablado y Yun sigue delante de ti, callada. Pregúntale por qué no contesta, en una frase muy corta.',
   'se-va': 'Os habéis quedado callados y te apetece seguir a lo tuyo. Despídete de Yun en una frase corta y termina con [irse sitio], con el sitio al que vas.',
@@ -85,6 +86,7 @@ export const MOMENTOS = {
 
 /** Lo mismo para Shen, que va de servicio: formal, breve y con la ronda en la cabeza. */
 const MOMENTOS_RONDA = {
+  quita: 'Vas a un sitio y no puedes seguir porque Yun está justo en medio. Pídele que se quite, a tu manera, en una frase de menos de diez palabras. Sin marcas.',
   saludo:
     'Yun se acerca y la ves. Salúdala tú, con respeto y en una frase corta; a veces, con un detalle del tiempo o de la casa, o interesándote por ella. Sabes quién es: no le preguntas ni el nombre ni qué hace aquí. Si hace poco que habéis hablado, no la saludes como si no la hubieras visto. Si te marchas ya a casa, deséale que descanse.',
   silencio: 'Le has hablado y Yun sigue delante de ti, callada. Pregúntale, en una frase muy corta, si necesita algo.',
@@ -112,6 +114,7 @@ const MOMENTOS_RONDA = {
 
 /** Y para los dos del palanquín. */
 const MOMENTOS_ESPERA = {
+  quita: 'Vas a un sitio y no puedes seguir porque Yun está justo en medio. Pídele que se quite, a tu manera, en una frase de menos de diez palabras. Sin marcas.',
   saludo:
     'Yun se acerca y la ves. Salúdala tú, a tu manera y en una frase corta. Sabes quién es: no le preguntas ni el nombre ni qué hace aquí. Si hace poco que habéis hablado, no la saludes como si no la hubieras visto.',
   baza: BAZA,
@@ -149,6 +152,8 @@ export interface Situacion {
   enSuCuarto?: boolean;
   /** Shen está sentado a su mesa: cuál de sus apuntes (src/apuntes.ts) escribe. */
   apunte?: number;
+  /** Shen está de pie junto a su mesa, y puede sentarse. */
+  enPie?: boolean;
   /** Segundos que le quedan donde está, si hace la ronda. */
   falta?: number;
   /** Lo que le toca en su ronda, si la ha dejado un momento por ella. */
@@ -225,7 +230,7 @@ export interface Claves {
 
 export class PeticionMala extends Error {}
 
-const HACE = /^(?:(?:ir|irse) [\w-]+|venir|esperar|seguir|silbar)$/;
+const HACE = /^(?:(?:ir|irse) [\w-]+|venir|esperar|seguir|sentarse|silbar)$/;
 /** Los sitios que puede elegir y, además, los de la ronda de Shen. */
 const sitio = (id: unknown) => LUGARES.find((l) => l.id === id);
 const donde = (id: unknown) => sitio(id) ?? RONDA.find((l) => l.id === id) ?? ESPERA.find((l) => l.id === id) ?? (id === UMBRAL.id ? UMBRAL : undefined);
@@ -277,6 +282,7 @@ function leer(datos: unknown): Peticion {
     hora: typeof s.hora === 'number' && Number.isFinite(s.hora) ? delDia(s.hora) : undefined,
     idos: s.idos === true,
     enSuCuarto: s.enSuCuarto === true,
+    enPie: s.enPie === true,
     apunte: typeof s.apunte === 'number' && APUNTES[s.apunte] ? s.apunte : undefined,
     falta: typeof s.falta === 'number' && s.falta >= 0 ? Math.min(600, s.falta) : undefined,
     hacia: donde(s.hacia)?.id,
@@ -565,6 +571,7 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
     (sigue ? undefined : contarRonda(situacion, !entre && (!momento || momento === 'baza'))) ?? (lugar && `Estás en ${donde(lugar)!.nombre}.`),
     contarViaje(situacion, persona),
     ronda && !entre && contarApunte(situacion),
+    ronda && !entre && situacion.enPie && 'Estás de pie junto a tu mesa. Si Yun te pide que te sientes o que sigas con lo tuyo, termina con [sentarse] y te sientas. Sin esa marca no te sientas: no digas que vas a hacerlo si no la pones.',
     ronda && !entre && situacion.enSuCuarto && 'Yun está dentro de su cuarto y tú, fuera, en la puerta: le hablas desde ahí y no entras. No le pides que te saque ni te enseñe cosas, que no puede. Si te dice que pases, se lo agradeces y te quedas donde estás, sin marca.',
     sigue && `Yun te ha pedido que vayas con ella y la acompañas: guía ella, y tú la sigues adonde quiera. Ya vas con ella, no hace falta marca para seguir así. Solo si te pide que te quedes, que vuelvas a lo tuyo o se despide, termina con ${ronda || espera ? '[seguir]' : '[esperar] o con [irse sitio]'}.`,
     hacia && `Vas andando con Yun hacia ${donde(hacia)!.nombre}.`,
@@ -803,15 +810,15 @@ async function* recitar(frases: AsyncIterable<Pick<Frase, 'texto' | 'cara'>>, lo
 
 async function* contestar(peticion: Peticion, papel: Papel, claves: Claves, corte?: AbortSignal): AsyncGenerator<Mensaje> {
   const { locutor, ronda, espera }: Persona = PERSONAS[papel.quien];
-  const { guardia } = peticion.situacion;
+  const { guardia, enPie } = peticion.situacion;
   /** Lo que puede hacer cada uno: Dan va adonde quiere, Shen tiene su ronda y los del palanquín salen de uno en uno. */
-  const vale = (que: string, id: string) => espera ? (guardia === 'solo' ? que === 'silbar' : que === 'venir' || que === 'esperar' || que === 'seguir' || (que === 'ir' && SALIDAS.some((l) => l.id === id))) : que !== 'silbar' && (que === 'esperar' || (que === 'venir' || (ronda ? que === 'seguir' || (que === 'ir' && !!donde(id)) : que !== 'seguir' && !!sitio(id))));
+  const vale = (que: string, id: string) => que === 'sentarse' ? !!ronda && !!enPie : espera ? (guardia === 'solo' ? que === 'silbar' : que === 'venir' || que === 'esperar' || que === 'seguir' || (que === 'ir' && SALIDAS.some((l) => l.id === id))) : que !== 'silbar' && (que === 'esperar' || (que === 'venir' || (ronda ? que === 'seguir' || (que === 'ir' && !!donde(id)) : que !== 'seguir' && !!sitio(id))));
   let hace: string | undefined;
   /** La de antes, si no la cambia. */
   let cara: Semblante | undefined;
   async function* habladas() {
     for await (const cruda of escribir(peticion, papel, claves.anthropic, corte)) {
-      const marca = /\[\s*(irse|ir|venir|esperar|seguir|silbar)\b[\s:]*([\w-]*)/.exec(cruda);
+      const marca = /\[\s*(irse|ir|venir|esperar|seguir|sentarse|silbar)\b[\s:]*([\w-]*)/.exec(cruda);
       if (marca && vale(marca[1], marca[2])) hace = marca[1].startsWith('ir') ? `${marca[1]} ${marca[2]}` : marca[1];
       const suya = caraDe(cruda);
       if (suya && SUS_CARAS[papel.quien]?.caras.includes(suya)) cara = suya;

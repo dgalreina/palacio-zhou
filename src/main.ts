@@ -375,6 +375,9 @@ let cargando = true;
 
 const vista = new THREE.Frustum();
 const proyeccion = new THREE.Matrix4();
+/** Cada cuánto le repiten que se quite, en segundos. */
+const REPITE = 9;
+const esperas = todos.map(() => 0);
 const cronometro = new THREE.Timer();
 renderer.setAnimationLoop(() => {
   cronometro.update();
@@ -412,6 +415,14 @@ renderer.setAnimationLoop(() => {
   todos.forEach((p, i) => {
     p.mirarDesde(camara.camara, vista);
     p.actualizar(jugadora.grupo.position, dt, vidas[i] ? vidas[i].animo() : palanquin.animo(i - vidas.length));
+  });
+  // A quien no puede seguir porque ella está en medio, que se lo diga.
+  todos.forEach((p, i) => {
+    esperas[i] = p.caminante.estorbado ? esperas[i]! - dt : 0;
+    if (p.caminante.estorbado && esperas[i]! <= 0) {
+      esperas[i] = REPITE;
+      void tratos[i]!.pedirPaso();
+    }
   });
   jugadora.iluminar(claridadEn(jugadora.grupo.position), dt);
   // Se mide donde está la cámara, que es lo que se ve.
