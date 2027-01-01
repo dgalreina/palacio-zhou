@@ -33,9 +33,11 @@ interface Cara {
   dientes?: number;
   /** Si la piel de los labios mira de frente, ahí acaba el hueco: en una barbilla metida, si no, se escapaba y la teñía de rojo. */
   cerrada?: boolean;
+  /** Vueltas de más que se alisa lo que cede la barbilla: en una cara redonda, donde acaba el mentón se le hacían dos esquinas. */
+  alisa?: number;
 }
 const DAN: Cara = { sube: 0, adelanta: 0, estrecha: 1 };
-const CARAS: Record<string, Cara> = { principe: { sube: 0.0018, adelanta: -0.0145, estrecha: 0.878, dientes: 1.26, cerrada: true }, funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 }, douzi: { sube: 0.1629, adelanta: -0.0045, estrecha: 0.849 }, shitou: { sube: 0.0328, adelanta: -0.005, estrecha: 0.885 }, miying: { sube: 0.0941, adelanta: 0.0135, estrecha: 1.222, cerrada: true } };
+const CARAS: Record<string, Cara> = { principe: { sube: 0.0018, adelanta: -0.0145, estrecha: 0.878, dientes: 1.26, cerrada: true }, funcionario: { sube: 0.0446, adelanta: 0.0135, estrecha: 0.9 }, douzi: { sube: 0.1629, adelanta: -0.0045, estrecha: 0.849 }, shitou: { sube: 0.0328, adelanta: -0.005, estrecha: 0.885 }, miying: { sube: 0.0941, adelanta: 0.0135, estrecha: 1.222, cerrada: true, alisa: 60 } };
 
 type Puntos = Pick<THREE.BufferAttribute, 'count' | 'getX' | 'getY' | 'getZ'>;
 function llevar(g: THREE.BufferGeometry, { sube, adelanta, estrecha }: Cara): Puntos {
@@ -78,7 +80,7 @@ function vecindad(g: THREE.BufferGeometry, p: Puntos, dentro: (i: number) => boo
 }
 
 /** Cuánto sigue cada punto a la mandíbula (de 0 a 1) y cuáles quedan por dentro de la boca. */
-function medir(g: THREE.BufferGeometry, p: Puntos, cerrada = false) {
+function medir(g: THREE.BufferGeometry, p: Puntos, cerrada = false, alisa = 0) {
   const n = g.attributes.normal!;
   const { igual, vecinos } = vecindad(g, p, (i) => p.getY(i) > 1.5 && p.getY(i) < 1.68 && p.getZ(i) > -0.03);
   // El hueco: desde el fondo hacia delante, sin pasar de la línea de los labios.
@@ -113,6 +115,16 @@ function medir(g: THREE.BufferGeometry, p: Puntos, cerrada = false) {
       let suma = 0;
       for (const j of suyos) suma += sigue[j]!;
       sigue[i]! += 1.85 * (suma / suyos.length - sigue[i]!);
+    }
+  }
+  // Bajo el labio, y sin tocar la boca.
+  const blandos = alisa ? [...vecinos.keys()].filter((i) => !hueco.has(i) && p.getY(i) < 1.6 && p.getY(i) > CUELLO && p.getZ(i) > 0) : [];
+  for (let vuelta = 0; vuelta < alisa; vuelta++) {
+    for (const i of blandos) {
+      const suyos = vecinos.get(i)!;
+      let suma = 0;
+      for (const j of suyos) suma += sigue[j]!;
+      sigue[i]! += 0.8 * THREE.MathUtils.smoothstep(1.6 - p.getY(i), 0, 0.012) * (suma / suyos.length - sigue[i]!);
     }
   }
   const garganta = new Float32Array(p.count);
@@ -276,7 +288,7 @@ export function prepararBoca(modelo: THREE.Object3D, suelta = false): THREE.Mesh
   if (!medidas) return [];
   const { cuerpo, barba, cara, ceja } = medidas;
   const p = llevar(cuerpo.geometry, cara);
-  const { sigue, garganta, piel } = medir(cuerpo.geometry, p, cara.cerrada);
+  const { sigue, garganta, piel } = medir(cuerpo.geometry, p, cara.cerrada, cara.alisa);
   const sube = suelta ? SUBE_LABIO : 0;
   deformar(cuerpo, p, sigue, ceja, sube);
 

@@ -21,6 +21,8 @@ export interface Persona {
   ronda?: boolean;
   /** Espera junto al palanquín y no se mueve de allí. */
   espera?: boolean;
+  /** La furen: sigue su costumbre del día (src/furen.ts) y no va con nadie. */
+  dama?: boolean;
 }
 
 export const PERSONAS = {
@@ -55,6 +57,13 @@ export const PERSONAS = {
     recuerdos: 'La conoces de verla pasar por el patio y de cruzar cuatro palabras: no deis por compartida ninguna amistad ni nada de antes.',
     evasiva: 'De eso no sé hablar, señora.',
     espera: true,
+  },
+  miying: {
+    locutor: { nombre: 'Gacrux', ritmo: 0.9 },
+    trato: 'La tratas de tú, desde arriba, y la llamas Yun o «meiren» cuando quieres marcar el rango. Al príncipe Dan lo tratas de usted, con su título.',
+    recuerdos: 'La conoces de palacio, de medirla desde lejos: no deis por compartida ninguna amistad ni nada de antes.',
+    evasiva: 'Qué cosas preguntas. Con lo bien que oyen estas paredes.',
+    dama: true,
   },
 } satisfies Record<string, Persona>;
 

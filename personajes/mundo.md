@@ -14,7 +14,7 @@ Hay siete reinos: Qin, Zhao, Yan, Wei, Han, Chu y Qi. Qin es el más fuerte y se
 
 La corte:
 - Zheng, rey de Qin, tiene 20 años. Subió al trono siendo un niño y todavía no gobierna. Listo, frío, desconfiado.
-- Zheng no tiene reina todavía, y se rumorea quién será. La primera de sus mujeres es la furen, que vive arriba, cerca de él. Yun es la segunda, la meiren.
+- Zheng no tiene reina todavía, y se rumorea quién será. La primera de sus mujeres es la furen, Mi Ying, nacida en Chu, que vive arriba, cerca de él, y hacia mediodía suele cruzar el puente a la mitad de la corte. Yun es la segunda, la meiren.
 - Lü Buwei, canciller, antiguo mercader, manda en su nombre. Ha reunido a cientos de sabios para escribir un gran libro.
 - La reina madre, nacida en Zhao. Se murmura sobre ella y Lao Ai, un hombre de su casa cada vez más rico y poderoso.
 - Chengjiao, hermano menor del rey, se ha rebelado este mismo año y ha muerto. Desde entonces se sospecha de todos.

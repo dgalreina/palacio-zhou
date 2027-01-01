@@ -69,6 +69,8 @@ export class Expresion {
   private pico = BAJITO;
   /** De 0 a 1, lo libres que tiene las manos: juntas dentro de las mangas, no gesticula con ellas. */
   libres = 1;
+  /** Lo que abre la boca como mucho, si la tiene suelta. */
+  abertura = AMPLIA;
   /** La cara que pone, si sabe cambiarla. */
   rostro?: Rostro;
 
@@ -115,7 +117,7 @@ export class Expresion {
   /** Lo que se abre con esta voz: del todo en las vocales fuertes, menos en la «o» y la «u», y cerrada entre sílabas. */
   private soltar(fuerza: number, redonda: number, dt: number) {
     this.pico = Math.max(fuerza, damp(this.pico, BAJITO, 1 / RECUERDA, dt));
-    return AMPLIA * (fuerza / this.pico) ** 0.85 * (1 - 0.3 * clamp(redonda, 0, 1));
+    return this.abertura * (fuerza / this.pico) ** 0.85 * (1 - 0.3 * clamp(redonda, 0, 1));
   }
 
   private elegir(estado: Animo['estado'], dt: number) {

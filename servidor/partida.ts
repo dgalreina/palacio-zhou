@@ -6,7 +6,7 @@ export const CAJONES = [
   'por-donde-iba',
   'intendente-vistos',
   'charla-entre-intendente',
-  ...['dan', 'intendente', 'douzi', 'shitou'].flatMap((quien) => [`charla-${quien}`, `recuerdos-${quien}`]),
+  ...['dan', 'intendente', 'douzi', 'shitou', 'miying'].flatMap((quien) => [`charla-${quien}`, `recuerdos-${quien}`]),
 ] as const;
 export type Cajones = Record<string, string>;
 

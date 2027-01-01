@@ -45,8 +45,9 @@ const LLAMA: Record<Quien, RegExp> = {
   // El dictado los escribe como puede.
   douzi: /^\W*(?:(?:oye|mira|eh|y|hola),?\s+)?(?:d[ou]+[tcsz]+[iy]|touts|touzi)(?!\p{L})/iu,
   shitou: /^\W*(?:(?:oye|mira|eh|y|hola),?\s+)?(?:[sc]h?i+t+o+u?)(?!\p{L})/iu,
+  miying: /^\W*(?:(?:oiga|mire|eh|y|hola),?\s+)?(?:mi\s?y[ií]ng|furen|fu ren)(?!\p{L})/iu,
 };
-const NOMBRES = { ella: 'Yun', dan: 'Dan', shen: 'Shen', douzi: 'Douzi', shitou: 'Shitou' } as const;
+const NOMBRES = { ella: 'Yun', dan: 'Dan', shen: 'Shen', douzi: 'Douzi', shitou: 'Shitou', miying: 'Mi Ying' } as const;
 
 const pasan = (segundos: number) => new Promise<void>((sigue) => setTimeout(sigue, segundos * 1000));
 /** Lo que se tarda en decir algo, para cuando no se oye. */
@@ -58,7 +59,7 @@ type Estado = Animo['estado'];
 const ROTULOS: Record<Estado, string> = { libre: 'Hablar', escucha: 'Te escucha…', piensa: '…', habla: 'Interrumpir' };
 
 /** Dónde guarda cada uno lo suyo. Shen estrenó cajón al cambiar de oficio: con lo hablado de antes, seguía con las mismas manías. */
-const CAJON: Record<Quien, string> = { dan: 'dan', shen: 'intendente', douzi: 'douzi', shitou: 'shitou' };
+const CAJON: Record<Quien, string> = { dan: 'dan', shen: 'intendente', douzi: 'douzi', shitou: 'shitou', miying: 'miying' };
 
 function recordar(memoria: string): Turno[] {
   try {
@@ -127,7 +128,7 @@ export class Charlas {
   /** Quiénes están en la misma charla que él: todos oyen lo que se dice y cualquiera puede contestar. */
   corro: (con: Charla) => Charla[] = (con) => [con];
   /** La hora del día y si Shen y los porteadores se han ido a dormir a la ciudad. */
-  hora: () => Pick<Situacion, 'hora' | 'idos' | 'enSuCuarto'> = () => ({});
+  hora: () => Pick<Situacion, 'hora' | 'idos' | 'enSuCuarto' | 'furen'> = () => ({});
   /** Se está contestando entre varios: entre uno y otro tampoco se cuela nadie. */
   private entreVarios = false;
   /** El botón que ella tiene apretado: con qué (un dedo, por su número, la tecla o el mando), con quién, desde cuándo y qué ha hecho al apretarlo. */

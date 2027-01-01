@@ -1,13 +1,14 @@
 // Fotos de un personaje dentro del juego, siempre con las mismas tomas:
-//   node herramientas/fotos.mjs yun|dan|shen|douzi|shitou|miying carpeta [--gris] [--calidad alta] [--hora manana] [--anda]
+//   node herramientas/fotos.mjs yun|dan|shen|douzi|shitou|miying carpeta [--gris] [--calidad alta] [--hora manana] [--anda] [--caras]
 // Con el juego en marcha (npx vite --port 5187 --strictPort). `--gris`: solo él, con fondo gris y luz pareja, como los retratos, para
 // ponerlos lado a lado con lamina.py. Sin eso, en su sitio y con la luz del juego. `--anda`: doce fotos seguidas andando, de lado y de frente.
+// `--caras` (menos Yun): las nueve de src/semblante.ts y tres hablando.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
 const [quien, carpeta, ...resto] = process.argv.slice(2);
 const dato = (n, si) => (resto.includes(n) ? resto[resto.indexOf(n) + 1] : si);
-const opciones = { quien, gris: resto.includes('--gris'), anda: resto.includes('--anda') };
+const opciones = { quien, gris: resto.includes('--gris'), anda: resto.includes('--anda'), caras: resto.includes('--caras') };
 const puerto = dato('--puerto', '5187');
 mkdirSync(carpeta, { recursive: true });
 setTimeout(() => { console.log('Se acabó el tiempo'); process.exit(1); }, 110_000);
@@ -18,7 +19,8 @@ pagina.on('pageerror', (e) => console.log('ERROR', e.message));
 await pagina.goto(`http://localhost:${puerto}/?calidad=${dato('--calidad', 'normal')}&hora=${dato('--hora', 'manana')}`);
 await pagina.waitForFunction(() => window.juego && document.getElementById('carga').hidden, null, { timeout: 90_000 });
 
-const fotos = await pagina.evaluate(async ({ quien, gris, anda }) => {
+const fotos = await pagina.evaluate(async ({ quien, gris, anda, caras }) => {
+  let animo;
   const J = window.juego;
   for (const k of ['palanquin', 'salida', 'ronda', 'vida', 'encuentro', 'reloj']) J[k].actualizar = () => {};
   const persona = { yun: J.jugadora, dan: J.gente[0], shen: J.gente[1], douzi: J.mozos[0], shitou: J.mozos[1], miying: J.quietos[0] }[quien];
@@ -33,9 +35,12 @@ const fotos = await pagina.evaluate(async ({ quien, gris, anda }) => {
     J.jugadora.grupo.position.set(-34, 0, -4); // Lejos, para que no salga ni lo mire.
     // Nadie más lo mueve: el juego lo actualiza desde sus rutinas, que están paradas.
     const mover = persona.actualizar.bind(persona);
-    persona.actualizar = (_, dt) => mover(J.jugadora.grupo.position, dt);
+    persona.actualizar = (_, dt) => mover(J.jugadora.grupo.position, dt, animo);
     persona.caminante.poner(sitio, 0.6);
-  } else grupo.position.set(sitio.x, sitio.y, sitio.z);
+  } else {
+    persona.levantarse(true); // La partida nueva empieza con ella dormida.
+    grupo.position.set(sitio.x, sitio.y, sitio.z);
+  }
 
   const cabeza = grupo.getObjectByName('mixamorigHead');
   const punto = grupo.position.clone();
@@ -85,7 +90,17 @@ const fotos = await pagina.evaluate(async ({ quien, gris, anda }) => {
     await new Promise((ya) => requestAnimationFrame(() => { copia.getContext('2d').drawImage(pantalla, 0, 0, 1000, 1000); ya(); }));
     salen[nombre] = copia.toDataURL('image/png').split(',')[1];
   };
-  if (anda) {
+  if (caras) {
+    const cara = (nombre, espera) => foto(`cara-${nombre}`, [0.3, 2.2, 0.05, 8], espera);
+    for (const c of ['calma', 'alegre', 'risa', 'sorpresa', 'pena', 'preocupado', 'enfado', 'picaro', 'verguenza']) {
+      animo = { estado: 'libre', fuerza: 0, redonda: 0, cara: c };
+      await cara(c, 110);
+    }
+    for (const [nombre, redonda] of [['a', 0], ['i', -0.8], ['o', 0.9]]) {
+      animo = { estado: 'habla', fuerza: 0.6, redonda, cara: 'calma' };
+      await cara(`habla-${nombre}`, 40);
+    }
+  } else if (anda) {
     if (persona === J.jugadora) {
       const mover = persona.actualizar.bind(persona);
       persona.actualizar = (_, dt) => mover(0, dt);

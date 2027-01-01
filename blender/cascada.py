@@ -389,11 +389,11 @@ def pelitos(m, pelo, azar):
 def aro(rig, pelo, mats):
     """El anillo de jade, plano contra el pelo, y el cabo de seda que pasa por él."""
     p = pelo.seccion(1, ANILLO)
-    centro = Vector((0, max(pelo.seccion(1, ANILLO + d).y for d in (0.036, 0.028, 0.02, 0.0, -0.02, -0.03)) + 0.0050, ANILLO))
+    centro = Vector((0, max(pelo.seccion(1, ANILLO + d).y for d in (0.036, 0.028, 0.02, 0.0, -0.02, -0.03)) + 0.0018, ANILLO))  # Medio hundido en el pelo: de perfil parecía suelto.
     R, r, filas, n, m = 0.0245, 0.0082, [], 40, 14
     for a in np.linspace(0, 2 * np.pi, n, endpoint=False):
         d = Vector((math.cos(a), 0, math.sin(a)))
-        filas.append([centro + d * (R + r * math.cos(b)) + Vector((0, 0.0072 * math.sin(b), 0)) for b in np.linspace(0, 2 * np.pi, m, endpoint=False)])
+        filas.append([centro + d * (R + r * math.cos(b)) + Vector((0, 0.0060 * math.sin(b), 0)) for b in np.linspace(0, 2 * np.pi, m, endpoint=False)])
     filas.append(filas[0])
     todo = lambda q: pesos(Vector((0, q.y, ANILLO)))
     o = ropa.puesta("joya-anillo", rig, filas, lambda i, j: (0, 0), True, mats["cuentas"], todo)
@@ -407,7 +407,7 @@ def aro(rig, pelo, mats):
     eje = []
     for t in np.linspace(0, 1, 26):
         z = ANILLO + 0.004 - 0.165 * t
-        y = centro.y + 0.0045 + 0.0085 * v.suave(0.02, 0.10, t) * v.suave(0.36, 0.22, t)
+        y = centro.y + 0.0045 + 0.0032 * v.suave(0.02, 0.10, t) * v.suave(0.36, 0.22, t)
         y = max(y, pelo.seccion(1, z).y + 0.0032)
         eje.append(Vector((0.0025 + 0.006 * t, y, z)))
     for _ in range(2):

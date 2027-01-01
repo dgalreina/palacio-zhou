@@ -1,3 +1,4 @@
+import type { FurenGuardada } from './furen';
 import type { MozoGuardado } from './mozos';
 import type { RondaGuardada } from './ronda';
 import type { ViajeGuardado } from './salida';
@@ -25,6 +26,8 @@ export interface Gente {
   shen?: RondaGuardada;
   mozos: MozoGuardado[];
   viaje?: ViajeGuardado;
+  /** Lo guardado antes del 1-1-2027 no la lleva. */
+  furen?: FurenGuardada;
 }
 
 const CAMPOS = ['minuto', 'x', 'y', 'z', 'rumbo', 'giro'] as const;

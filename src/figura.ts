@@ -156,6 +156,8 @@ function velar(gasa: THREE.MeshStandardNodeMaterial) {
 
 /** Lo que se retira de la cámara cada capa de la falda, en metros: lo que la roza (mangas, manos, joyas) queda siempre por encima. */
 const DETRAS: Record<string, number> = { falda: 0.045, gasa: 0.034, hilo: 0.0325, lazo: 0.025 };
+/** Lo que se retiran de más las de Mi Ying: su sarta de jades es rígida y, al adelantar la pierna, la falda y el cabo se la comían por un lado. */
+const SARTA = 0.03;
 /** Sentada, estos metros menos: tanto metería la falda en el suelo y en el cojín. */
 const RETIRA = uniform(0);
 const RETIRA_SENTADA = 0.032;
@@ -342,6 +344,8 @@ export class Figura {
     const pelo: THREE.Mesh[] = [];
     let negro = maquillada;
     modelo.traverse((o) => (negro ||= o instanceof THREE.Mesh && CURTIDA.test((o.material as THREE.Material).name)));
+    let sarta = 0;
+    modelo.traverse((o) => o instanceof THREE.Mesh && /^miying/.test((o.material as THREE.Material).name) && (sarta = SARTA));
     const hechos = new Map<THREE.Material, THREE.MeshStandardNodeMaterial>();
     modelo.traverse((o) => {
       o.castShadow = o.receiveShadow = true;
@@ -357,7 +361,7 @@ export class Figura {
             if (DEL_PRINCIPE.test(material.name)) apagarCanto(material, pliegues && o.geometry.hasAttribute('uv1') && material.name !== 'granate' ? arrugar(material, tejida, pliegues) : tejida);
           } else if (original.name === 'melena' && original.normalMap) material = peinar(original, negro, negro && !maquillada);
           else material = programable(original, maquillada, negro);
-          if (material.name in DETRAS) retirar(material, DETRAS[material.name]!);
+          if (material.name in DETRAS) retirar(material, DETRAS[material.name]! + sarta);
           if (maquillada && material.name in POSA) frenar(material);
           if (maquillada && material.name === 'zapato') material.maskNode = positionLocal.y.lessThan(mix(this.zapatos[1]!.alto, this.zapatos[0]!.alto, step(0, positionGeometry.x)));
           material.envNode = ambiente.nodo;
@@ -388,12 +392,12 @@ export class Figura {
     });
   }
 
-  /** Tras cada paso: esconde el zapato que va por el aire, y los dos si está sentada encima (`sentada`, de 0 a 1). `suelo`: en el borde de la cama, con los pies en el suelo, lo que ha bajado ella. */
-  pisar(sentada = 0, suelo?: number) {
-    RETIRA.value = RETIRA_SENTADA * sentada;
+  /** Tras cada paso: esconde el zapato que va por el aire, y los dos si está sentada encima (`sentada`, de 0 a 1; sin decirlo, no se toca lo que comparten todas las faldas). `suelo`: en el borde de la cama, con los pies en el suelo, lo que ha bajado ella. */
+  pisar(sentada?: number, suelo?: number) {
+    if (sentada !== undefined) RETIRA.value = RETIRA_SENTADA * sentada;
     const alza = (hueso: THREE.Object3D, [de, a]: readonly [number, number]) => THREE.MathUtils.smoothstep(this.modelo.worldToLocal(hueso.getWorldPosition(sitio)).y, de, a);
     for (const { alto, tobillo, punta } of this.zapatos) {
-      if (tobillo && punta) alto.value = suelo !== undefined ? suelo + ALTO_ZAPATO : sentada > 0.1 ? -1 : ALTO_ZAPATO * (1 - alza(tobillo, TOBILLO_ALTO)) * (1 - alza(punta, PUNTA_ALTA));
+      if (tobillo && punta) alto.value = suelo !== undefined ? suelo + ALTO_ZAPATO : (sentada ?? 0) > 0.1 ? -1 : ALTO_ZAPATO * (1 - alza(tobillo, TOBILLO_ALTO)) * (1 - alza(punta, PUNTA_ALTA));
     }
   }
 

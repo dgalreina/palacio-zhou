@@ -46,7 +46,7 @@ Unos 25 años. Es el joven del salón.
 
 ## Mi Ying (羋瑛), la *furen* (inventada)
 
-La primera de las mujeres de Zheng. De Chu; *Mi* es el clan real de ese reino. Todavía no tiene ficha ni modelo.
+La primera de las mujeres de Zheng. De Chu; *Mi* es el clan real de ese reino. Su ficha es personajes/miying.json.
 
 - Es muy guapa y lo sabe. Lista.
 - Tiene mucho miedo de no llegar a reina y perder aquello por lo que ha luchado. Carga con la presión de su familia y de cuanto la rodea, y por eso a veces es mala.

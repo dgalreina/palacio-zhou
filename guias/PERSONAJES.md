@@ -123,6 +123,9 @@ arrugas; no se pintan pliegues encima.
 - **La ropa se cae con el brazo dentro** y se comprueba cortándola: si el molde de la manga se pone a ojo, el brazo queda fuera y, como luego no se dibuja, nadie lo ve, pero la manga
   parece hueca. En `blender/faisanes.py`, `abombar` la corta alrededor del brazo (`CUELGA`, `ABRE`) y `apoyar` la posa en él.
 - Lo rígido que cuelga de la falda (jades) lleva un solo peso por pieza (`rigido`, en `blender/faisanes.py`): con el de cada punto se dobla como goma al andar.
+- **Una dama anda** con el «Andar» de su modelo mezclado con el reposo, para acortar la zancada (`src/cortejo.ts`), a unos 0,68 m/s; el ruedo barre con `src/arrastre.ts` y en las
+  escaleras cada punto busca su peldaño, poco a poco. No mueve las manos al hablar (`libres` a 0). `pisar`, en `src/figura.ts`, sin decirle `sentada`: ese dato lo comparten todas las faldas.
+- Sus caras van en `PROPIAS` (`src/semblante.ts`); en piel empolvada los pliegues se oscurecen un tercio (`SURCO_EMPOLVADA`). Si al abrir la boca la barbilla hace dos esquinas, `alisa` en `CARAS` (`src/boca.ts`).
 - `ajuar.despegar_cuello` está medido para el escote de Yun: en Mi Ying abría un tajo en el pecho, y `blender/miying.py` devuelve la túnica a su sitio después.
 
 ### 8. Sacar el modelo y mirarlo

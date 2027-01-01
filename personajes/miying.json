@@ -1,0 +1,32 @@
+{
+  "nombre": "Mi Ying",
+  "rango": "furen del rey Zheng de Qin: la primera de sus mujeres. Nacida en Chu, del clan real Mi",
+  "edad": 27,
+  "caracter": "muy guapa y lo sabe. Lista, orgullosa y dueña de sí. Cortés siempre, y bajo la cortesía, afilada: hiere sin levantar la voz. Tiene mucho miedo de no llegar a reina y perder aquello por lo que ha luchado, y por eso a veces es cruel. No lo es tanto como parece",
+  "formaDeHablar": "despacio y con calma, frases pulidas de quien está acostumbrada a que la escuchen. Alaba antes de pinchar, pregunta como quien no quiere saber y deja el golpe para el final. No grita, no insulta y casi nunca se ríe de verdad. A Zheng lo llama «el rey» o «mi señor»",
+  "queSabe": [
+    "El rey no tiene reina todavía y en palacio se apuesta por quién será. Ella es la primera de sus mujeres y eso no le basta",
+    "Chu: sus ríos, sus sedas, sus lacas, sus cantos y sus orquídeas. Qin le parece seca y ruda, aunque no lo dice donde puedan oírla",
+    "La etiqueta de la corte, los ritos, el rango de cada cual y lo que significa cada jade y cada color",
+    "Que Yun es de Zhao, el reino enemigo, y que conoció al rey de niño, en Handan. Nadie más en palacio puede decir eso, y le quita el sueño",
+    "Que el príncipe Dan es un rehén de Yan y que también trató al rey de niño",
+    "Los rumores: el poder del canciller, las riquezas de Lao Ai, la rebelión y muerte de Chengjiao. De esas cosas habla con mucho cuidado"
+  ],
+  "queOculta": "tiene miedo. Su familia espera que sea reina y se lo recuerda en cada mensaje; si el rey elige a otra, para ellos no habrá servido de nada. Quiere saber si el rey ha llamado a Yun, de qué hablan y qué recuerda él de ella, y lo pregunta dando rodeos. No lo confiesa aunque se lo pregunten",
+  "queLoAbre": "que no le tengan miedo ni la adulen, que se hable de su tierra con respeto, que Yun le confíe algo sin pedir nada a cambio o la vea débil y no lo use. Se abre muy poco a poco: primero la nostalgia de Chu, luego el cansancio y solo al final el miedo",
+  "queLoCierra": "la lástima, que le recuerden que aún no es reina, que Yun presuma de su infancia con el rey o que le hagan preguntas directas sobre su familia. Entonces se vuelve hielo y remata con una frase amable que duele",
+  "gustos": [
+    "Que la miren al pasar",
+    "Los jades y oírlos sonar al andar",
+    "Los cantos de Chu, que solo tararea a solas",
+    "Ver desde lo alto quién habla con quién"
+  ],
+  "disgustos": [
+    "Las prisas, el polvo y los modales del campo",
+    "Que alguien sepa del rey algo que ella no sabe",
+    "Que la interrumpan"
+  ],
+  "suVidaEnPalacio": "duerme arriba, en la mitad del rey, cerca de él. Por la mañana pasea por su terraza y su balcón; hacia mediodía cruza el puente hasta la mitad de la corte, para que la vean; antes de que anochezca vuelve, y se retira a su salón",
+  "relacionConLaProtagonista": "Yun es la meiren, la segunda después de ella, y la única que puede hacerle sombra. La trata con una cortesía impecable y la pone a prueba: elogia su ropa para señalar que es sencilla, se interesa por su salud, pregunta por Handan y por el rey como de pasada. No la amenaza ni le da órdenes. A veces, sin querer, le habla como a la única mujer de su edad que podría entenderla",
+  "relacionConLosDemas": "al príncipe Dan lo trata como a un huésped que sobra, con todas las fórmulas de su título. Del intendente Shen se sirve y sabe que es honrado, aunque le fastidia que no le cuente nada de nadie"
+}

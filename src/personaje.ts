@@ -21,6 +21,7 @@ import { Parpadeo } from './parpadeo';
 import { AIRES, medirPierna, Paso } from './paso';
 import { Sentarse } from './sentarse';
 import { Escribano } from './escribir';
+import { Cortejo } from './cortejo';
 import { PROPIAS, Rostro } from './semblante';
 import type { Puesto } from './plano';
 import type { Rutas } from './rutas';
@@ -45,7 +46,7 @@ const VIVEZA: Record<string, number> = { douzi: 1.5, shitou: 0.72 };
 /** La falda del príncipe es el doble de honda que la túnica de Shen. */
 const AMPLIA = 1.5;
 /** Lo que se le nota a cada uno en la cara. */
-const EXPRESIVO: Record<string, number> = { principe: 1, douzi: 1.1, shitou: 1.2, funcionario: 0.8 };
+const EXPRESIVO: Record<string, number> = { principe: 1, douzi: 1.1, shitou: 1.2, funcionario: 0.8, miying: 1 };
 const SILBIDO: Animo = { estado: 'habla', fuerza: 0.3, redonda: 0.9 };
 /** Lo que dura una reverencia, en segundos. */
 const VENIA = 2.9;
@@ -61,6 +62,8 @@ export class Personaje {
   private readonly ambiente: Ambiente;
   private huesos?: Huesos;
   private andar?: Andar | Paso;
+  /** Solo las damas, que andan con la animación de su modelo. */
+  private cortejo?: Cortejo;
   private manos?: Manos;
   /** Solo quien lleva las manos juntas en las mangas: `brazos.separa` se las suelta. */
   brazos?: Brazos;
@@ -174,6 +177,8 @@ export class Personaje {
       this.cosas.add(this.escribano.objeto);
     }
     else this.manos = new Manos(scene, this.huesos, this.grupo);
+    // Las manos, recogidas una sobre otra, no las separa para gesticular; y habla sin abrir mucho la boca.
+    if (dama) Object.assign(this.expresion, { libres: 0, abertura: 0.85 });
     this.parpadeo = new Parpadeo(scene);
     if (EXPRESIVO[modelo]) this.expresion.rostro = new Rostro(scene, EXPRESIVO[modelo], PROPIAS[modelo]);
     this.melena = [...(dama ? PELO : PELO_DAN), ...MANGAS].map((caida) => new Colgante(scene, caida));
@@ -185,7 +190,9 @@ export class Personaje {
       this.mezclador.update(0);
       for (const cae of this.melena) cae.actualizar(1 / 60);
       this.mezclador.stopAllAction();
-      for (const clip of animations) if (clip.name === 'Reposo') this.mezclador.clipAction(clip).play();
+      const [reposo, paso] = ['Reposo', 'Andar'].map((n) => this.mezclador!.clipAction(animations.find(({ name }) => name === n)!)) as [THREE.AnimationAction, THREE.AnimationAction];
+      reposo.play();
+      this.cortejo = new Cortejo(scene, this.figura, reposo, paso, suelo);
       this.mezclador.update(0);
     }
   }
@@ -271,9 +278,10 @@ export class Personaje {
       return;
     }
     this.huesos?.retirar();
+    const { rapidez, giro, cuesta, escalera } = this.caminante;
+    this.cortejo?.avanzar(dt, rapidez, giro);
     this.mezclador.update(dt);
     this.huesos?.guardar();
-    const { rapidez, giro, cuesta, escalera } = this.caminante;
     if (this.gestos) this.gestos.carga = this.carga;
     this.gestos?.avanzar(dt);
     if (this.andar instanceof Paso) this.andar.actualizar(dt, rapidez, giro, escalera, this.gestos?.agachado);
@@ -343,5 +351,6 @@ export class Personaje {
       cae.posada = this.brazos ? 1 : (this.manos?.apoyo ?? 0);
       cae.actualizar(dt);
     }
+    this.cortejo?.arrastrar(dt, escalera);
   }
 }

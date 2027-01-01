@@ -2,6 +2,7 @@ import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import type { Writable } from 'node:stream';
 import dan from '../personajes/dan.json';
 import douzi from '../personajes/douzi.json';
+import miying from '../personajes/miying.json';
 import mundo from '../personajes/mundo.md';
 import shen from '../personajes/shen.json';
 import shitou from '../personajes/shitou.json';
@@ -26,7 +27,7 @@ declare const awslambda: {
 };
 
 const { ORIGEN, CLAVE_ANTHROPIC, CLAVE_GOOGLE, TABLA } = process.env as Record<string, string>;
-const FICHAS: Record<Quien, object> = { dan, shen, douzi, shitou };
+const FICHAS: Record<Quien, object> = { dan, shen, douzi, shitou, miying };
 const partida = enTabla(TABLA);
 let claves: Promise<Claves> | undefined;
 

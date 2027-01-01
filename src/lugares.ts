@@ -83,6 +83,16 @@ const DE_NOCHE: Record<string, string> = {
 };
 for (const l of LUGARES) l.noche = DE_NOCHE[l.id];
 
+/** Donde para la furen, casi todo en la mitad del este, el espejo de la otra. */
+export const ESTANCIAS: Lugar[] = [
+  lugar('furen-puerta', 'la terraza, ante el salón del este', 'el sol de su lado', -CX, abajo, -23, SUR),
+  lugar('furen-baranda', 'la baranda del sur, en la mitad del rey', 'el patio debajo y la ciudad a lo lejos', -U(26), abajo, V(1.4), SUR),
+  lugar('furen-balcon', 'su balcón del piso alto', 'se ve quién cruza el patio', -(CX - 3.1), arriba, V(10.2), SUR),
+  lugar('furen-puente', 'el puente entre las dos mitades', 'corre el viento y se la ve desde abajo', -U(60), abajo, V(14.45), SUR),
+  lugar('furen-poniente', 'la terraza de la mitad de la corte', 'donde la ven pasar', U(34), abajo, V(3), SUR),
+  lugar('furen-salon', 'su salón, en la mitad del este', 'las lámparas encendidas', -(CX + 2.3), abajo, CZ + 0.6, 0.3),
+];
+
 /** El sitio con nombre donde está alguien, si está en alguno. */
 export function cercaDe({ x, y, z }: { x: number; y: number; z: number }, sitios: readonly Lugar[] = LUGARES): Lugar | undefined {
   const lejos = (l: Lugar) => Math.hypot(l.x - x, l.z - z) + (Math.abs(l.y - y) > 1.5 ? Infinity : 0);

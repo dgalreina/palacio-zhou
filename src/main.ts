@@ -27,6 +27,7 @@ import { Personaje } from './personaje';
 import { Rayos } from './rayos';
 import { contarProgramas, informe, medir, paso as acabaPaso } from './registro';
 import { delDia, PRISA, PUESTA } from './momentos';
+import { Furen } from './furen';
 import { CUARTO, DESPACHO, enCuarto, escaleras, INICIO, figurantes, personajes, piezas, porteadores, rodeo } from './plano';
 import { compartir, traida } from './partida';
 import { apuntar, porDondeIba, type Gente } from './regreso';
@@ -78,7 +79,7 @@ const gente = personajes.map((puesto) => new Personaje(puesto, luces, rutas));
 /** Los del palanquín. */
 const mozos = porteadores.map((puesto) => new Personaje(puesto, luces, rutas));
 const todos = [...gente, ...mozos];
-/** Los que solo están: ni hablan ni andan todavía. */
+/** La furen, que va aparte: no hace ronda ni va con nadie (src/furen.ts). */
 const quietos = figurantes.map((puesto) => new Personaje(puesto, luces, rutas));
 for (const { grupo, cosas } of [...todos, ...quietos]) escena.add(grupo, cosas);
 await traida; // Lo que recuerdan se lee al crearlos.
@@ -92,19 +93,21 @@ const vida = new Vida(gente[0], tratos[0], piezas, laHora);
 /** Lo que hace cada uno, en el orden de `gente`: Dan va a su aire y Shen hace su ronda. */
 const ronda = new Ronda(gente[1], tratos[1], rutas, piezas, laHora);
 const vidas = [vida, ronda];
+const furen = new Furen(quietos[0], charlas, laHora);
 for (const p of todos) p.caminante.otros = [...todos.filter((q) => q !== p), ...quietos].map((q) => q.grupo.position);
 const bloques = [...piezas, ...[...todos, ...quietos].map((p) => p.caminante.bloque)];
 const jugadora = new Jugadora(bloques, luces);
 jugadora.grupo.position.copy(INICIO);
 jugadora.grupo.rotation.y = Math.PI;
 escena.add(jugadora.grupo);
-const encuentro = new Encuentro(charlas, gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas, mozos);
+furen.ella = jugadora.grupo.position;
+const encuentro = new Encuentro(charlas, gente[0], gente[1], vida, ronda, tratos[0], tratos[1], jugadora.grupo.position, piezas, mozos, furen, quietos[0]);
 const palanquin = new Mozos(charlas, mozos, tratos.slice(gente.length), gente.map((persona, i) => ({ quien: personajes[i].quien, persona })), jugadora.grupo.position, piezas, ronda, tratos[1], gente[1]);
 const andas = new Andas([mozos[0], mozos[1]]);
 bloques.push(andas.bloque);
 void palacio.then(() => andas.traer(escena.getObjectByName('palanquin')!));
 const salida = new Salida(andas, palanquin, ronda, gente[1], [mozos[0], mozos[1]], tratos[1], [tratos[2], tratos[3]], jugadora.grupo.position, () => [0, 1].map((i) => escena.getObjectByName(`hoja-sur-${i}`)!), laHora);
-charlas.hora = () => ({ hora: reloj.hora, idos: salida.fuera, enSuCuarto: enCuarto(jugadora.grupo.position) });
+charlas.hora = () => ({ hora: reloj.hora, idos: salida.fuera, enSuCuarto: enCuarto(jugadora.grupo.position), furen: furen.aLaVista() });
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda, palanquin);
 const citara = new Citara(escena, renderer.domElement, camara.camara, charlas.altavoz);
@@ -119,7 +122,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { jugadora, camara, citara, renderer, piezas: bloques, gente, quietos, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { furen, jugadora, camara, citara, renderer, piezas: bloques, gente, quietos, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -255,9 +258,11 @@ function retomar({ dan, shen, mozos, viaje }: Gente) {
   }
 }
 if (!iba?.gente || !retomar(iba.gente)) salida.situar(!iba && !pedida);
+if (iba?.gente?.furen) furen.retomar(iba.gente.furen);
+else furen.situar();
 const apunte = apuntar(() => {
   const { position: p, rotation } = jugadora.grupo;
-  return { minuto: reloj.hora, x: p.x, y: p.y, z: p.z, rumbo: rotation.y, giro: camara.giro, gente: { dan: vida.guardar(), shen: ronda.guardar(), mozos: palanquin.guardar(), viaje: salida.guardar() } };
+  return { minuto: reloj.hora, x: p.x, y: p.y, z: p.z, rumbo: rotation.y, giro: camara.giro, gente: { dan: vida.guardar(), shen: ronda.guardar(), mozos: palanquin.guardar(), viaje: salida.guardar(), furen: furen.guardar() } };
 });
 // Después de `apuntar`: al cerrar, primero se apunta y luego se manda.
 compartir(() => {
@@ -344,6 +349,7 @@ const sueno = new Sueno({
       despertar();
       vida.amanecer();
       salida.amanecer();
+      furen.situar();
       pasarHora(0);
       apunte.guardar();
     };
@@ -397,12 +403,13 @@ renderer.setAnimationLoop(() => {
     for (const v of vidas) v.actualizar(dt, jugadora);
     palanquin.actualizar(dt, jugadora);
     salida.actualizar(dt);
+    furen.actualizar(dt);
     pasarHora(dt);
     apunte.seguir(dt);
   }
   // Mientras él anda no hay cara a cara: la cámara la sigue a ella.
   const enCara = charlas.enCara;
-  const interlocutor = enCara && !(salida.enMarcha && enCara !== tratos[0]) && !todos[tratos.indexOf(enCara)].caminante.andando ? enCara.sitio : undefined;
+  const interlocutor = enCara && !(salida.enMarcha && enCara !== tratos[0]) && !(todos[tratos.indexOf(enCara)] ?? quietos[0]).caminante.andando ? enCara.sitio : undefined;
   jugadora.actualizar(camara.giro, dt, interlocutor);
   const enCasa = dentro(jugadora.grupo.position);
   citara.actualizar(dt, jugadora.anteLaCitara && !sueno.enMarcha);
@@ -420,8 +427,7 @@ renderer.setAnimationLoop(() => {
   });
   for (const p of quietos) {
     p.mirarDesde(camara.camara, vista);
-    p.atiende = jugadora.grupo.position.distanceTo(p.grupo.position) < 4;
-    p.actualizar(jugadora.grupo.position, dt);
+    p.actualizar(jugadora.grupo.position, dt, furen.animo());
   }
   // A quien no puede seguir porque ella está en medio, que se lo diga.
   todos.forEach((p, i) => {

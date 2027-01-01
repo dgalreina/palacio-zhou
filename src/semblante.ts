@@ -49,7 +49,23 @@ const CARAS_DAN: Partial<Record<Semblante, Cara>> = {
   picaro: { sonrie: 0.5, media: 0.35, cejas: 0.25, ceja: 0.4, frunce: -0.45, entorna: 0.24, ladea: -3, aparta: 3 },
   enfado: { frunce: 1.45, aprieta: 0.9, apena: 0.7, entorna: 0.14, baja: 4 },
 };
-export const PROPIAS: Record<string, Partial<Record<Semblante, Cara>>> = { principe: CARAS_DAN };
+/**
+ * Las de Mi Ying: guapa, orgullosa y en guardia. Todo pequeño y con los párpados a medio caer; se le escapa sobre todo por la ceja y
+ * una comisura. No abre la boca de par en par ni al reírse, y el enfado es frío: se estira en vez de agachar la cabeza.
+ */
+const CARAS_MIYING: Partial<Record<Semblante, Cara>> = {
+  alegre: { sonrie: 0.7, cejas: 0.25, frunce: -0.35, entorna: 0.12, baja: -2, ladea: 2 },
+  risa: { sonrie: 1.05, cejas: 0.35, frunce: -0.4, entorna: 0.3, boca: 0.24, baja: 3, ladea: 4, aparta: 5 },
+  sorpresa: { cejas: 1.15, frunce: -0.45, entorna: -0.12, boca: 0.34, redonda: 0.45, baja: -3 },
+  pena: { arquea: 1.2, frunce: -0.15, apena: 0.75, entorna: 0.24, baja: 6, aparta: -5, ladea: 2 },
+  preocupado: { arquea: 0.95, frunce: 0.35, apena: 0.3, aprieta: 0.45, entorna: -0.04, baja: 1, aparta: -3 },
+  enfado: { frunce: 0.3, cejas: -0.35, aprieta: 1.05, apena: 0.7, entorna: 0.3, baja: -4 },
+  picaro: { media: 1.1, sonrie: 0.15, ceja: 0.5, frunce: -0.3, entorna: 0.2, baja: -3, ladea: -4, aparta: 6 },
+  verguenza: { sonrie: 0.35, aprieta: 0.6, arquea: 0.55, frunce: -0.25, entorna: 0.4, baja: 8, aparta: -10, ladea: 2 },
+};
+export const PROPIAS: Record<string, Partial<Record<Semblante, Cara>>> = { principe: CARAS_DAN, miying: CARAS_MIYING };
+/** Lo que se oscurecen los pliegues del gesto en una piel empolvada: con los de Dan parecían tiznados. */
+const SURCO_EMPOLVADA = 0.35;
 
 /** Cuántas veces a la mitad se reduce el dibujo de la piel para borrarle una arruga. */
 const BORRA = 4.5;
@@ -108,6 +124,8 @@ export class Rostro {
   private readonly liso = uniform(0);
   /** De 0 a 1, lo que se le marcan el pliegue de la nariz a la boca y las dos rayas del entrecejo. */
   private readonly surcos = uniform(new THREE.Vector2());
+  /** Lo que se le oscurecen: 1 es lo normal. */
+  private readonly marca: number;
   private readonly pose = Object.fromEntries(CANALES.map((c) => [c, 0])) as Record<(typeof CANALES)[number], number>;
 
   constructor(
@@ -118,6 +136,7 @@ export class Rostro {
     private readonly suyas?: Partial<Record<Semblante, Cara>>,
   ) {
     const { cuerpo, barba, cara, ceja } = medidasCara(modelo)!;
+    this.marca = /^miying/.test((cuerpo.material as THREE.Material).name) ? SURCO_EMPOLVADA : 1;
     const entrecejo = new Float32Array(cuerpo.geometry.attributes.position!.count);
     const mallas = barba ? [cuerpo, barba] : [cuerpo];
     const desde = mallas.map((malla) => malla.geometry.morphAttributes.position!.length);
@@ -166,7 +185,7 @@ export class Rostro {
     const cara = this.suyas?.[this.semblante] ?? CARAS_ANIMO[this.semblante];
     for (const c of CANALES) this.pose[c] = damp(this.pose[c], (cara[c] ?? 0) * this.viveza * (hablando && /boca|redonda/.test(c) ? 0.2 : 1), /baja|ladea|aparta/.test(c) ? 3.2 : 6.5, dt);
     this.liso.value = THREE.MathUtils.clamp(-1.8 * this.pose.frunce, 0, 1);
-    this.surcos.value.set(THREE.MathUtils.clamp(this.pose.sonrie, 0, 1.5), THREE.MathUtils.clamp(this.pose.frunce * 0.6, 0, 1.2));
+    this.surcos.value.set(THREE.MathUtils.clamp(this.pose.sonrie, 0, 1.5), THREE.MathUtils.clamp(this.pose.frunce * 0.6, 0, 1.2)).multiplyScalar(this.marca);
     for (const { lista, desde } of this.formas) RASGOS.forEach((r, f) => (lista[desde + f] = this.pose[r] * (r === 'aprieta' ? 1 - Math.min(1, habla * 3) : 1)));
   }
 }
