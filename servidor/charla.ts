@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { APUNTES } from '../src/apuntes.ts';
+import { contarEstancia } from '../src/estancias.ts';
 import { ESTANCIAS, ESPERA, LUGARES, RONDA, UMBRAL } from '../src/lugares.ts';
 import { cualEs, delDia, deNoche, DIA, MOMENTOS as DEL_DIA, PRISA, RECOGE } from '../src/momentos.ts';
 import { esQuien, PERSONAS, type Locutor, type Persona, type Quien } from './personas.ts';
@@ -165,6 +166,9 @@ export interface Situacion {
   hora?: number;
   /** Shen y los porteadores se han ido a dormir a la ciudad. */
   idos?: boolean;
+  /** En qué planta y estancia está él, y ella si la tiene cerca (src/estancias.ts). */
+  estancia?: string;
+  deYun?: string;
   /** Yun está en su cuarto. */
   enSuCuarto?: boolean;
   /** Shen está sentado a su mesa: cuál de sus apuntes (src/apuntes.ts) escribe. */
@@ -301,6 +305,8 @@ function leer(datos: unknown): Peticion {
     hora: typeof s.hora === 'number' && Number.isFinite(s.hora) ? delDia(s.hora) : undefined,
     idos: s.idos === true,
     enSuCuarto: s.enSuCuarto === true,
+    estancia: contarEstancia(s.estancia) ? (s.estancia as string) : undefined,
+    deYun: contarEstancia(s.deYun) ? (s.deYun as string) : undefined,
     furen: typeof s.furen === 'number' && s.furen >= 0 ? Math.max(1, Math.min(50, Math.round(s.furen))) : undefined,
     enPie: s.enPie === true,
     apunte: typeof s.apunte === 'number' && APUNTES[s.apunte] ? s.apunte : undefined,
@@ -597,6 +603,14 @@ const GUARDIAS = {
   solo: 'Tu compañero se ha alejado y estás tú solo con el palanquín: ahora no puedes irte con ella. Pero puedes llamarlo con un silbido y vendrá corriendo. Si ella te pide que lo llames, que lo traigas o que silbes, o quiere que vayas con ella, dile que ahora mismo le silbas y termina con [silbar]. Si no te pide nada de eso, no lo ofrezcas ni silbes.',
 } as const;
 
+/** La planta y la estancia: sin esto, si le preguntaban dónde estaban, se lo inventaba. */
+function contarSitio({ estancia, deYun, entre }: Situacion) {
+  const suya = contarEstancia(estancia);
+  if (!suya) return;
+  const ella = !entre && deYun !== estancia ? contarEstancia(deYun) : undefined;
+  return `Ahora mismo estás en ${suya}.${ella ? ` Yun está en ${ella}.` : ''} Eso es exacto: si viene a cuento o te lo preguntan, dilo a tu manera, sin recitarlo.`;
+}
+
 /** Cómo le llega al modelo lo que pasa alrededor. */
 function contar(situacion: Situacion, persona: Persona, primera = false) {
   const { ronda, espera, dama } = persona;
@@ -604,6 +618,7 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
   const momentos: Partial<Record<Momento, string>> = ronda ? MOMENTOS_RONDA : espera ? MOMENTOS_ESPERA : dama ? MOMENTOS_DAMA : MOMENTOS;
   const frases = [
     contarHora(situacion, persona),
+    contarSitio(situacion),
     // De charla con Dan, la prisa la pone el juego: si sabe que le queda poco, se despide en cada frase.
     (sigue ? undefined : contarRonda(situacion, !entre && (!momento || momento === 'baza'))) ?? (lugar && `Estás en ${donde(lugar)!.nombre}.`),
     contarViaje(situacion, persona),

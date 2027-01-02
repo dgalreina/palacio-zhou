@@ -172,7 +172,7 @@ class Mozo {
   donde(): Situacion {
     if (this.trato === 'sigue') return { sigue: true };
     if (this.trato === 'juntos') return { hacia: this.meta!.id };
-    if (this.trato) return { lugar: this.meta?.id };
+    if (this.trato) return { lugar: this.persona.caminante.andando ? undefined : this.meta?.id };
     return { lugar: this.persona.caminante.andando ? undefined : this.sitio.id };
   }
 
