@@ -60,7 +60,7 @@ const CARAS_MIYING: Partial<Record<Semblante, Cara>> = {
   pena: { arquea: 1.2, frunce: -0.15, apena: 0.75, entorna: 0.24, baja: 6, aparta: -5, ladea: 2 },
   preocupado: { arquea: 0.95, frunce: 0.35, apena: 0.3, aprieta: 0.45, entorna: -0.04, baja: 1, aparta: -3 },
   enfado: { frunce: 0.3, cejas: -0.35, aprieta: 1.05, apena: 0.7, entorna: 0.3, baja: -4 },
-  picaro: { media: 1.1, sonrie: 0.15, ceja: 0.5, frunce: -0.3, entorna: 0.2, baja: -3, ladea: -4, aparta: 6 },
+  picaro: { media: 0.25, sonrie: 0.35, ceja: 0.55, frunce: -0.35, entorna: 0.12, baja: -2, ladea: -4, aparta: 5 },
   verguenza: { sonrie: 0.35, aprieta: 0.6, arquea: 0.55, frunce: -0.25, entorna: 0.4, baja: 8, aparta: -10, ladea: 2 },
 };
 export const PROPIAS: Record<string, Partial<Record<Semblante, Cara>>> = { principe: CARAS_DAN, miying: CARAS_MIYING };

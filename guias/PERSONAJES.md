@@ -114,6 +114,13 @@ arrugas; no se pintan pliegues encima.
   Donde la piel atraviese un cuello de tela, se borra la que no se ve (`quitar_tapado`), no se hunde. Y el alambre se mira en los cuadrados de la malla gruesa: en triángulos no se ve por dónde van las líneas.
 - **Rasgos dobles** (dos rayas en la nariz, pestañas sobre el párpado): el retrato proyectado no cae sobre la malla. Se compara el lienzo con la malla vista de frente, en
   milímetros, y se dobla la imagen, no la cara (`casar`, en `miying.py`): surco de las aletas, borde de los párpados y unión de los labios.
+- **El rabillo del ojo en horquilla** (uno sube y otro cae): el de abajo no era maquillaje. Pasada la comisura, el párpado de arriba seguía por delante del de abajo y el escalón hacía
+  sombra (`esquina`, en `miying.py`, lo rellena); y del rabillo de la foto quedaba un resto bajo el trazo, que hay que tapar con piel, no aclarar (`rabillo`). Para saber de quién es una
+  raya: la textura sin luz, y la malla sin textura.
+- **El filo del párpado de abajo en sierra**: la piel iba al ras del globo y este asomaba a través. El borde va unos 0,7 mm por delante del ojo, en una curva dada (`parpado_bajo` y
+  `FILO_BAJO`, en `miying.py`), y de ahí a la mejilla, en una sola cuesta: si cae, se aplana y vuelve a caer, sale una sombra con una gota pálida al lado. Mirarlo con el alambre puesto.
+- **El párpado de abajo no es mejilla**: canto en bisel (la raya de agua), un rodete que abraza el globo y, unos 5 mm por debajo del filo, un surco redondo (`rodete` y `SURCO_BAJO`, en
+  `miying.py`), con una sombra rosada suave hasta él. Sin eso la cara parecía lisa del ojo al moflete. Filo y surco se miden en el retrato con una cuadrícula en milímetros, no a ojo.
 - **Pelo que parece un casco:** se mide lo que se separa del cráneo. En la raya, 1 a 3 mm; el volumen, hacia los lados y abajo (a Mi Ying le sobraban 30 mm arriba). De perfil,
   si es mucho, baja recto de la nuca a la espalda (`RECTO`, en `cascada.py`), sin seguir el cuello. Se prueba también con la cabeza girada.
 - **La topografía de la cara se mira antes que la piel:** en arcilla y en alambre, sin textura ni pelo, de frente, tres cuartos, perfil, desde arriba y desde abajo, al lado de la

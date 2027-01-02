@@ -272,6 +272,108 @@ def parpados(cuerpo, m):
     cuerpo.data.update()
 
 
+# El filo del párpado de abajo, en milímetros desde el centro de la cara y desde el iris: redondo, del lagrimal a la esquina.
+FILO_BAJO = ((16.4, -5.3), (18.5, -4.9), (21.0, -4.6), (24.0, -4.75), (27.4, -5.05), (30.5, -5.15), (33.5, -4.95), (36.0, -4.4), (38.2, -3.5), (40.2, -2.25), (41.6, -0.95), (42.4, 0.05), (43.2, 0.9))
+# Y el surco en que acaba, medido en el retrato con la misma vara: (ancho, alto, lo que se hunde). Muere antes del rabillo, o volvería la horquilla.
+SURCO_BAJO = ((15.5, -6.8, 0.0), (18.0, -7.9, 0.7), (21.0, -8.9, 1.1), (24.0, -9.8, 1.4), (28.0, -10.6, 1.6), (32.0, -10.9, 1.7), (36.0, -10.6, 1.7), (40.0, -9.5, 1.5), (43.0, -7.9, 1.1), (46.0, -5.8, 0.5), (48.5, -4.2, 0.0))
+
+
+def parpado_bajo(cuerpo, m):
+    """Iba al ras del globo, que asomaba a través de él: el filo salía en sierra y el de verdad quedaba tapado. Se lleva a su curva y por delante del ojo."""
+    suave = rostro.suave
+    xs = np.arange(0.0175, 0.0422, 0.0005)
+    zs = np.arange(-0.0100, 0.0030, 0.0001)
+    borde, hondo, ojo = [], [], []
+    for x in xs:
+        piel_ = np.array([m.fondo(x, m.ojo.z + z) for z in zs])
+        k = int(np.argmax(piel_ > m.ojo.y + 0.004)) or len(zs) - 1  # Donde se acaba el párpado y empieza el hueco.
+        borde.append(zs[k - 1]), hondo.append(piel_[max(k - 6, 0)])
+    lisa = lambda a, n=4: np.convolve(np.pad(a, n, mode="edge"), np.ones(2 * n + 1) / (2 * n + 1), "valid")
+    meta = lisa(np.interp(xs, *(np.array(FILO_BAJO).T / 1000)), 2)
+    borde, hondo = lisa(np.array(borde), 2), lisa(np.array(hondo))
+    ojo = lisa(np.array([m.fondo(x, m.ojo.z + z, m.globo) for x, z in zip(xs, meta)]))
+    sale = lisa(np.minimum(ojo - 0.0007 - hondo, 0)) * suave(0.0180, 0.0230, xs)
+    print("FILO sube", ((meta - borde) * 1000).round(1)[::6], "sale", (sale * 1000).round(1)[::6])
+    for w in cuerpo.data.vertices:
+        x, z = abs(w.co.x), w.co.z - m.ojo.z
+        filo = float(np.interp(x, xs, borde))
+        q = z - filo
+        lados = v.suave(0.0150, 0.0180, x) * v.suave(0.0450, 0.0425, x)
+        if lados <= 0 or not -0.014 < z < 0.002 or q > min(0.0012, 0.5 * max(0.00095 - filo, 0)) or not m.ojo.y - 0.012 < w.co.y < m.ojo.y + 0.012:
+            continue
+        w.co.z += float(np.interp(x, xs, meta - borde)) * lados * v.suave(-0.0080, -0.0005, q)
+        canto = 0.55 * v.suave(-0.0010, 0.0, q)  # El canto, en bisel: es lo que se ve como raya de agua.
+        w.co.y += float(np.interp(x, xs, sale)) * lados * v.suave(-0.0085, -0.0010, q) * (1 - canto)
+    cuerpo.data.update()
+
+
+def esquina(cuerpo, m):
+    """Pasada la comisura, el párpado de arriba seguía unos milímetros por delante del de abajo: un escalón que acababa en un hoyuelo y, bajo el rabillo
+    pintado, se leía como otro que caía. Ahí la piel va seguida; y hacia la sien y la mejilla, en una sola cuesta: caía, se aplanaba y volvía a caer, y eso
+    hacía una sombra junto a una gota pálida."""
+    paso = 0.0004
+    xs, zs = np.arange(0.0390, 0.0590, paso), np.arange(-0.022, 0.018, paso)
+    hondo = np.array([[m.fondo(x, m.ojo.z + z) for z in zs] for x in xs])
+    for f in hondo:  # El hueco del ojo no cuenta.
+        vale = f < m.ojo.y + 0.0095
+        if vale.any():
+            f[~vale] = np.interp(zs[~vale], zs[vale], f[vale])
+    q = np.arange(-20, 21) * paso
+    peso = np.exp(-((q / 0.0028) ** 2))
+    liso = np.array([np.convolve(np.pad(f, 20, mode="edge"), peso / peso.sum(), "valid") for f in hondo])
+    empieza = lambda z: 0.0440 - 0.0025 * rostro.suave(-0.0005, -0.0035, z)  # Por debajo del párpado, desde antes.
+    fin = int(round((0.0560 - xs[0]) / paso))
+    cuesta = liso.copy()
+    for b, z in enumerate(zs):
+        i = int(round((empieza(z) - xs[0]) / paso))
+        largo, t = fin - i, ((np.arange(len(xs)) - i) / (fin - i)).clip(0, 1)
+        recta = (liso[fin, b] - liso[i, b])
+        sale, llega = ((liso[c + 3, b] - liso[c - 3, b]) / 6 * largo if z < -0.0015 or c == fin else recta for c in (i, fin))
+        sale, llega = np.clip((sale, llega), 0.6 * recta, 1.4 * recta)
+        puente = (2 * t**3 - 3 * t**2 + 1) * liso[i, b] + (t**3 - 2 * t**2 + t) * sale + (3 * t**2 - 2 * t**3) * liso[fin, b] + (t**3 - t**2) * llega
+        cuanto = rostro.suave(-0.0170, -0.0090, z) * rostro.suave(0.0060, 0.0025, z)
+        cuesta[:, b] = np.where((t > 0) & (t < 1), liso[:, b] + (puente - liso[:, b]) * cuanto, liso[:, b])
+    for w in cuerpo.data.vertices:
+        x, z = abs(w.co.x), w.co.z - m.ojo.z
+        e = float(empieza(z))
+        k = v.suave(e - 0.0012, e + 0.0008, x) * v.suave(0.0575, 0.0560, x) * v.suave(0.0093, 0.0053, z) * v.suave(-0.0180, -0.0120, z)
+        if k <= 0 or w.co.y > m.ojo.y + 0.02:
+            continue
+        i, j = (x - xs[0]) / paso, (z - zs[0]) / paso
+        a, b = int(i), int(j)
+        lee = lambda t: float(np.array((1 - i + a, i - a)) @ t[a:a + 2, b:b + 2] @ np.array((1 - j + b, j - b)))
+        if w.co.y - lee(hondo) < 0.0026:  # Lo de más adentro es el forro del párpado.
+            w.co.y += (lee(cuesta) - w.co.y) * k
+    cuerpo.data.update()
+
+
+def surco_bajo(x):
+    """Alto y hondura del surco en cada ancho, sin esquinas; todo en metros."""
+    a, z, h = np.array(SURCO_BAJO).T / 1000
+    fino = np.arange(a[0] - 0.004, a[-1] + 0.004, 0.0002)
+    peso = np.hanning(21)
+    lisa = lambda c: np.convolve(np.pad(np.interp(fino, a, c), 10, mode="edge"), peso / peso.sum(), "valid")
+    return np.interp(x, fino, lisa(z)), np.interp(x, fino, lisa(h))
+
+
+def rodete(cuerpo, m):
+    """El párpado de abajo abraza el globo y entra hasta su surco; luego la mejilla vuelve a salir, despacio. Iba liso del ojo al moflete."""
+    xs = np.arange(0.0150, 0.0490, 0.0005)
+    filo = np.interp(xs, *(np.array(FILO_BAJO).T / 1000))
+    for w in cuerpo.data.vertices:
+        x, z = abs(w.co.x), w.co.z - m.ojo.z
+        if not (0.0150 < x < 0.0485 and -0.024 < z < 0.0 and w.co.y < m.ojo.y + 0.012):
+            continue
+        alto, hunde = (float(c) for c in surco_bajo(x))
+        q = z - alto
+        sube = max(float(np.interp(x, xs, filo)) - alto - 0.0010, 0.0015)
+        valle = 1 - (v.suave(0.0, 0.78 * sube, q) if q > 0 else v.suave(0.0, 0.0090, -q))
+        raya = math.exp(-((q / 0.0011) ** 2))
+        if w.co.y - m.fondo(x, w.co.z) < 0.002:
+            w.co.y += hunde * (0.80 * valle + 0.20 * raya)
+    cuerpo.data.update()
+
+
 def poner_cara(cuerpo, rig, suyo):
     """La cara, medida de frente. Devuelve el centro de la cabeza."""
     base.quitar("eyebrow")  # Vienen en la piel del retrato.
@@ -292,6 +394,9 @@ def poner_cara(cuerpo, rig, suyo):
         x = abs(w.co.x) - eje
         w.co.y = delante + (w.co.y - delante) * (1 - 0.55 * v.suave(0.0035, 0.0100, -x) - 0.08 * v.suave(0.0060, 0.0110, x))
     globos.data.update()
+    parpado_bajo(cuerpo, rostro.Medidas(cuerpo))
+    esquina(cuerpo, rostro.Medidas(cuerpo))
+    rodete(cuerpo, rostro.Medidas(cuerpo))
     # Que no asome por la piel: fuera de la abertura, siempre por dentro.
     m = rostro.Medidas(cuerpo)
     xs, alto, bajo = m.parpados()
@@ -333,13 +438,14 @@ def pestañas(medidas):
     for arriba, cuantas in ((True, 74), (False, 26)):
         for k in range(cuantas):
             u = (k + azar.uniform(0.1, 0.9)) / cuantas
-            u = 0.08 + 0.93 * u ** 0.85 if arriba else 0.30 + 0.66 * u
+            u = 0.08 + 0.89 * u ** 0.85 if arriba else 0.30 + 0.66 * u
             x = xs[0] + u * (xs[-1] - xs[0])
             z = float(np.interp(x, xs, alto if arriba else bajo)) + (0.0002 if arriba else -0.0003)
-            largo = (0.0022 + 0.0016 * u) * azar.uniform(0.7, 1.1) if arriba else 0.0014 * azar.uniform(0.5, 1.1)
-            grueso = 0.00011 if arriba else 0.000045
+            largo = (0.0022 + 0.0016 * u) * azar.uniform(0.7, 1.1) if arriba else (0.0012 + 0.0009 * u) * azar.uniform(0.5, 1.1)
+            grueso = 0.00011 if arriba else 0.000032
             abre = -0.30 + 1.05 * u + azar.normal(0, 0.12)
-            raiz = np.array((x, medidas.fondo(x, z) + 0.0002, z))
+            z -= 0.0 if arriba else 0.0006
+            raiz = np.array((x, min(medidas.fondo(x, z - q) for q in ((0,) if arriba else (0, 0.0005, 0.0010))) + (0.0002 if arriba else 0.0), z))  # Las de abajo, del canto.
             for lado in (-1, 1):
                 n, pasos = len(puntos), 5
                 for i in range(pasos):
@@ -513,6 +619,14 @@ def piel(suyo):
         arriba_, abajo_ = np.interp(A, xs, alto_p), np.interp(A, xs, bajo_p)
         hueco = suave(-0.0002, 0.0005, Z - abajo_) * suave(-0.0002, 0.0005, arriba_ - Z) * (A > xs[0] - 0.001) * (A < xs[-1] + 0.0005)
         color = color * (1 - hueco[..., None]) + rostro.lineal(150, 104, 96) * hueco[..., None]
+        # El párpado de abajo: la raya de agua en el canto y, hasta el surco, la sombra suave del retrato.
+        linde, hunde = surco_bajo(A)
+        en_ojo = suave(0.0165, 0.0195, A) * suave(0.0430, 0.0405, A)
+        canto = suave(-0.0010, -0.0006, Z - abajo_) * suave(0.0004, 0.0, Z - abajo_) * en_ojo
+        color = color * (1 - 0.55 * canto[..., None]) + rostro.lineal(214, 164, 154) * 0.55 * canto[..., None]
+        fuerza = np.clip(hunde / 0.0014, 0, 1)
+        sombra = fuerza * (suave(-0.0030, 0.0006, alto - linde) * suave(0.0002, -0.0014, Z - abajo_) * 0.15 + 0.08 * np.exp(-(((alto - linde) / 0.0013) ** 2)))
+        color = color * (1 - sombra[..., None] * np.array((1.0, 0.95, 0.80), np.float32))
         # La unión de los labios, en sombra: el borde brillaba a puntitos.
         junta = np.exp(-((Z - medidas.boca + 0.0002) / 0.0014) ** 2) * suave(medidas.semiboca + 0.0005, medidas.semiboca - 0.005, A)
         color = levantar(color, np.exp(-(((A - medidas.semiboca - 0.0015) / 0.0042) ** 4)) * np.exp(-(((Z - medidas.boca + 0.0015) / 0.0042) ** 4)))
@@ -549,24 +663,32 @@ def levantar(color, donde, deja=0.45):
 
 
 # El trazo del ojo, en milímetros desde el centro de la cara y desde el iris: (ancho, alto, grueso). Sigue el párpado y sale en punta hacia la sien.
-TRAZO = ((19.0, -2.9, 0.25), (22.9, -0.3, 0.45), (27.4, 0.8, 0.60), (32.0, 1.35, 0.75), (36.4, 1.5, 0.90), (40.0, 1.5, 1.05), (43.0, 1.9, 1.05), (45.5, 2.9, 0.80), (48.0, 4.2, 0.45), (50.5, 5.7, 0.12))
+TRAZO = ((19.0, -2.9, 0.25), (22.9, -0.3, 0.45), (27.4, 0.8, 0.60), (32.0, 1.35, 0.75), (36.4, 1.5, 0.90), (40.0, 1.4, 1.10), (42.5, 1.45, 1.25), (44.5, 2.05, 1.10), (46.5, 3.1, 0.80), (48.8, 4.6, 0.42), (51.6, 6.6, 0.08))
 
 
 def rabillo(color, A, alto):
-    """El del retrato, al bajar el párpado, se quedaba en un borrón: se limpia y se vuelve a trazar, fino y difuminado por arriba."""
+    """El del retrato, al bajar el párpado, se quedaba en un borrón: se tapa con la piel de alrededor y se vuelve a trazar, fino y difuminado por arriba.
+    Aclararlo no basta: el resto quedaba por debajo del nuevo, y eran dos rabillos."""
     suave = rostro.suave
-    borron = np.exp(-(((A - 0.0455) / 0.0085) ** 4)) * np.exp(-(((alto - 0.0030 - 0.35 * (A - 0.043)) / 0.0062) ** 4))
-    color = levantar(color, borron, 0.12)
+    entra = 0.0080 * suave(0.0012, 0.0045, alto)  # Por encima del trazo, poco a poco: de golpe, el humo del párpado acababa en un corte recto.
+    bajo = 0.0030 * suave(0.0006, -0.0006, alto)
+    borron = suave(0.0425 - 0.4 * entra - bajo, 0.0445 + entra - bajo, A) * suave(0.0565, 0.0525, A) * suave(-0.0075, -0.0035, alto) * suave(0.0125, 0.0085, alto)
+    borron = np.maximum(borron, suave(0.031, 0.038, A) * suave(0.0565, 0.0525, A) * suave(-0.0125, -0.0085, alto) * suave(-0.0005, -0.0015, alto)).astype(np.float32)
+    libre = (1 - suave(0.0, 0.3, borron)) * suave(0.35, 0.60, color.mean(-1) / POLVO.mean())
+    lleva = np.maximum(retrato._borrar(libre.astype(np.float32), 0.0075), 1e-3)
+    lisa = np.dstack([retrato._borrar((color[..., k] * libre).astype(np.float32), 0.0075) / lleva for k in range(3)])
+    color = color * (1 - borron[..., None]) + lisa * borron[..., None]
     x, z = A * 1000, alto * 1000
     xs, zs, gs = zip(*TRAZO)
     eje, grueso = np.interp(x, xs, zs), np.interp(x, xs, gs)
     d = (z - eje) * 0.90
     dentro = suave(xs[0] - 1, xs[0] + 3, x) * suave(xs[-1] + 0.2, xs[-1] - 1.5, x)
-    linea = np.where(d > 0, suave(grueso * 0.55 + 0.45, grueso * 0.25, d), suave(grueso * 0.5 + 0.30, grueso * 0.35, -d)) * dentro
-    sombra = 0.46 * suave(4.8, 0.0, d) * suave(-0.6, 0.0, d) * suave(33, 42, x) * suave(53, 47, x)  # El humo de encima.
-    color = color * (1 - sombra[..., None] * np.array((0.75, 1.0, 1.05), np.float32))
-    k = (0.94 * linea * (0.75 + 0.25 * suave(51, 44, x)))[..., None]
-    return (color * (1 - k) + rostro.lineal(46, 32, 29) * k).astype(np.float32)
+    linea = np.where(d > 0, suave(grueso * 0.55 + 0.28, grueso * 0.30, d), suave(grueso * 0.5 + 0.34, grueso * 0.30, -d)) * dentro
+    sombra = 0.55 * suave(5.6, 0.0, d) * suave(-0.6, 0.0, d) * suave(33, 43, x) * suave(54, 47, x)  # El humo de encima.
+    color = color * (1 - sombra[..., None] * np.array((0.90, 1.0, 1.0), np.float32))
+    color = color * (1 - 0.13 * np.exp(-(((x - 46) / 6.5) ** 2) - ((z + 1.5) / 4.5) ** 2)[..., None] * np.array((0.8, 1.0, 1.0), np.float32))  # Tapada sin más, quedaba como un corrector.
+    k = (0.98 * linea * (0.85 + 0.15 * suave(51, 46, x)))[..., None]
+    return (color * (1 - k) + rostro.lineal(20, 15, 15) * k).astype(np.float32)
 
 
 def nacimiento(suyo, color, X, alto):

@@ -7,7 +7,9 @@ import type { Personaje } from './personaje';
 
 /** Lo que hace a lo largo del día: desde qué minuto del reloj, por qué sitios y cuántos segundos se queda en cada uno. */
 const COSTUMBRE = [
-  { desde: 0, sitios: ['furen-puerta', 'furen-baranda', 'furen-balcon'], segundos: 60 },
+  // Amanece en sus aposentos, que aún no están hechos: mientras, el salón de su mitad.
+  { desde: 0, sitios: ['furen-salon'], segundos: 40 },
+  { desde: 3, sitios: ['furen-puerta', 'furen-baranda', 'furen-balcon'], segundos: 60 },
   { desde: 14, sitios: ['furen-puente', 'furen-poniente'], segundos: 45 },
   { desde: 27, sitios: ['furen-puerta', 'furen-baranda'], segundos: 60 },
   { desde: 39, sitios: ['furen-salon'], segundos: 120 },
