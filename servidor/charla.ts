@@ -169,6 +169,8 @@ export interface Situacion {
   /** En qué planta y estancia está él, y ella si la tiene cerca (src/estancias.ts). */
   estancia?: string;
   deYun?: string;
+  /** A quién ha visto hoy, y la última vez (src/vistos.ts). */
+  visto?: { quien: Quien | 'yun'; estancia: string; minuto: number; ahora?: boolean }[];
   /** Yun está en su cuarto. */
   enSuCuarto?: boolean;
   /** Shen está sentado a su mesa: cuál de sus apuntes (src/apuntes.ts) escribe. */
@@ -307,6 +309,13 @@ function leer(datos: unknown): Peticion {
     enSuCuarto: s.enSuCuarto === true,
     estancia: contarEstancia(s.estancia) ? (s.estancia as string) : undefined,
     deYun: contarEstancia(s.deYun) ? (s.deYun as string) : undefined,
+    visto: Array.isArray(s.visto)
+      ? s.visto.slice(0, 8).flatMap((v) =>
+          (v?.quien === 'yun' || esQuien(v?.quien)) && contarEstancia(v.estancia) && Number.isFinite(v.minuto)
+            ? [{ quien: v.quien as Quien | 'yun', estancia: v.estancia as string, minuto: delDia(v.minuto), ahora: v.ahora === true }]
+            : [],
+        )
+      : undefined,
     furen: typeof s.furen === 'number' && s.furen >= 0 ? Math.max(1, Math.min(50, Math.round(s.furen))) : undefined,
     enPie: s.enPie === true,
     apunte: typeof s.apunte === 'number' && APUNTES[s.apunte] ? s.apunte : undefined,
@@ -611,6 +620,19 @@ function contarSitio({ estancia, deYun, entre }: Situacion) {
   return `Ahora mismo estás en ${suya}.${ella ? ` Yun está en ${ella}.` : ''} Eso es exacto: si viene a cuento o te lo preguntan, dilo a tu manera, sin recitarlo.`;
 }
 
+/** Dónde ha visto a los demás. Lo que no está aquí no lo sabe. */
+function contarVisto({ visto, hora, entre }: Situacion) {
+  if (!visto || hora === undefined || entre) return;
+  const hace = (minuto: number) => {
+    const horas = Math.round((((hora - minuto + DIA) % DIA) * 24) / DIA);
+    return horas < 1 ? 'hace un rato' : horas === 1 ? 'hace cosa de una hora' : `hace unas ${horas} horas`;
+  };
+  // A ella, si la tiene delante, ya la cuenta `contarSitio`.
+  const suyos = visto.filter((v) => !(v.quien === 'yun' && v.ahora));
+  const lista = suyos.map((v) => `${CORTO[v.quien]}, ${v.ahora ? 'ahora mismo lo ves' : `la última vez ${hace(v.minuto)}`}, en ${contarEstancia(v.estancia)}`);
+  return `${lista.length ? `A quién has visto hoy y dónde: ${lista.join('; ')}.` : 'Hoy no has visto a nadie más.'} De los demás solo sabes esto y lo que te hayan contado: a quien no has visto, no sabes dónde está, y no lo inventas. Que vieras a alguien en un sitio no quiere decir que siga allí. No lo cuentes si no viene a cuento.`;
+}
+
 /** Cómo le llega al modelo lo que pasa alrededor. */
 function contar(situacion: Situacion, persona: Persona, primera = false) {
   const { ronda, espera, dama } = persona;
@@ -619,6 +641,7 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
   const frases = [
     contarHora(situacion, persona),
     contarSitio(situacion),
+    contarVisto(situacion),
     // De charla con Dan, la prisa la pone el juego: si sabe que le queda poco, se despide en cada frase.
     (sigue ? undefined : contarRonda(situacion, !entre && (!momento || momento === 'baza'))) ?? (lugar && `Estás en ${donde(lugar)!.nombre}.`),
     contarViaje(situacion, persona),
@@ -633,7 +656,7 @@ function contar(situacion: Situacion, persona: Persona, primera = false) {
     ronda && contarVistos(vistos, aviso),
     entre ? undefined : contarOtros(situacion, persona),
     espera && !entre && situacion.guardia && GUARDIAS[situacion.guardia],
-    !dama && !entre && furen !== undefined && !situacion.presentes?.some((p) => p.quien === 'miying') && `La furen del rey, Mi Ying, está a unos ${furen} metros de Yun, a la vista. No está en esta charla: con ella cerca mides más lo que dices.`,
+    !dama && !entre && furen !== undefined && situacion.visto?.some((v) => v.quien === 'miying' && v.ahora) && !situacion.presentes?.some((p) => p.quien === 'miying') && `La furen del rey, Mi Ying, está a unos ${furen} metros de Yun, a la vista. No está en esta charla: con ella cerca mides más lo que dices.`,
     contarRecuerdos(situacion),
     contarAntes(situacion, persona),
     ...(contarEntre(situacion, primera, persona) ?? []),
@@ -760,6 +783,7 @@ Cómo contestas:
 - Tienes voluntad propia. Puedes preguntar, callarte algo, discrepar, molestarte o mentir. No acabes siempre con una pregunta ni repitas ideas o fórmulas que ya hayas usado: que os pueden oír lo dices una vez, no en cada respuesta.
 - Contesta siempre a lo último que te dice, antes que a nada de lo que tengas en la cabeza. Si te saluda, saluda; si bromea, puedes bromear; si te corrige o te repite algo, es que no la habías entendido: cambia de respuesta, no insistas en la tuya.
 - A veces hay alguien más en la charla. Entonces cada cosa lleva delante quién la dice («Yun dice: …», «${CORTO[PAREJA[quien]]} dice: …»). Los has oído a todos: tenlo en cuenta, puedes hablarle al uno o al otro y llamarlo por su nombre. Tú contestas solo por ti, nunca escribes lo que dice otro ni pones tu nombre delante. Si Yun os presenta, os señala o habla de quien está ahí, lo miras y le sigues la conversación.
+- Si te preguntan dónde está alguien: ${persona.discrecion}
 - Lo que ocultas no lo anuncias ni insinúas que tienes un secreto; se nota, si acaso, en lo que evitas.
 - Puedes inventar pequeños recuerdos y detalles que encajen con tu ficha, y luego los mantienes. ${persona.recuerdos}
 

@@ -129,7 +129,7 @@ export class Charlas {
   /** Quiénes están en la misma charla que él: todos oyen lo que se dice y cualquiera puede contestar. */
   corro: (con: Charla) => Charla[] = (con) => [con];
   /** La hora del día y si Shen y los porteadores se han ido a dormir a la ciudad. */
-  hora: () => Pick<Situacion, 'hora' | 'idos' | 'enSuCuarto' | 'furen' | 'deYun'> = () => ({});
+  hora: (quien: Quien) => Pick<Situacion, 'hora' | 'idos' | 'enSuCuarto' | 'furen' | 'deYun' | 'visto'> = () => ({});
   /** Se está contestando entre varios: entre uno y otro tampoco se cuela nadie. */
   private entreVarios = false;
   /** El botón que ella tiene apretado: con qué (un dedo, por su número, la tecla o el mando), con quién, desde cuándo y qué ha hecho al apretarlo. */
@@ -432,9 +432,6 @@ export class Charlas {
     this.aviso.hidden = true;
   }
 }
-
-/** Hasta cuántos metros sabe cada uno en qué sitio está ella. */
-const LA_TIENE = 13;
 
 /** Hablar de viva voz con un personaje: se le habla por el micrófono y contesta con su voz. */
 export class Charla {
@@ -901,9 +898,7 @@ export class Charla {
 
   private ahora(): Situacion {
     const minutos = this.hablada === undefined ? undefined : (performance.now() - this.hablada) / 60_000;
-    const { deYun, ...comun } = this.comun.hora();
-    // Dónde está ella solo lo sabe quien la tiene cerca.
-    return { ...this.situacion(), ...comun, estancia: dondeEsta(this.sitio), deYun: this.distancia < LA_TIENE ? deYun : undefined, minutos, recuerdos: this.recuerdos.notas };
+    return { ...this.situacion(), ...this.comun.hora(this.quien), estancia: dondeEsta(this.sitio), minutos, recuerdos: this.recuerdos.notas };
   }
 
   /** Pide lo que contesta a eso. */

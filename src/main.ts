@@ -32,6 +32,7 @@ import { Furen } from './furen';
 import { CUARTO, DESPACHO, enCuarto, escaleras, INICIO, figurantes, personajes, piezas, porteadores, rodeo } from './plano';
 import { compartir, traida } from './partida';
 import { apuntar, porDondeIba, type Gente } from './regreso';
+import { Testigos } from './vistos';
 import { Reloj } from './reloj';
 import { Ronda } from './ronda';
 import { Rutas } from './rutas';
@@ -108,7 +109,10 @@ const andas = new Andas([mozos[0], mozos[1]]);
 bloques.push(andas.bloque);
 void palacio.then(() => andas.traer(escena.getObjectByName('palanquin')!));
 const salida = new Salida(andas, palanquin, ronda, gente[1], [mozos[0], mozos[1]], tratos[1], [tratos[2], tratos[3]], jugadora.grupo.position, () => [0, 1].map((i) => escena.getObjectByName(`hoja-sur-${i}`)!), laHora);
-charlas.hora = () => ({ hora: reloj.hora, idos: salida.fuera, enSuCuarto: enCuarto(jugadora.grupo.position), furen: furen.aLaVista(), deYun: dondeEsta(jugadora.grupo.position) });
+/** Quién ha visto hoy a quién, y dónde (src/vistos.ts). */
+const testigos = new Testigos([...todos.map((persona, i) => ({ quien: [...personajes, ...porteadores][i].quien, persona })), { quien: 'miying' as const, persona: quietos[0] }], jugadora.grupo, piezas, laHora);
+if (iba?.gente?.vistos) testigos.retomar(iba.gente.vistos);
+charlas.hora = (quien) => ({ hora: reloj.hora, idos: salida.fuera, enSuCuarto: enCuarto(jugadora.grupo.position), furen: furen.aLaVista(), deYun: testigos.ve(quien, 'yun') ? dondeEsta(jugadora.grupo.position) : undefined, visto: testigos.de(quien) });
 const camara = new CamaraOrbital(bloques);
 const ajustes = new Ajustes(renderer, nitidez, charlas, vida, ronda, palanquin);
 const citara = new Citara(escena, renderer.domElement, camara.camara, charlas.altavoz);
@@ -123,7 +127,7 @@ window.addEventListener('resize', ajustarTamano);
 ajustarTamano();
 
 // Solo en desarrollo: permite comprobar el juego desde la consola y las pruebas.
-if (import.meta.env.DEV) Object.assign(window, { juego: { furen, jugadora, camara, citara, renderer, piezas: bloques, gente, quietos, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
+if (import.meta.env.DEV) Object.assign(window, { juego: { testigos, furen, jugadora, camara, citara, renderer, piezas: bloques, gente, quietos, mozos, palanquin, andas, salida, charlas, charla: tratos[0], vida, ronda, encuentro, reloj, informe } });
 
 /** Deja que la página se dibuje: así la barra avanza entre un paso pesado y otro. */
 const respiro = () => new Promise<void>((sigue) => requestAnimationFrame(() => setTimeout(sigue)));
@@ -263,7 +267,7 @@ if (iba?.gente?.furen) furen.retomar(iba.gente.furen);
 else furen.situar();
 const apunte = apuntar(() => {
   const { position: p, rotation } = jugadora.grupo;
-  return { minuto: reloj.hora, x: p.x, y: p.y, z: p.z, rumbo: rotation.y, giro: camara.giro, gente: { dan: vida.guardar(), shen: ronda.guardar(), mozos: palanquin.guardar(), viaje: salida.guardar(), furen: furen.guardar() } };
+  return { minuto: reloj.hora, x: p.x, y: p.y, z: p.z, rumbo: rotation.y, giro: camara.giro, gente: { dan: vida.guardar(), shen: ronda.guardar(), mozos: palanquin.guardar(), viaje: salida.guardar(), furen: furen.guardar(), vistos: testigos.guardar() } };
 });
 // Después de `apuntar`: al cerrar, primero se apunta y luego se manda.
 compartir(() => {
@@ -351,6 +355,7 @@ const sueno = new Sueno({
       vida.amanecer();
       salida.amanecer();
       furen.situar();
+      testigos.olvidar();
       pasarHora(0);
       apunte.guardar();
     };
@@ -405,6 +410,7 @@ renderer.setAnimationLoop(() => {
     palanquin.actualizar(dt, jugadora);
     salida.actualizar(dt);
     furen.actualizar(dt);
+    testigos.actualizar(dt);
     pasarHora(dt);
     apunte.seguir(dt);
   }

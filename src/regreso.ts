@@ -2,6 +2,7 @@ import type { FurenGuardada } from './furen';
 import type { MozoGuardado } from './mozos';
 import type { RondaGuardada } from './ronda';
 import type { ViajeGuardado } from './salida';
+import type { VistosGuardados } from './vistos';
 import type { VidaGuardada } from './vida';
 
 // Al volver se sigue a la misma hora, y cada uno donde estaba y con lo que hacía. Mientras el juego está cerrado, el tiempo no pasa.
@@ -28,6 +29,7 @@ export interface Gente {
   viaje?: ViajeGuardado;
   /** Lo guardado antes del 1-1-2027 no la lleva. */
   furen?: FurenGuardada;
+  vistos?: VistosGuardados;
 }
 
 const CAMPOS = ['minuto', 'x', 'y', 'z', 'rumbo', 'giro'] as const;
